@@ -175,6 +175,8 @@ export const adminService = {
     try {
       await updateDoc(doc(db, 'users', uid), {
         isVerified,
+        verified: isVerified,
+        verificationStatus: isVerified ? 'approved' : 'none',
         updatedAt: new Date().toISOString()
       });
     } catch (err) {

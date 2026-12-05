@@ -236,6 +236,7 @@ export const AdminPanel: React.FC = () => {
   const [verificationFilter, setVerificationFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [verificationSearch, setVerificationSearch] = useState('');
   const [isProcessingVerificationId, setIsProcessingVerificationId] = useState<string | null>(null);
+  const [togglingBlueTickUid, setTogglingBlueTickUid] = useState<string | null>(null);
   const [rejectModalRequest, setRejectModalRequest] = useState<VerificationRequest | null>(null);
   const [rejectReasonInput, setRejectReasonInput] = useState('');
 
@@ -973,6 +974,59 @@ export const AdminPanel: React.FC = () => {
       addToast(nextMonetized ? 'Monetization instantly activated!' : 'Monetization deactivated.', 'success');
     } catch {
       addToast('Failed to toggle user monetization.', 'error');
+    }
+  };
+
+  const handleToggleBlueTick = async (targetUser: User) => {
+    if (togglingBlueTickUid === targetUser.uid) return;
+    const currentlyVerified = isUserVerified(targetUser);
+    const cleanUsername = (targetUser.username || '').trim().toLowerCase();
+
+    if (currentlyVerified) {
+      if (cleanUsername === 'socialindia') {
+        addToast('Official SocialIndia account always keeps the Blue Tick.', 'info');
+        return;
+      }
+      if (targetUser.role === 'admin') {
+        addToast('Admin accounts automatically keep the verified Blue Tick.', 'info');
+        return;
+      }
+      if (targetUser.isPro) {
+        addToast('Blue Tick is active via Pro status. Manage it from Pro Users tab.', 'info');
+        return;
+      }
+    }
+
+    const nextVerified = !currentlyVerified;
+    const nextVerificationStatus: User['verificationStatus'] = nextVerified ? 'approved' : 'none';
+    setTogglingBlueTickUid(targetUser.uid);
+    try {
+      await adminService.updateUserVerification(targetUser.uid, nextVerified);
+      setUsers(prev => {
+        const nextList: User[] = prev.map(u =>
+          u.uid === targetUser.uid
+            ? {
+                ...u,
+                isVerified: nextVerified,
+                verificationStatus: nextVerificationStatus,
+              }
+            : u
+        );
+        if (persistentAdminSnapshot) {
+          persistentAdminSnapshot = { ...persistentAdminSnapshot, users: nextList };
+        }
+        return nextList;
+      });
+      addToast(
+        nextVerified
+          ? `Blue Tick granted to @${targetUser.username || 'user'}!`
+          : `Blue Tick removed from @${targetUser.username || 'user'}.`,
+        nextVerified ? 'success' : 'info'
+      );
+    } catch {
+      addToast('Failed to update Blue Tick status.', 'error');
+    } finally {
+      setTogglingBlueTickUid(null);
     }
   };
 
@@ -2668,6 +2722,25 @@ export const AdminPanel: React.FC = () => {
                             >
                               <MonitorPlay className="w-3.5 h-3.5" />
                               <span>Studio</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={togglingBlueTickUid === u.uid}
+                              onClick={() => handleToggleBlueTick(u)}
+                              className={`px-2.5 py-1.5 rounded-lg font-extrabold text-[10px] uppercase tracking-wider transition-all cursor-pointer border inline-flex items-center gap-1 disabled:opacity-60 ${
+                                isVerifiedCreator
+                                  ? 'bg-sky-50 border-sky-200 text-sky-700 hover:bg-sky-100 dark:bg-sky-950/30 dark:border-sky-800 dark:text-sky-300'
+                                  : 'bg-sky-500 hover:bg-sky-600 border-sky-500 text-white shadow-xs'
+                              }`}
+                              title={isVerifiedCreator ? 'Click to revoke Blue Tick badge' : 'Click to grant Blue Tick badge'}
+                            >
+                              {togglingBlueTickUid === u.uid ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                              ) : (
+                                <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${isVerifiedCreator ? 'fill-[#00A3FF] text-white' : 'text-white'}`} />
+                              )}
+                              <span>{isVerifiedCreator ? '✓ Blue Tick' : '+ Blue Tick'}</span>
                             </button>
 
                             <button

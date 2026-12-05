@@ -33,6 +33,11 @@ import {
   buildChatMediaFilename,
 } from '../../utils/mediaDownloadShare';
 import { formatDuration } from '../../utils/videoUtils';
+import {
+  appendImageRetryParam,
+  getOptimizedChatImageUrl,
+  normalizeRemoteImageUrl,
+} from '../../utils/imageUtils';
 
 export interface ChatMediaItem {
   id: string;
@@ -82,6 +87,9 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
   const [rotation, setRotation] = useState(0);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [imageError, setImageError] = useState(false);
+  const [imageLoading, setImageLoading] = useState(false);
+  const [useRawImageFallback, setUseRawImageFallback] = useState(false);
+  const [imageRetryCount, setImageRetryCount] = useState(0);
   const isPanningRef = useRef(false);
   const panStartRef = useRef({ x: 0, y: 0, origX: 0, origY: 0 });
 
@@ -135,6 +143,9 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
     setRotation(0);
     setPan({ x: 0, y: 0 });
     setImageError(false);
+    setUseRawImageFallback(false);
+    setImageRetryCount(0);
+    setImageLoading(activeItem?.mediaType === 'image');
     setVideoError(false);
     setCurrentTime(0);
     setDuration(0);
@@ -753,30 +764,76 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
                 <p className="text-sm font-semibold text-white/90">
                   {isHindi ? 'फ़ोटो लोड नहीं हो सकी' : 'Could not load photo'}
                 </p>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void handleDownload();
-                  }}
-                  className="px-4 py-2 rounded-full bg-white text-black text-xs font-bold cursor-pointer"
-                >
-                  {isHindi ? 'डाउनलोड करके देखें' : 'Download instead'}
-                </button>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setUseRawImageFallback(false);
+                      setImageError(false);
+                      setImageLoading(true);
+                      setImageRetryCount((c) => c + 1);
+                    }}
+                    className="px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                    {isHindi ? 'फिर लोड करें' : 'Retry'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDownload();
+                    }}
+                    className="px-4 py-2 rounded-full bg-white text-black text-xs font-bold cursor-pointer"
+                  >
+                    {isHindi ? 'डाउनलोड करके देखें' : 'Download instead'}
+                  </button>
+                </div>
               </div>
-            ) : (
-              <img
-                src={activeItem.mediaUrl}
-                alt={activeItem.text || 'Shared photo'}
-                referrerPolicy="no-referrer"
-                draggable={false}
-                onError={() => setImageError(true)}
-                style={{
-                  transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom}) rotate(${rotation}deg)`,
-                }}
-                className="max-h-[82dvh] max-w-[96vw] object-contain transition-transform duration-150 ease-out"
-              />
-            )}
+            ) : (() => {
+              const rawImageUrl = normalizeRemoteImageUrl(activeItem.mediaUrl);
+              const optimizedImageUrl = getOptimizedChatImageUrl(rawImageUrl, 1600);
+              const hasDistinctOptimized = Boolean(optimizedImageUrl && optimizedImageUrl !== rawImageUrl);
+              const baseImageUrl = useRawImageFallback || !hasDistinctOptimized ? rawImageUrl : optimizedImageUrl;
+              const activeImageSrc = appendImageRetryParam(baseImageUrl, imageRetryCount);
+              return (
+                <div className="relative flex items-center justify-center max-h-[82dvh] max-w-[96vw]">
+                  {imageLoading && (
+                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                      <div className="w-11 h-11 rounded-full bg-black/55 flex items-center justify-center">
+                        <Loader2 className="w-6 h-6 text-white animate-spin" />
+                      </div>
+                    </div>
+                  )}
+                  <img
+                    src={activeImageSrc}
+                    alt={activeItem.text || 'Shared photo'}
+                    loading="eager"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    draggable={false}
+                    onLoad={() => {
+                      setImageLoading(false);
+                      setImageError(false);
+                    }}
+                    onError={() => {
+                      if (!useRawImageFallback && hasDistinctOptimized) {
+                        setUseRawImageFallback(true);
+                        setImageLoading(true);
+                      } else {
+                        setImageLoading(false);
+                        setImageError(true);
+                      }
+                    }}
+                    style={{
+                      transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom}) rotate(${rotation}deg)`,
+                    }}
+                    className="max-h-[82dvh] max-w-[96vw] object-contain transition-transform duration-150 ease-out"
+                  />
+                </div>
+              );
+            })()}
           </div>
         ) : (
           /* WHATSAPP-STYLE CUSTOM VIDEO PLAYER */
@@ -1066,8 +1123,10 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
                   >
                     {item.mediaType === 'image' ? (
                       <img
-                        src={item.mediaUrl}
+                        src={getOptimizedChatImageUrl(item.mediaUrl, 160)}
                         alt=""
+                        loading="eager"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />

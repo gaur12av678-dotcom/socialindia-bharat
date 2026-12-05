@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { chatService } from '../services/chatService';
@@ -17,7 +17,6 @@ import {
   Smile,
   Paperclip,
   X,
-  Maximize2,
   Download,
   Mic,
   MicOff,
@@ -70,7 +69,9 @@ import {
 } from '../components/chat/ChatHeaderMenu';
 import { VoiceMessageBubble, VoiceRecorderBar } from '../components/chat/VoiceNoteComponents';
 import { ChatMediaLightbox, ChatMediaItem } from '../components/chat/ChatMediaLightbox';
+import { ChatImageMessage } from '../components/chat/ChatImageMessage';
 import { downloadChatMedia, shareChatMedia, isAndroidApkWebView } from '../utils/mediaDownloadShare';
+import { isLikelyImageMediaUrl } from '../utils/imageUtils';
 import { UserAvatar } from '../components/UserAvatar';
 import {
   OFFICIAL_SOCIALINDIA_UID,
@@ -224,6 +225,8 @@ export const ChatPage: React.FC = () => {
 
   // Refs
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesBoardRef = useRef<HTMLDivElement>(null);
+  const isNearBottomRef = useRef<boolean>(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const textInputRef = useRef<HTMLInputElement>(null);
@@ -941,8 +944,19 @@ export const ChatPage: React.FC = () => {
   useEffect(() => {
     const switchedChat = prevSelectedChatForScrollRef.current !== selectedUserId;
     prevSelectedChatForScrollRef.current = selectedUserId;
+    if (switchedChat) {
+      isNearBottomRef.current = true;
+    }
 
     if (messages.length === 0 && !mediaPreviewUrl) return;
+
+    const latestMessage = messages[messages.length - 1];
+    const shouldScroll =
+      switchedChat ||
+      shouldInstantScrollRef.current ||
+      prevMsgCountForScrollRef.current === 0 ||
+      isNearBottomRef.current ||
+      latestMessage?.senderId === activeUid;
 
     const behavior: ScrollBehavior =
       switchedChat || shouldInstantScrollRef.current || prevMsgCountForScrollRef.current === 0
@@ -954,8 +968,16 @@ export const ChatPage: React.FC = () => {
       shouldInstantScrollRef.current = false;
     }
 
-    messagesEndRef.current?.scrollIntoView({ behavior });
-  }, [messages.length, mediaPreviewUrl, selectedUserId]);
+    if (shouldScroll) {
+      messagesEndRef.current?.scrollIntoView({ behavior });
+    }
+  }, [messages.length, mediaPreviewUrl, selectedUserId, activeUid]);
+
+  const handleChatImageLoaded = useCallback(() => {
+    if (isNearBottomRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    }
+  }, []);
 
   // Handle Media File Selection
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2031,9 +2053,11 @@ export const ChatPage: React.FC = () => {
   const chatMediaItems = useMemo<ChatMediaItem[]>(() => {
     return messages
       .filter(
-        (m): m is ChatMessage & { mediaUrl: string; mediaType: 'image' | 'video' } =>
+        (m): m is ChatMessage & { mediaUrl: string } =>
           Boolean(m.mediaUrl) &&
-          (m.mediaType === 'image' || m.mediaType === 'video') &&
+          (m.mediaType === 'image' ||
+            m.mediaType === 'video' ||
+            (!m.mediaType && isLikelyImageMediaUrl(m.mediaUrl))) &&
           m.deliveryStatus !== 'uploading'
       )
       .map((m) => {
@@ -2044,7 +2068,7 @@ export const ChatPage: React.FC = () => {
         return {
           id: m.id,
           mediaUrl: m.mediaUrl,
-          mediaType: m.mediaType,
+          mediaType: m.mediaType === 'video' ? 'video' : 'image',
           senderName,
           createdAt: m.createdAt,
           text: m.text,
@@ -2833,6 +2857,11 @@ export const ChatPage: React.FC = () => {
               const boardBg = resolveChatBoardBackground(activeChatBg);
               return (
                 <div
+                  ref={messagesBoardRef}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 220;
+                  }}
                   onContextMenu={(e) => {
                     const target = e.target as HTMLElement | null;
                     if (target?.closest('[data-msg-bubble="true"], input, textarea, a, button, video')) {
@@ -3005,56 +3034,16 @@ export const ChatPage: React.FC = () => {
                               </div>
                             )}
                             {/* Media content: Image */}
-                            {m.mediaUrl && m.mediaType === 'image' && (
-                              <div className="mb-2 relative group overflow-hidden rounded-xl bg-black/5 dark:bg-black/30">
-                                <img
-                                  src={m.mediaUrl}
-                                  alt="Shared photo"
-                                  loading="lazy"
-                                  referrerPolicy="no-referrer"
-                                  onClick={() => m.deliveryStatus !== 'uploading' && setActiveMediaMessageId(m.id)}
-                                  className="max-h-80 w-auto max-w-full mx-auto block object-contain rounded-xl cursor-pointer transition-transform group-hover:scale-102"
-                                />
-                                {m.deliveryStatus !== 'uploading' && (
-                                  <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        void handleDownloadMessageMedia(m);
-                                      }}
-                                      className="p-1.5 bg-black/65 hover:bg-black/85 text-white rounded-lg backdrop-blur-xs cursor-pointer"
-                                      title={isHindi ? 'डाउनलोड करें' : 'Download'}
-                                      aria-label={isHindi ? 'डाउनलोड करें' : 'Download'}
-                                    >
-                                      <Download className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setActiveMediaMessageId(m.id);
-                                      }}
-                                      className="p-1.5 bg-black/65 hover:bg-black/85 text-white rounded-lg backdrop-blur-xs cursor-pointer"
-                                      title={isHindi ? 'फ़ुलस्क्रीन देखें' : 'View Fullscreen'}
-                                      aria-label={isHindi ? 'फ़ुलस्क्रीन देखें' : 'View Fullscreen'}
-                                    >
-                                      <Maximize2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                )}
-                                {m.deliveryStatus === 'uploading' && (
-                                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55 text-white">
-                                    <Loader2 className="h-6 w-6 animate-spin" />
-                                    <span className="text-[11px] font-bold">
-                                      {isHindi ? `भेजा जा रहा है ${uploadProgressValue}%` : `Sending ${uploadProgressValue}%`}
-                                    </span>
-                                    <div className="h-1 w-2/3 overflow-hidden rounded-full bg-white/30">
-                                      <div className="h-full bg-white transition-[width]" style={{ width: `${uploadProgressValue}%` }} />
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
+                            {m.mediaUrl && (m.mediaType === 'image' || (!m.mediaType && isLikelyImageMediaUrl(m.mediaUrl))) && (
+                              <ChatImageMessage
+                                mediaUrl={m.mediaUrl}
+                                isUploading={m.deliveryStatus === 'uploading'}
+                                uploadProgress={uploadProgressValue}
+                                isHindi={isHindi}
+                                onOpenLightbox={() => setActiveMediaMessageId(m.id)}
+                                onDownload={() => void handleDownloadMessageMedia({ ...m, mediaType: 'image' })}
+                                onImageLoaded={handleChatImageLoaded}
+                              />
                             )}
 
                             {/* Media content: Video (WhatsApp-style tap-to-play video only) */}

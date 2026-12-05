@@ -412,11 +412,11 @@ export const ShareModal: React.FC = () => {
                 className="flex flex-col items-center gap-1.5 shrink-0 w-14 group cursor-pointer"
               >
                 <div
-                  className={`w-12 h-12 rounded-full flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform bg-gradient-to-tr from-[#065fd4] to-[#0284c7] text-white ${
+                  className={`w-12 h-12 rounded-full flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform bg-[#065fd4] [background-image:linear-gradient(to_top_right,#065fd4,#0284c7)] text-white ${
                     showExploreComposer ? 'ring-2 ring-offset-2 ring-[#065fd4] dark:ring-offset-[#212121]' : ''
                   }`}
                 >
-                  <Compass className="w-5 h-5" />
+                  <Compass className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
                 </div>
                 <span className="text-[11px] font-bold text-[#065fd4] dark:text-blue-400 text-center truncate w-full">
                   {isHindi ? 'एक्सप्लोर' : 'Explore'}

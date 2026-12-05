@@ -104,3 +104,68 @@ export async function compressAvatar(fileOrUrl: File | string): Promise<string> 
 export async function compressBanner(fileOrUrl: File | string): Promise<string> {
   return compressImage(fileOrUrl, 1280, 360, 0.80);
 }
+
+/**
+ * Normalizes remote image URLs (upgrades known CDN HTTP URLs to HTTPS to prevent mixed-content blocks).
+ */
+export function normalizeRemoteImageUrl(url?: string | null): string {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('http://res.cloudinary.com/')) {
+    return trimmed.replace('http://', 'https://');
+  }
+  if (trimmed.startsWith('http://firebasestorage.googleapis.com/')) {
+    return trimmed.replace('http://', 'https://');
+  }
+  return trimmed;
+}
+
+/**
+ * Generates a fast, browser-compatible delivery URL for Cloudinary chat photos
+ * (converts HEIC/large phone photos via f_auto,q_auto,c_limit) while preserving
+ * non-Cloudinary, blob:, and data: URLs intact.
+ */
+export function getOptimizedChatImageUrl(url?: string | null, maxWidth: number = 900): string {
+  const normalized = normalizeRemoteImageUrl(url);
+  if (!normalized || normalized.startsWith('blob:') || normalized.startsWith('data:')) {
+    return normalized;
+  }
+
+  const marker = '/image/upload/';
+  if (normalized.includes('res.cloudinary.com') && normalized.includes(marker)) {
+    const idx = normalized.indexOf(marker);
+    const prefix = normalized.slice(0, idx + marker.length);
+    const rest = normalized.slice(idx + marker.length);
+    const firstSegment = rest.split('/')[0] || '';
+    const hasExistingTransforms =
+      /^(?:f_|q_|w_|h_|c_|fl_|e_|ar_|dpr_)/.test(firstSegment) ||
+      (firstSegment.includes(',') && /[a-z]+_[^/]+/.test(firstSegment));
+
+    if (!hasExistingTransforms) {
+      return `${prefix}f_auto,q_auto,w_${maxWidth},c_limit/${rest}`;
+    }
+  }
+
+  return normalized;
+}
+
+/**
+ * Appends a cache-busting query parameter when retrying a failed remote image load.
+ */
+export function appendImageRetryParam(url: string, attempt: number): string {
+  if (!url || attempt <= 0 || url.startsWith('blob:') || url.startsWith('data:')) {
+    return url;
+  }
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}_retry=${attempt}`;
+}
+
+export function isLikelyImageMediaUrl(url?: string | null): boolean {
+  if (!url) return false;
+  const clean = url.trim().toLowerCase();
+  if (clean.startsWith('data:image/')) return true;
+  if (clean.includes('/image/upload/')) return true;
+  const withoutQuery = clean.split('?')[0].split('#')[0];
+  return /\.(jpe?g|png|webp|gif|avif|heic|heif|bmp)$/.test(withoutQuery);
+}
+
