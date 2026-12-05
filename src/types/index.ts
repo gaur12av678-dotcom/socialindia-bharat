@@ -233,6 +233,49 @@ export interface AdCampaign {
   updatedAt?: string;
 }
 
+export interface VideoAdsConfig {
+  enabled: boolean;
+  preRollEnabled: boolean;
+  midRollEnabled: boolean;
+  midRollIntervalSeconds: number;
+  skipAfterSeconds: number;
+  adNetworkMode: 'vast_first' | 'campaigns_only' | 'adsense_display';
+  vastTagUrl: string;
+  adsensePublisherId: string;
+  adsenseBannerSlotId: string;
+  creatorSharePercent: number;
+  skipForGoPro: boolean;
+  platformFallbackSponsor?: {
+    enabled: boolean;
+    sponsorName: string;
+    headline: string;
+    description: string;
+    ctaText: string;
+    ctaUrl: string;
+    mediaUrl: string;
+    mediaType: 'video' | 'image';
+  };
+  updatedAt?: string;
+}
+
+export interface PlayableVideoAd {
+  id: string;
+  source: 'vast' | 'campaign' | 'platform_sponsor';
+  campaignId?: string;
+  sponsorName: string;
+  sponsorLogo?: string;
+  headline: string;
+  description?: string;
+  ctaText: string;
+  ctaUrl: string;
+  mediaUrl: string;
+  mediaType: 'video' | 'image';
+  durationSeconds: number;
+  skipAfterSeconds: number;
+  impressionUrls?: string[];
+  targetSocialVideoId?: string;
+}
+
 export interface Comment {
   commentId: string;
   videoId: string;
@@ -408,12 +451,14 @@ export interface ChatMessage {
   senderDisplayName?: string;
   text: string;
   mediaUrl?: string;
-  mediaType?: 'image' | 'video';
+  mediaType?: 'image' | 'video' | 'sticker' | 'gif' | 'audio';
+  mediaDuration?: number;
+  waveform?: number[];
   replyTo?: {
     messageId: string;
     senderId: string;
     text: string;
-    mediaType?: 'image' | 'video';
+    mediaType?: 'image' | 'video' | 'sticker' | 'gif' | 'audio';
   };
   deliveryStatus?: 'uploading' | 'sending';
   uploadProgress?: number;
@@ -436,6 +481,8 @@ export interface ChatSession {
   lastSeen?: string;
   isGroup?: boolean;
   isPocket?: boolean;
+  isOfficialCommunity?: boolean;
+  adminOnlyMessaging?: boolean;
   participantIds?: string[];
   lastMessage?: string;
   lastMessageTime?: any;
@@ -490,6 +537,10 @@ export interface CommunityPost {
   videoThumbnailUrl?: string;
   linkUrl?: string;
   linkTitle?: string;
+  sharedVideoId?: string;
+  sharedMediaType?: 'video' | 'clip';
+  originalCreatorUsername?: string;
+  originalCreatorDisplayName?: string;
   poll?: PostPoll;
   likesCount: number;
   dislikesCount: number;

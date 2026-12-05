@@ -7,7 +7,7 @@ import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { adService } from '../services/adService';
 import { AdCampaign } from '../types';
-import { Flame, Zap, ArrowRight, Play, RotateCw, ArrowDown, ChevronLeft, ChevronRight, MoreVertical, Share2, ArrowDownToLine, Bookmark, Clock, Ban } from 'lucide-react';
+import { Flame, Zap, ArrowRight, Play, RotateCw, ArrowDown, ChevronLeft, ChevronRight, MoreVertical, Share2, ArrowDownToLine, Bookmark, Clock, Ban, WifiOff } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { ShortsLogo } from '../components/ShortsLogo';
 import { Subscriptions } from './Subscriptions';
@@ -343,7 +343,14 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
                     title: short.title,
                     description: short.description,
                     thumbnailUrl: short.thumbnailUrl,
-                    mediaType: 'clip'
+                    mediaType: 'clip',
+                    videoId: short.videoId,
+                    videoUrl: short.videoUrl,
+                    isShort: true,
+                    isPaid: short.isPaid,
+                    creatorId: short.creatorId,
+                    creatorUsername: short.creatorUsername,
+                    creatorDisplayName: short.creatorDisplayName,
                   });
                   setShowMenu(false);
                 }}
@@ -538,6 +545,18 @@ export const Home: React.FC = () => {
   const [activeAds, setActiveAds] = useState<AdCampaign[]>([]);
   const [adDismissed, setAdDismissed] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   // Mobile Pull-to-Refresh Gesture States
   const [pullDistance, setPullDistance] = useState(0);
@@ -764,7 +783,7 @@ export const Home: React.FC = () => {
       }
     } catch (err) {
       console.error(err);
-      if (masterVideosRef.current.length === 0) {
+      if (masterVideosRef.current.length === 0 && (typeof navigator === 'undefined' || navigator.onLine)) {
         addToast('Failed to load videos.', 'error');
       }
     } finally {
@@ -1490,7 +1509,37 @@ export const Home: React.FC = () => {
       </div>
 
       {/* Main Home Feed Content */}
-      {isFollowingFeed ? (
+      {!isOnline && firstRowVideos.length === 0 && shorts.length === 0 && !loading ? (
+        <div className="flex flex-col items-center justify-center py-20 px-6 text-center max-w-md mx-auto">
+          <div className="w-20 h-20 rounded-full bg-slate-100 dark:bg-[#212121] text-slate-700 dark:text-slate-200 flex items-center justify-center mb-5">
+            <WifiOff className="w-9 h-9" />
+          </div>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+            {isHindi ? 'आप ऑफ़लाइन हैं' : "You're offline"}
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+            {isHindi
+              ? 'अपने डाउनलोड किए गए वीडियो और क्लिप्स बिना इंटरनेट के देखें।'
+              : 'Watch your downloaded videos and Clips without an internet connection.'}
+          </p>
+          <div className="mt-6 flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigate('downloads')}
+              className="px-5 py-2.5 rounded-full bg-[#065fd4] dark:bg-[#3ea6ff] text-white dark:text-[#0f0f0f] text-xs font-bold cursor-pointer shadow-sm"
+            >
+              {isHindi ? 'डाउनलोड्स पर जाएं' : 'Go to Downloads'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleRefreshFeed(false)}
+              className="px-4 py-2.5 rounded-full border border-slate-300 dark:border-white/20 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+            >
+              {isHindi ? 'पुनः प्रयास करें' : 'Try again'}
+            </button>
+          </div>
+        </div>
+      ) : isFollowingFeed ? (
         <Subscriptions
           embedded
           onSwitchToAll={() => {

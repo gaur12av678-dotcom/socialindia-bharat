@@ -13,12 +13,14 @@ import { reportService } from '../services/reportService';
 import { downloadService } from '../services/downloadService';
 import { paidVideoService } from '../services/paidVideoService';
 import { adService } from '../services/adService';
+import { adminService } from '../services/adminService';
 import { playlistService } from '../services/playlistService';
 import { recommendationService, NOT_INTERESTED_EVENT } from '../services/recommendationService';
 import { openShareModal } from '../components/ShareModal';
 import { playbackProgressService } from '../services/playbackProgressService';
-import { Video, Comment, User, AdCampaign, Playlist } from '../types';
+import { Video, Comment, User, AdCampaign, Playlist, VideoAdsConfig } from '../types';
 import { SponsoredAdCard } from '../components/ads/SponsoredAdCard';
+import { AdSenseSlot } from '../components/ads/AdSenseSlot';
 import { CustomVideoPlayer } from '../components/CustomVideoPlayer';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { UserAvatar } from '../components/UserAvatar';
@@ -64,7 +66,8 @@ import {
   Shuffle,
   Repeat,
   Play as PlayIcon,
-  SkipForward
+  SkipForward,
+  WifiOff
 } from 'lucide-react';
 
 export const Watch: React.FC = () => {
@@ -264,11 +267,13 @@ export const Watch: React.FC = () => {
   const [isPurchasing, setIsPurchasing] = useState(false);
   const [unlockError, setUnlockError] = useState('');
 
-  // Active User-Sponsored Ads
+  // Active User-Sponsored Ads & Global Video Ads Configuration
   const [activeAds, setActiveAds] = useState<AdCampaign[]>([]);
+  const [videoAdsConfig, setVideoAdsConfig] = useState<VideoAdsConfig | null>(null);
 
   useEffect(() => {
     adService.getActiveAds(5).then(setActiveAds).catch(console.warn);
+    adminService.getVideoAdsConfig().then(setVideoAdsConfig).catch(() => {});
   }, []);
 
   // Listen for live broadcast completion to transition to normal recorded video immediately
@@ -578,6 +583,66 @@ export const Watch: React.FC = () => {
         return null;
       });
 
+      const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
+      if (isOfflineNow) {
+        const offlineResult = await offlinePromise;
+        if (!isMounted) return;
+        if (offlineResult?.redirectedToShort) return;
+
+        if (offlineResult?.fallback) {
+          const offlineFallback = offlineResult.fallback;
+          const explicitTimeParam = Number(route.searchParams?.t || 0);
+          if (Number.isFinite(explicitTimeParam) && explicitTimeParam > 0) {
+            setSeekToTime(Math.floor(explicitTimeParam));
+          } else if (!isPlaylistPlayback) {
+            const localProgress = playbackProgressService.getProgress(videoId, offlineFallback.duration);
+            setSeekToTime(localProgress > 5 ? localProgress : undefined);
+          }
+          setComments([]);
+          setCommentsLoading(false);
+          downloadService.getAllDownloads().then((allDownloads) => {
+            if (!isMounted) return;
+            const offlinePool: Video[] = allDownloads
+              .filter((d) => !d.isShort && d.videoId !== videoId)
+              .map((d) => ({
+                videoId: d.videoId,
+                title: d.title,
+                description: d.description || '',
+                videoUrl: d.videoUrl || '',
+                thumbnailUrl: d.thumbnailUrl || '',
+                duration: d.duration || 0,
+                creatorId: d.creatorId,
+                creatorUsername: d.creatorUsername,
+                creatorDisplayName: d.creatorDisplayName,
+                creatorPhotoURL: d.creatorPhotoURL,
+                category: d.category || 'General',
+                tags: [],
+                visibility: 'public',
+                viewsCount: 0,
+                likesCount: 0,
+                commentsCount: 0,
+                sharesCount: 0,
+                isShort: false,
+                status: 'published',
+                createdAt: d.downloadedAt,
+                updatedAt: d.downloadedAt
+              }));
+            if (offlinePool.length > 0) {
+              setCandidateVideoPool(offlinePool);
+            }
+          }).catch(() => {});
+          return;
+        }
+
+        if (!cached) {
+          setVideo(null);
+        }
+        setLoading(false);
+        setCommentsLoading(false);
+        setCheckingUnlock(false);
+        return;
+      }
+
       const remotePromise = videoService.getVideo(videoId);
 
       try {
@@ -847,8 +912,9 @@ export const Watch: React.FC = () => {
   }
 
   if (!video) {
+    const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
     if (typeof document !== 'undefined') {
-      document.title = 'Video Removed or Not Available – SocialIndia';
+      document.title = isOfflineNow ? "You're offline – SocialIndia" : 'Video Removed or Not Available – SocialIndia';
       let robotsMeta = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
       if (robotsMeta) {
         robotsMeta.setAttribute('content', 'noindex, nofollow');
@@ -856,15 +922,37 @@ export const Watch: React.FC = () => {
     }
     return (
       <div className="flex flex-col items-center justify-center py-20 px-4 text-center">
-        <AlertTriangle className="w-12 h-12 text-amber-500 mb-4" />
-        <h3 className="text-lg font-bold">Video Could Not Be Found</h3>
-        <p className="text-sm text-slate-500 mt-1 max-w-sm">This video may have been removed or set to private by the creator.</p>
-        <button 
-          onClick={() => navigate('home')}
-          className="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs"
-        >
-          Return Home
-        </button>
+        {isOfflineNow ? (
+          <>
+            <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-[#212121] text-slate-700 dark:text-slate-200 flex items-center justify-center mb-4">
+              <WifiOff className="w-8 h-8" />
+            </div>
+            <h3 className="text-lg font-bold">{isHindi ? 'आप ऑफ़लाइन हैं' : "You're offline"}</h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
+              {isHindi
+                ? 'यह वीडियो डाउनलोड नहीं है। अपने सहेजे गए वीडियो देखने के लिए डाउनलोड्स खोलें।'
+                : "This video isn't downloaded. Open Downloads to watch your saved videos offline."}
+            </p>
+            <button
+              onClick={() => navigate('downloads')}
+              className="mt-5 px-5 py-2.5 bg-[#065fd4] dark:bg-[#3ea6ff] text-white dark:text-[#0f0f0f] font-bold rounded-full text-xs cursor-pointer"
+            >
+              {isHindi ? 'डाउनलोड्स पर जाएं' : 'Go to Downloads'}
+            </button>
+          </>
+        ) : (
+          <>
+            <AlertTriangle className="w-12 h-12 text-amber-500 mb-4" />
+            <h3 className="text-lg font-bold">Video Could Not Be Found</h3>
+            <p className="text-sm text-slate-500 mt-1 max-w-sm">This video may have been removed or set to private by the creator.</p>
+            <button 
+              onClick={() => navigate('home')}
+              className="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs cursor-pointer"
+            >
+              Return Home
+            </button>
+          </>
+        )}
       </div>
     );
   }
@@ -997,7 +1085,14 @@ export const Watch: React.FC = () => {
       description: video.description,
       thumbnailUrl: video.thumbnailUrl,
       startTimeSeconds: currentProgress,
-      mediaType: 'video'
+      mediaType: 'video',
+      videoId: video.videoId,
+      videoUrl: video.videoUrl,
+      isShort: video.isShort,
+      isPaid: video.isPaid,
+      creatorId: video.creatorId,
+      creatorUsername: video.creatorUsername,
+      creatorDisplayName: video.creatorDisplayName,
     });
   };
 
@@ -1542,6 +1637,9 @@ export const Watch: React.FC = () => {
     <CustomVideoPlayer 
       key={video.videoId}
       video={video} 
+      viewerProfile={currentUserProfile}
+      activeAds={activeAds}
+      videoAdsConfig={videoAdsConfig}
       isTheaterMode={isTheaterMode}
       onToggleTheaterMode={() => setIsTheaterMode(prev => !prev)}
       seekToTime={seekToTime}
@@ -2686,6 +2784,18 @@ export const Watch: React.FC = () => {
           <SponsoredAdCard ad={activeAds[0]} layout="sidebar" />
         )}
 
+        {/* Google AdSense Watch Sidebar Banner (when Admin configured and viewer is not ad-free GoPro) */}
+        {videoAdsConfig?.enabled &&
+          videoAdsConfig?.adsensePublisherId &&
+          videoAdsConfig?.adsenseBannerSlotId &&
+          !(videoAdsConfig?.skipForGoPro && currentUserProfile?.isPro) && (
+            <AdSenseSlot
+              publisherId={videoAdsConfig.adsensePublisherId}
+              slotId={videoAdsConfig.adsenseBannerSlotId}
+              className="rounded-2xl overflow-hidden bg-white dark:bg-[#111827] border border-slate-200/70 dark:border-[#334155] p-2"
+            />
+          )}
+
         {/* Category Filter Pills (YouTube Style - Web/Desktop only) */}
         <div className="hidden md:flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
           {categoryPills.map((pill) => {
@@ -2889,7 +2999,14 @@ export const Watch: React.FC = () => {
                             title: v.title,
                             description: v.description,
                             thumbnailUrl: v.thumbnailUrl,
-                            mediaType: 'video'
+                            mediaType: 'video',
+                            videoId: v.videoId,
+                            videoUrl: v.videoUrl,
+                            isShort: v.isShort,
+                            isPaid: v.isPaid,
+                            creatorId: v.creatorId,
+                            creatorUsername: v.creatorUsername,
+                            creatorDisplayName: v.creatorDisplayName,
                           });
                           setActiveRelatedMenuId(null);
                         }}

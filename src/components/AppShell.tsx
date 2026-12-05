@@ -103,6 +103,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const isWatchPage = route.path === 'watch';
   const isSettingsPage = route.path === 'settings';
   const isChatPage = route.path === 'chat' || route.path === 'messages';
+  const isDownloadsPage = route.path === 'downloads';
   const isProfilePage = route.path === 'creator' || route.path === 'channel' || route.path === 'profile-menu';
   const [isWatchAmbientActive, setIsWatchAmbientActive] = useState<boolean>(() => {
     try {
@@ -129,16 +130,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   // Mobile bottom bar & tools hidden on:
   // 1. Settings ('settings')
-  // 2. Downloads ('downloads')
-  // 3. Search ('search' and when mobile search bar is active)
-  // 4. Advertising ('advertising', 'ad-info', 'ad')
-  // 5. GoPro ('gopro', 'pro')
-  // 6. Admin Hub ('admin')
-  // 7. Watch ('watch')
+  // 2. Search ('search' and when mobile search bar is active)
+  // 3. Advertising ('advertising', 'ad-info', 'ad')
+  // 4. GoPro ('gopro', 'pro')
+  // 5. Admin Hub ('admin')
+  // 6. Watch ('watch')
   const shouldHideBottomNav = 
     isWatchPage ||
     route.path === 'settings' ||
-    route.path === 'downloads' ||
     route.path === 'search' ||
     route.path === 'advertising' ||
     route.path === 'ad-info' ||
@@ -277,7 +276,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     }
   }, [activeUid]);
 
-  // Listen to real-time unread chat messages count for sidebar badge
+  // Listen to real-time unread chat messages count and pre-warm chat directory for 0ms WhatsApp-style open
   useEffect(() => {
     const authUid = currentUser?.uid;
     if (!authUid) {
@@ -285,15 +284,46 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       return;
     }
     const unsubscribe = chatService.listenToUnreadCount(authUid, setUnreadChatCount);
-    return () => unsubscribe();
+    const warmTimer = window.setTimeout(() => {
+      void import('../pages/Chat').catch(() => {});
+      void chatService.warmUserChats(authUid);
+    }, 250);
+    return () => {
+      unsubscribe();
+      window.clearTimeout(warmTimer);
+    };
   }, [currentUser?.uid]);
 
-  // Online / Offline connectivity listener
+  // Online / Offline connectivity listener (YouTube-style bottom status bar)
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [showBackOnlineBanner, setShowBackOnlineBanner] = useState(false);
+  const wasOfflineRef = useRef(!isOnline);
+  const backOnlineTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (wasOfflineRef.current) {
+        wasOfflineRef.current = false;
+        setShowBackOnlineBanner(true);
+        if (backOnlineTimerRef.current) {
+          window.clearTimeout(backOnlineTimerRef.current);
+        }
+        backOnlineTimerRef.current = window.setTimeout(() => {
+          setShowBackOnlineBanner(false);
+          backOnlineTimerRef.current = null;
+        }, 2500);
+      }
+    };
+    const handleOffline = () => {
+      wasOfflineRef.current = true;
+      setShowBackOnlineBanner(false);
+      if (backOnlineTimerRef.current) {
+        window.clearTimeout(backOnlineTimerRef.current);
+        backOnlineTimerRef.current = null;
+      }
+      setIsOnline(false);
+    };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -301,8 +331,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      if (backOnlineTimerRef.current) {
+        window.clearTimeout(backOnlineTimerRef.current);
+      }
     };
   }, []);
+
+  const hasBottomConnectivityBar = !isOnline || showBackOnlineBanner;
 
   // Global Admin Announcement Broadcast state
   const [announcement, setAnnouncement] = useState<{ active: boolean; message: string; type: string; linkText?: string; linkUrl?: string } | null>(null);
@@ -407,27 +442,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-[#0f0f0f] text-[#0f0f0f] dark:text-[#f1f1f1] font-sans antialiased">
-      
-      {/* OFFLINE CONNECTIVITY BANNER */}
-      {!isOnline && (
-        <div className="bg-amber-600 text-white text-xs font-bold px-4 py-2 flex items-center justify-between z-50 shadow-md">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-white animate-pulse" />
-            <WifiOff className="w-4 h-4" />
-            <span>
-              {isHindi 
-                ? 'आप अभी ऑफ़लाइन हैं। आप बिना इंटरनेट के अपने डाउनलोड किए वीडियो और क्लिप्स देख सकते हैं!'
-                : 'You are currently Offline. You can watch your downloaded videos & clips without internet!'}
-            </span>
-          </div>
-          <button
-            onClick={() => navigate('downloads')}
-            className="px-3 py-1 bg-white text-amber-800 rounded-lg text-xs font-black hover:bg-amber-50 cursor-pointer shadow-xs transition-colors shrink-0"
-          >
-            {isHindi ? 'डाउनलोड्स खोलें' : 'Open Downloads'}
-          </button>
-        </div>
-      )}
 
       {/* GLOBAL ADMIN BROADCAST ANNOUNCEMENT BANNER */}
       {announcement && announcement.active && !announcementDismissed && (
@@ -487,7 +501,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               ? 'hidden'
               : isWatchPage && isWatchAmbientActive
                 ? 'hidden md:flex sticky top-0 si-watch-ambient-header backdrop-blur-xl border-b border-slate-900/5 dark:border-white/10'
-                : isProfilePage || isWatchPage || isSettingsPage
+                : isProfilePage || isWatchPage || isSettingsPage || isDownloadsPage
                   ? 'hidden md:flex sticky top-0 bg-white dark:bg-[#0f0f0f] border-b border-slate-100 dark:border-slate-800'
                   : isShortsPage 
                     ? 'hidden md:flex md:sticky top-0 bg-white dark:bg-[#0f0f0f] border-b border-slate-100 dark:border-slate-800 shadow-none' 
@@ -949,6 +963,16 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               {activeUid && (
                 <button
                   type="button"
+                  onMouseEnter={() => {
+                    void import('../pages/Chat');
+                    void chatService.warmUserChats(activeUid);
+                  }}
+                  onPointerDown={() => {
+                    void import('../pages/Chat');
+                  }}
+                  onFocus={() => {
+                    void import('../pages/Chat');
+                  }}
                   onClick={() => navigate('chat')}
                   className={`p-2 rounded-xl transition-colors cursor-pointer relative ${
                     isShortsPage
@@ -1415,7 +1439,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       </header>
 
       {/* MAIN LAYOUT */}
-      <div className="flex flex-1 relative">
+      <div className="flex flex-1 min-w-0 w-full relative">
         
         {/* Watch Page Drawer Overlay Backdrop (YouTube Style: keeps video full width without pushing) */}
         {isWatchPage && sidebarOpen && (
@@ -1539,7 +1563,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 </div>
               </a>
 
-              <div className="px-3 pt-2 pb-1 text-[11px] font-extrabold uppercase tracking-wider text-[#606060] dark:text-[#999999]">{isHindi ? 'आपका नेटवर्क' : 'YOUR NETWORK'}</div>
+              {!isChatPage && (
+                <div className="px-3 pt-2 pb-1 text-[11px] font-extrabold uppercase tracking-wider text-[#606060] dark:text-[#999999]">{isHindi ? 'आपका नेटवर्क' : 'YOUR NETWORK'}</div>
+              )}
               {/* Following */}
               <button
                 onClick={() => navigate('subscriptions')}
@@ -1572,7 +1598,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               {/* Messages / Direct Chat */}
               <button
                 onClick={() => navigate('chat')}
-                onMouseEnter={() => { void import('../pages/Chat'); }}
+                onMouseEnter={() => {
+                  void import('../pages/Chat');
+                  if (activeUid) void chatService.warmUserChats(activeUid);
+                }}
+                onPointerDown={() => { void import('../pages/Chat'); }}
                 onFocus={() => { void import('../pages/Chat'); }}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
                   route.path === 'chat' || route.path === 'messages'
@@ -1723,64 +1753,66 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             )}
 
             {/* 5. Platform and support links (YouTube-style clean inline footer) */}
-            <div className="pt-3.5 pb-2 border-t border-slate-200/70 dark:border-slate-800/70 px-3 space-y-3 select-none">
-              {[
-                [
-                  [t('nav_about', 'About'), 'about'],
-                  [isHindi ? 'संपर्क' : 'Contact', 'contact'],
-                ],
-                [
-                  [isHindi ? 'शर्तें' : 'Terms', 'terms'],
-                  [isHindi ? 'गोपनीयता' : 'Privacy', 'privacy'],
-                  [isHindi ? 'रिफ़ंड नीति' : 'Refund Policy', 'refund'],
-                  [isHindi ? 'दिशानिर्देश' : 'Guidelines', 'guidelines'],
-                  [isHindi ? 'शिकायत निवारण' : 'Grievance', 'grievance'],
-                  [t('nav_help', 'Help'), 'help'],
-                  [isHindi ? 'सामान्य प्रश्न' : 'FAQ', 'faq'],
-                ],
-              ].map((group, idx) => (
-                <div
-                  key={idx}
-                  className="flex flex-wrap gap-x-2.5 gap-y-1 text-[12px] leading-snug font-medium text-[#606060] dark:text-[#aaaaaa]"
-                >
-                  {group.map(([label, path]) => {
-                    const href = path === 'home' ? '/' : `/${path}`;
-                    const isActive = route.path === path;
-                    return (
-                      <a
-                        key={path}
-                        href={href}
-                        onClick={(e) => {
-                          if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                            e.preventDefault();
-                            navigate(path);
-                          }
-                        }}
-                        className={`transition-colors cursor-pointer hover:text-[#0f0f0f] dark:hover:text-white ${
-                          isActive ? 'text-[#0f0f0f] dark:text-white font-semibold' : ''
-                        }`}
-                      >
-                        {label}
-                      </a>
-                    );
-                  })}
-                </div>
-              ))}
-              <p className="pt-0.5 text-[11px] font-normal text-[#909090] dark:text-[#717171]">
-                © {new Date().getFullYear()} SocialIndia · {isHindi ? 'भारत द्वारा निर्मित' : 'Built by Bharat'}
-              </p>
-            </div>
+            {!isChatPage && (
+              <div className="pt-3.5 pb-2 border-t border-slate-200/70 dark:border-slate-800/70 px-3 space-y-3 select-none">
+                {[
+                  [
+                    [t('nav_about', 'About'), 'about'],
+                    [isHindi ? 'संपर्क' : 'Contact', 'contact'],
+                  ],
+                  [
+                    [isHindi ? 'शर्तें' : 'Terms', 'terms'],
+                    [isHindi ? 'गोपनीयता' : 'Privacy', 'privacy'],
+                    [isHindi ? 'रिफ़ंड नीति' : 'Refund Policy', 'refund'],
+                    [isHindi ? 'दिशानिर्देश' : 'Guidelines', 'guidelines'],
+                    [isHindi ? 'शिकायत निवारण' : 'Grievance', 'grievance'],
+                    [t('nav_help', 'Help'), 'help'],
+                    [isHindi ? 'सामान्य प्रश्न' : 'FAQ', 'faq'],
+                  ],
+                ].map((group, idx) => (
+                  <div
+                    key={idx}
+                    className="flex flex-wrap gap-x-2.5 gap-y-1 text-[12px] leading-snug font-medium text-[#606060] dark:text-[#aaaaaa]"
+                  >
+                    {group.map(([label, path]) => {
+                      const href = path === 'home' ? '/' : `/${path}`;
+                      const isActive = route.path === path;
+                      return (
+                        <a
+                          key={path}
+                          href={href}
+                          onClick={(e) => {
+                            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                              e.preventDefault();
+                              navigate(path);
+                            }
+                          }}
+                          className={`transition-colors cursor-pointer hover:text-[#0f0f0f] dark:hover:text-white ${
+                            isActive ? 'text-[#0f0f0f] dark:text-white font-semibold' : ''
+                          }`}
+                        >
+                          {label}
+                        </a>
+                      );
+                    })}
+                  </div>
+                ))}
+                <p className="pt-0.5 text-[11px] font-normal text-[#909090] dark:text-[#717171]">
+                  © {new Date().getFullYear()} SocialIndia · {isHindi ? 'भारत द्वारा निर्मित' : 'Built by Bharat'}
+                </p>
+              </div>
+            )}
           </div>
         </aside>
 
         {/* CONTENT VIEWPORT */}
-        <main className={`flex-1 min-w-0 ${isChatPage ? 'pb-0 overflow-hidden' : isShortsPage ? 'pb-0 md:pb-8 overflow-hidden md:overflow-y-auto' : isWatchPage ? 'pb-0 md:pb-8 overflow-x-clip overflow-y-visible' : shouldHideBottomNav ? 'pb-0 md:pb-8 overflow-y-auto' : 'pb-20 md:pb-8 overflow-y-auto'}`}>
+        <main className={`flex-1 min-w-0 ${isChatPage ? 'pb-0 overflow-hidden' : isShortsPage ? `${hasBottomConnectivityBar ? 'pb-7 md:pb-8' : 'pb-0 md:pb-8'} overflow-hidden md:overflow-y-auto` : isWatchPage ? `${hasBottomConnectivityBar ? 'pb-8' : 'pb-0 md:pb-8'} overflow-x-clip overflow-y-visible` : shouldHideBottomNav ? `${hasBottomConnectivityBar ? 'pb-8' : 'pb-0 md:pb-8'} overflow-y-auto` : `${hasBottomConnectivityBar ? 'pb-[98px] md:pb-10' : 'pb-20 md:pb-8'} overflow-y-auto`}`}>
           {children}
         </main>
       </div>
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <nav className={`${shouldHideBottomNav ? 'hidden' : 'block md:hidden'} fixed bottom-0 left-0 right-0 z-40 select-none transition-all duration-300 pb-safe backdrop-blur-xl ${
+      <nav className={`${shouldHideBottomNav ? 'hidden' : 'block md:hidden'} fixed ${hasBottomConnectivityBar ? 'bottom-7' : 'bottom-0 pb-safe'} left-0 right-0 z-40 select-none transition-all duration-300 backdrop-blur-xl ${
         isShortsPage
           ? 'border-t border-white/10 bg-[#080a0f]/95 text-white shadow-[0_-8px_24px_rgba(0,0,0,0.24)]'
           : 'border-t border-slate-200/80 bg-white/95 text-slate-900 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] dark:border-slate-800/90 dark:bg-[#0e0f12]/95 dark:text-slate-100'
@@ -1894,6 +1926,39 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
         </div>
       </nav>
+
+      {/* YOUTUBE-STYLE SLIM PERSISTENT CONNECTIVITY BAR AT BOTTOM */}
+      {hasBottomConnectivityBar && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-0 left-0 right-0 z-50 h-7 pb-safe px-3 flex items-center justify-center gap-2 text-[11px] font-medium tracking-tight transition-colors select-none ${
+            isOnline
+              ? 'bg-[#0f9d58] text-white'
+              : 'bg-[#212121] text-white border-t border-white/10'
+          }`}
+        >
+          {isOnline ? (
+            <span>{isHindi ? 'फिर से ऑनलाइन' : 'Back online'}</span>
+          ) : (
+            <>
+              <span>{isHindi ? 'कोई कनेक्शन नहीं' : 'No connection'}</span>
+              {!isDownloadsPage && (
+                <>
+                  <span className="opacity-45">•</span>
+                  <button
+                    type="button"
+                    onClick={() => navigate('downloads')}
+                    className="font-semibold text-[#3ea6ff] hover:underline cursor-pointer"
+                  >
+                    {isHindi ? 'डाउनलोड्स' : 'Downloads'}
+                  </button>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {/* TOAST PANEL */}
       <ToastContainer />

@@ -3,10 +3,13 @@ import {
   ArrowRight,
   Check,
   CreditCard,
+  Film,
+  Globe2,
+  Sparkles,
   Trash2
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
-import { WithdrawalRequest } from '../types';
+import { VideoAdsConfig, WithdrawalRequest } from '../types';
 
 interface ExtraTabsProps {
   activeSection: string;
@@ -33,6 +36,10 @@ export const AdminExtraTabs: React.FC<ExtraTabsProps> = ({
   const [goproPrice, setGoProPrice] = useState('199.00');
   const [payoutUpiVpa, setPayoutUpiVpa] = useState('finance@socialindia.upi');
   const [isSavingMonetization, setIsSavingMonetization] = useState(false);
+  const [videoAdsConfig, setVideoAdsConfig] = useState<VideoAdsConfig>(() =>
+    adminService.getDefaultVideoAdsConfig()
+  );
+  const [isSavingVideoAds, setIsSavingVideoAds] = useState(false);
   const [withdrawalFilter, setWithdrawalFilter] = useState<'all' | 'pending' | 'completed' | 'rejected'>('all');
 
   useEffect(() => {
@@ -41,6 +48,12 @@ export const AdminExtraTabs: React.FC<ExtraTabsProps> = ({
         setPayPerView(config.payPerView);
         setGoProPrice(config.goproPrice);
         setPayoutUpiVpa(config.payoutUpiVpa);
+      }
+    }).catch(() => {});
+
+    adminService.getVideoAdsConfig().then(config => {
+      if (config) {
+        setVideoAdsConfig(config);
       }
     }).catch(() => {});
   }, []);
@@ -151,6 +164,347 @@ export const AdminExtraTabs: React.FC<ExtraTabsProps> = ({
               className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
             >
               {isSavingMonetization ? 'Saving…' : 'Save monetization settings'}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Platform-Wide YouTube-Style Video Ads & External Ad Network Integration */}
+      <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="flex items-center gap-2 text-base font-black text-slate-900 dark:text-white">
+              <Film className="h-5 w-5 text-blue-600" />
+              Platform Video Ads & External Ad Networks (YouTube Style)
+            </h3>
+            <p className="mt-1 text-sm text-slate-500">
+              Run skippable Pre-Roll / Mid-Roll ads via VAST XML tags, Google AdSense display units, or direct sponsor videos across SocialIndia.
+            </p>
+          </div>
+          <label className="inline-flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-extrabold text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={videoAdsConfig.enabled}
+              onChange={(e) => setVideoAdsConfig(prev => ({ ...prev, enabled: e.target.checked }))}
+              className="h-4 w-4 accent-blue-600 rounded"
+            />
+            <span>{videoAdsConfig.enabled ? 'Video Ads Enabled' : 'Video Ads Paused'}</span>
+          </label>
+        </div>
+
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault();
+            setIsSavingVideoAds(true);
+            try {
+              await adminService.saveVideoAdsConfig(videoAdsConfig);
+              addToast('Video Ads & Ad Network configuration saved!', 'success');
+            } catch (error: any) {
+              addToast(`Failed to save video ads config: ${error.message}`, 'error');
+            } finally {
+              setIsSavingVideoAds(false);
+            }
+          }}
+          className="space-y-5"
+        >
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 cursor-pointer">
+              <span>Pre-Roll Ads (Start of video)</span>
+              <input
+                type="checkbox"
+                checked={videoAdsConfig.preRollEnabled}
+                onChange={(e) => setVideoAdsConfig(prev => ({ ...prev, preRollEnabled: e.target.checked }))}
+                className="h-4 w-4 accent-blue-600"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 cursor-pointer">
+              <span>Mid-Roll Ads (Long videos)</span>
+              <input
+                type="checkbox"
+                checked={videoAdsConfig.midRollEnabled}
+                onChange={(e) => setVideoAdsConfig(prev => ({ ...prev, midRollEnabled: e.target.checked }))}
+                className="h-4 w-4 accent-blue-600"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 cursor-pointer">
+              <span>Ad-Free for GoPro Members</span>
+              <input
+                type="checkbox"
+                checked={videoAdsConfig.skipForGoPro}
+                onChange={(e) => setVideoAdsConfig(prev => ({ ...prev, skipForGoPro: e.target.checked }))}
+                className="h-4 w-4 accent-blue-600"
+              />
+            </label>
+            <label className="space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
+              <span>Ad Priority Mode</span>
+              <select
+                value={videoAdsConfig.adNetworkMode}
+                onChange={(e) =>
+                  setVideoAdsConfig(prev => ({
+                    ...prev,
+                    adNetworkMode: e.target.value as VideoAdsConfig['adNetworkMode'],
+                  }))
+                }
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-950"
+              >
+                <option value="vast_first">VAST Tag First → Sponsor Campaigns</option>
+                <option value="campaigns_only">Sponsor Campaigns Only</option>
+                <option value="adsense_display">Google AdSense Display + Campaigns</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <label className="space-y-1.5 text-sm font-semibold text-slate-700 dark:text-slate-300">
+              <span>Skip Ad After (Seconds)</span>
+              <input
+                type="number"
+                min={3}
+                max={30}
+                value={videoAdsConfig.skipAfterSeconds}
+                onChange={(e) =>
+                  setVideoAdsConfig(prev => ({
+                    ...prev,
+                    skipAfterSeconds: Math.max(3, Math.min(30, Number(e.target.value) || 5)),
+                  }))
+                }
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
+              />
+            </label>
+            <label className="space-y-1.5 text-sm font-semibold text-slate-700 dark:text-slate-300">
+              <span>Mid-Roll Interval (Minutes)</span>
+              <input
+                type="number"
+                min={2}
+                max={60}
+                value={Math.round((videoAdsConfig.midRollIntervalSeconds || 420) / 60)}
+                onChange={(e) =>
+                  setVideoAdsConfig(prev => ({
+                    ...prev,
+                    midRollIntervalSeconds: Math.max(120, (Number(e.target.value) || 7) * 60),
+                  }))
+                }
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
+              />
+            </label>
+            <label className="space-y-1.5 text-sm font-semibold text-slate-700 dark:text-slate-300">
+              <span>Creator Revenue Share (%)</span>
+              <input
+                type="number"
+                min={0}
+                max={90}
+                value={videoAdsConfig.creatorSharePercent}
+                onChange={(e) =>
+                  setVideoAdsConfig(prev => ({
+                    ...prev,
+                    creatorSharePercent: Math.max(0, Math.min(90, Number(e.target.value) || 55)),
+                  }))
+                }
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <label className="space-y-1.5 text-sm font-semibold text-slate-700 dark:text-slate-300 md:col-span-3">
+              <span className="flex items-center gap-1.5">
+                <Globe2 className="h-4 w-4 text-blue-500" />
+                External VAST 2.0 / 3.0 Video Ad Tag URL (Google Ad Manager / Adsterra / VDO.ai)
+              </span>
+              <input
+                type="url"
+                placeholder="https://pubads.g.doubleclick.net/gampad/ads?..."
+                value={videoAdsConfig.vastTagUrl || ''}
+                onChange={(e) => setVideoAdsConfig(prev => ({ ...prev, vastTagUrl: e.target.value }))}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
+              />
+            </label>
+            <label className="space-y-1.5 text-sm font-semibold text-slate-700 dark:text-slate-300">
+              <span>Google AdSense Publisher ID</span>
+              <input
+                type="text"
+                placeholder="ca-pub-XXXXXXXXXXXXXXXX"
+                value={videoAdsConfig.adsensePublisherId || ''}
+                onChange={(e) =>
+                  setVideoAdsConfig(prev => ({ ...prev, adsensePublisherId: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
+              />
+            </label>
+            <label className="space-y-1.5 text-sm font-semibold text-slate-700 dark:text-slate-300 md:col-span-2">
+              <span>Google AdSense Watch Sidebar Slot ID</span>
+              <input
+                type="text"
+                placeholder="1234567890"
+                value={videoAdsConfig.adsenseBannerSlotId || ''}
+                onChange={(e) =>
+                  setVideoAdsConfig(prev => ({ ...prev, adsenseBannerSlotId: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
+              />
+            </label>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 space-y-4 dark:border-slate-800 dark:bg-slate-950/60">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="flex items-center gap-1.5 text-sm font-black text-slate-900 dark:text-white">
+                  <Sparkles className="h-4 w-4 text-amber-500" />
+                  Direct Platform Sponsor / House Pre-Roll Ad (Fallback)
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Plays before videos when no VAST tag or paid sponsor campaign matches.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(videoAdsConfig.platformFallbackSponsor?.enabled)}
+                  onChange={(e) =>
+                    setVideoAdsConfig(prev => ({
+                      ...prev,
+                      platformFallbackSponsor: {
+                        ...(prev.platformFallbackSponsor || {
+                          enabled: false,
+                          sponsorName: 'SocialIndia Brand Studio',
+                          headline: 'Promote your business across India on SocialIndia',
+                          description: '',
+                          ctaText: 'Advertise Now',
+                          ctaUrl: '#/advertising',
+                          mediaUrl: '',
+                          mediaType: 'video',
+                        }),
+                        enabled: e.target.checked,
+                      },
+                    }))
+                  }
+                  className="h-4 w-4 accent-amber-500"
+                />
+                <span>Enable House Sponsor Ad</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <label className="space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
+                <span>Sponsor Name</span>
+                <input
+                  type="text"
+                  value={videoAdsConfig.platformFallbackSponsor?.sponsorName || ''}
+                  onChange={(e) =>
+                    setVideoAdsConfig(prev => ({
+                      ...prev,
+                      platformFallbackSponsor: {
+                        ...prev.platformFallbackSponsor!,
+                        sponsorName: e.target.value,
+                      },
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300 md:col-span-2">
+                <span>Ad Headline</span>
+                <input
+                  type="text"
+                  value={videoAdsConfig.platformFallbackSponsor?.headline || ''}
+                  onChange={(e) =>
+                    setVideoAdsConfig(prev => ({
+                      ...prev,
+                      platformFallbackSponsor: {
+                        ...prev.platformFallbackSponsor!,
+                        headline: e.target.value,
+                      },
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
+                <span>Media Type</span>
+                <select
+                  value={videoAdsConfig.platformFallbackSponsor?.mediaType || 'video'}
+                  onChange={(e) =>
+                    setVideoAdsConfig(prev => ({
+                      ...prev,
+                      platformFallbackSponsor: {
+                        ...prev.platformFallbackSponsor!,
+                        mediaType: e.target.value as 'video' | 'image',
+                      },
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <option value="video">MP4 Video URL</option>
+                  <option value="image">Banner Image URL</option>
+                </select>
+              </label>
+              <label className="space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300 md:col-span-2">
+                <span>Sponsor Ad Media URL (MP4 / JPG / PNG)</span>
+                <input
+                  type="url"
+                  placeholder="https://res.cloudinary.com/.../ad.mp4"
+                  value={videoAdsConfig.platformFallbackSponsor?.mediaUrl || ''}
+                  onChange={(e) =>
+                    setVideoAdsConfig(prev => ({
+                      ...prev,
+                      platformFallbackSponsor: {
+                        ...prev.platformFallbackSponsor!,
+                        mediaUrl: e.target.value,
+                      },
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300">
+                <span>CTA Button Label</span>
+                <input
+                  type="text"
+                  value={videoAdsConfig.platformFallbackSponsor?.ctaText || ''}
+                  onChange={(e) =>
+                    setVideoAdsConfig(prev => ({
+                      ...prev,
+                      platformFallbackSponsor: {
+                        ...prev.platformFallbackSponsor!,
+                        ctaText: e.target.value,
+                      },
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                />
+              </label>
+              <label className="space-y-1 text-xs font-bold text-slate-700 dark:text-slate-300 md:col-span-2">
+                <span>CTA Destination URL</span>
+                <input
+                  type="text"
+                  placeholder="https://... or #/advertising"
+                  value={videoAdsConfig.platformFallbackSponsor?.ctaUrl || ''}
+                  onChange={(e) =>
+                    setVideoAdsConfig(prev => ({
+                      ...prev,
+                      platformFallbackSponsor: {
+                        ...prev.platformFallbackSponsor!,
+                        ctaUrl: e.target.value,
+                      },
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-blue-200/70 bg-blue-50/70 px-4 py-3 text-xs text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-200">
+            <strong>Monetization Note:</strong> Uploaded direct MP4/Cloudinary videos support full custom Pre-Roll, Mid-Roll, and VAST XML ads. Embedded external YouTube links display YouTube&apos;s own player policies, while AdSense display slots earn alongside Watch pages when approved on your domain.
+          </div>
+
+          <div>
+            <button
+              type="submit"
+              disabled={isSavingVideoAds}
+              className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+            >
+              {isSavingVideoAds ? 'Saving Video Ads Config…' : 'Save Video Ads Settings'}
             </button>
           </div>
         </form>

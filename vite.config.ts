@@ -1,11 +1,38 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, type Plugin} from 'vite';
+
+function socialIndiaOfflinePrecachePlugin(): Plugin {
+  return {
+    name: 'socialindia-offline-precache',
+    apply: 'build',
+    closeBundle() {
+      const distDir = path.resolve('dist');
+      const assetsDir = path.join(distDir, 'assets');
+      const swPath = path.join(distDir, 'sw.js');
+
+      if (!fs.existsSync(swPath) || !fs.existsSync(assetsDir)) return;
+
+      const assetFiles = fs
+        .readdirSync(assetsDir)
+        .filter((file) => /\.(js|mjs|css|woff2?|svg|png)$/i.test(file))
+        .map((file) => `/assets/${file}`);
+
+      const swContent = fs.readFileSync(swPath, 'utf-8');
+      const updatedSw = swContent.replace(
+        'const BUILD_ASSETS = [];',
+        `const BUILD_ASSETS = ${JSON.stringify(assetFiles, null, 2)};`
+      );
+      fs.writeFileSync(swPath, updatedSw, 'utf-8');
+    },
+  };
+}
 
 export default defineConfig(({ command }) => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), socialIndiaOfflinePrecachePlugin()],
     build: {
       sourcemap: false,
     },

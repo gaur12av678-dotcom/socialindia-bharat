@@ -59,7 +59,8 @@ import {
   Sparkles,
   ArrowLeft,
   ThumbsUp,
-  ThumbsDown
+  ThumbsDown,
+  WifiOff
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { paidVideoService } from '../services/paidVideoService';
@@ -932,6 +933,25 @@ export const Shorts: React.FC = () => {
       };
     };
 
+    // Short-circuit immediately when offline so downloaded Clips play with zero network delay
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      const offlineList = Array.from(offlineShortMap.values());
+      allShortsPoolRef.current = offlineList;
+      if (offlineList.length > 0) {
+        if (targetShortId && offlineShortMap.has(targetShortId)) {
+          const target = offlineShortMap.get(targetShortId)!;
+          setShorts([target, ...offlineList.filter(s => s.videoId !== targetShortId)]);
+        } else {
+          setShorts(offlineList);
+        }
+        setCurrentIndex(0);
+      } else {
+        setShorts([]);
+      }
+      setLoading(false);
+      return;
+    }
+
     try {
       // Chunked fetch (limit: 25) prevents UI lag and network choking
       const data = await videoService.getVideos({ isShort: true, limit: 25 });
@@ -1513,7 +1533,14 @@ export const Shorts: React.FC = () => {
       title: activeShort.title,
       description: activeShort.description,
       thumbnailUrl: activeShort.thumbnailUrl,
-      mediaType: 'clip'
+      mediaType: 'clip',
+      videoId: activeShort.videoId,
+      videoUrl: activeShort.videoUrl,
+      isShort: true,
+      isPaid: activeShort.isPaid,
+      creatorId: activeShort.creatorId,
+      creatorUsername: activeShort.creatorUsername,
+      creatorDisplayName: activeShort.creatorDisplayName,
     });
   };
 
@@ -1824,21 +1851,46 @@ export const Shorts: React.FC = () => {
   }
 
   if (shorts.length === 0 || !activeShort) {
+    const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
     return (
       <div className="flex flex-col items-center justify-center py-20 px-4 text-center min-h-[calc(100vh-8rem)]">
-        <div className="w-16 h-16 bg-blue-50 dark:bg-blue-950/40 rounded-2xl flex items-center justify-center mb-4 border border-blue-100 dark:border-blue-900/30 shadow-xs">
-          <ShortsLogo className="w-10 h-10" />
-        </div>
-        <h4 className="text-base font-extrabold text-slate-900 dark:text-[#F8FAFC]">No clips available yet</h4>
-        <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 max-w-sm font-medium">
-          Vertical clips published on SocialIndia will appear here.
-        </p>
-        <button
-          onClick={() => navigate('studio')}
-          className="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs"
-        >
-          Publish a Clip
-        </button>
+        {isOfflineNow ? (
+          <>
+            <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-[#212121] text-slate-700 dark:text-slate-200 flex items-center justify-center mb-4">
+              <WifiOff className="w-8 h-8" />
+            </div>
+            <h4 className="text-base font-extrabold text-slate-900 dark:text-[#F8FAFC]">
+              {isHindi ? 'आप ऑफ़लाइन हैं' : "You're offline"}
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 max-w-sm font-medium">
+              {isHindi
+                ? 'कोई डाउनलोड की गई क्लिप नहीं मिली। अपने सहेजे गए वीडियो देखने के लिए डाउनलोड्स खोलें।'
+                : 'No downloaded Clips found. Open Downloads to watch your saved videos offline.'}
+            </p>
+            <button
+              onClick={() => navigate('downloads')}
+              className="mt-5 px-5 py-2.5 bg-[#065fd4] dark:bg-[#3ea6ff] text-white dark:text-[#0f0f0f] font-bold rounded-full text-xs shadow-xs cursor-pointer"
+            >
+              {isHindi ? 'डाउनलोड्स पर जाएं' : 'Go to Downloads'}
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="w-16 h-16 bg-blue-50 dark:bg-blue-950/40 rounded-2xl flex items-center justify-center mb-4 border border-blue-100 dark:border-blue-900/30 shadow-xs">
+              <ShortsLogo className="w-10 h-10" />
+            </div>
+            <h4 className="text-base font-extrabold text-slate-900 dark:text-[#F8FAFC]">No clips available yet</h4>
+            <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 max-w-sm font-medium">
+              Vertical clips published on SocialIndia will appear here.
+            </p>
+            <button
+              onClick={() => navigate('studio')}
+              className="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-xs"
+            >
+              Publish a Clip
+            </button>
+          </>
+        )}
       </div>
     );
   }

@@ -9,7 +9,7 @@ interface EmojiPickerProps {
   toggleButtonRef?: React.RefObject<HTMLElement | null>;
 }
 
-interface EmojiCategory {
+export interface EmojiCategory {
   id: string;
   name: string;
   hindiName: string;
@@ -17,7 +17,7 @@ interface EmojiCategory {
   emojis: { emoji: string; keywords: string[] }[];
 }
 
-const EMOJI_CATEGORIES: EmojiCategory[] = [
+export const EMOJI_CATEGORIES: EmojiCategory[] = [
   {
     id: 'smileys',
     name: 'Smileys & Emotion',

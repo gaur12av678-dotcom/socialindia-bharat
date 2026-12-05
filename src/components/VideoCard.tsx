@@ -442,7 +442,14 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
                     title: video.title,
                     description: video.description,
                     thumbnailUrl: video.thumbnailUrl,
-                    mediaType: video.isShort ? 'clip' : 'video'
+                    mediaType: video.isShort ? 'clip' : 'video',
+                    videoId: video.videoId,
+                    videoUrl: video.videoUrl,
+                    isShort: video.isShort,
+                    isPaid: video.isPaid,
+                    creatorId: video.creatorId,
+                    creatorUsername: video.creatorUsername,
+                    creatorDisplayName: video.creatorDisplayName,
                   });
                   setShowMenu(false);
                 }}

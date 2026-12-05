@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  Compass,
   Copy,
   Link2,
+  Loader2,
   Mail,
   MessageCircle,
   Send,
@@ -10,7 +12,10 @@ import {
   X
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useRouter } from '../hooks/useRouter';
 import { useTranslation } from '../i18n';
+import { postService } from '../services/postService';
+import { videoService } from '../services/videoService';
 
 export const OPEN_SHARE_MODAL_EVENT = 'socialindia:open-share-modal';
 
@@ -21,11 +26,31 @@ export interface ShareModalPayload {
   thumbnailUrl?: string;
   startTimeSeconds?: number;
   mediaType?: 'video' | 'clip' | 'channel' | 'playlist' | 'post';
+  videoId?: string;
+  videoUrl?: string;
+  isShort?: boolean;
+  isPaid?: boolean;
+  creatorId?: string;
+  creatorUsername?: string;
+  creatorDisplayName?: string;
 }
 
 export function openShareModal(payload: ShareModalPayload): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent<ShareModalPayload>(OPEN_SHARE_MODAL_EVENT, { detail: payload }));
+}
+
+function extractVideoIdFromUrl(rawUrl: string): string | undefined {
+  if (!rawUrl) return undefined;
+  const match = rawUrl.match(/\/(?:watch|shorts|clips)\/([^/?#]+)/i);
+  if (match && match[1]) {
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return match[1];
+    }
+  }
+  return undefined;
 }
 
 function formatTimestamp(totalSeconds: number): string {
@@ -66,12 +91,17 @@ function appendTimeParam(rawUrl: string, seconds: number): string {
 }
 
 export const ShareModal: React.FC = () => {
-  const { addToast } = useApp();
+  const { currentUser, currentUserProfile, addToast } = useApp();
+  const { navigate } = useRouter();
   const { isHindi } = useTranslation();
   const [payload, setPayload] = useState<ShareModalPayload | null>(null);
   const [includeStartTime, setIncludeStartTime] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showExploreComposer, setShowExploreComposer] = useState(false);
+  const [exploreCaption, setExploreCaption] = useState('');
+  const [sharingToExplore, setSharingToExplore] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const captionRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const handleOpen = (e: Event) => {
@@ -80,6 +110,9 @@ export const ShareModal: React.FC = () => {
       setPayload(detail);
       setIncludeStartTime(false);
       setCopied(false);
+      setShowExploreComposer(false);
+      setExploreCaption('');
+      setSharingToExplore(false);
     };
     window.addEventListener(OPEN_SHARE_MODAL_EVENT, handleOpen);
     return () => window.removeEventListener(OPEN_SHARE_MODAL_EVENT, handleOpen);
@@ -95,6 +128,13 @@ export const ShareModal: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [payload]);
+
+  useEffect(() => {
+    if (showExploreComposer) {
+      const t = window.setTimeout(() => captionRef.current?.focus(), 60);
+      return () => window.clearTimeout(t);
+    }
+  }, [showExploreComposer]);
 
   const startSeconds = useMemo(() => {
     const raw = Number(payload?.startTimeSeconds || 0);
@@ -114,6 +154,121 @@ export const ShareModal: React.FC = () => {
   const shareText = payload.description
     ? `${shareTitle} — ${payload.description.slice(0, 100)}`
     : shareTitle;
+
+  const isShareableToExplore =
+    payload.mediaType === 'video' || payload.mediaType === 'clip';
+
+  const handleOpenExploreComposer = () => {
+    if (!currentUser) {
+      addToast(
+        isHindi ? 'एक्सप्लोर पर शेयर करने के लिए कृपया साइन इन करें।' : 'Please sign in to share to Explore.',
+        'info'
+      );
+      setPayload(null);
+      navigate('signin');
+      return;
+    }
+    setShowExploreComposer((prev) => !prev);
+  };
+
+  const handleConfirmShareToExplore = async () => {
+    if (!currentUser || sharingToExplore) {
+      if (!currentUser) {
+        addToast(
+          isHindi ? 'एक्सप्लोर पर शेयर करने के लिए कृपया साइन इन करें।' : 'Please sign in to share to Explore.',
+          'info'
+        );
+        setPayload(null);
+        navigate('signin');
+      }
+      return;
+    }
+
+    setSharingToExplore(true);
+    try {
+      const candidateVideoId = payload.videoId || extractVideoIdFromUrl(payload.url);
+      let resolvedVideoUrl = payload.videoUrl?.trim() || '';
+      let resolvedThumbUrl = payload.thumbnailUrl?.trim() || '';
+      let resolvedTitle = shareTitle;
+      let resolvedIsShort = Boolean(payload.isShort || payload.mediaType === 'clip');
+      let resolvedIsPaid = Boolean(payload.isPaid);
+      let resolvedCreatorId = payload.creatorId || '';
+      let resolvedCreatorUsername = payload.creatorUsername || '';
+      let resolvedCreatorDisplayName = payload.creatorDisplayName || '';
+
+      if ((!resolvedVideoUrl || !resolvedCreatorUsername) && candidateVideoId) {
+        const fetched =
+          videoService.getCachedVideo(candidateVideoId) ||
+          (await videoService.getVideo(candidateVideoId));
+        if (fetched) {
+          resolvedVideoUrl = resolvedVideoUrl || fetched.videoUrl || '';
+          resolvedThumbUrl = resolvedThumbUrl || fetched.thumbnailUrl || '';
+          resolvedTitle = resolvedTitle || fetched.title || '';
+          resolvedIsShort = fetched.isShort ?? resolvedIsShort;
+          resolvedIsPaid = Boolean(fetched.isPaid);
+          resolvedCreatorId = resolvedCreatorId || fetched.creatorId || '';
+          resolvedCreatorUsername = resolvedCreatorUsername || fetched.creatorUsername || '';
+          resolvedCreatorDisplayName = resolvedCreatorDisplayName || fetched.creatorDisplayName || '';
+        }
+      }
+
+      if (resolvedIsPaid && resolvedCreatorId && resolvedCreatorId !== currentUser.uid) {
+        addToast(
+          isHindi ? 'पेड वीडियो को एक्सप्लोर पर शेयर नहीं किया जा सकता।' : 'Paid videos cannot be shared directly to Explore.',
+          'info'
+        );
+        return;
+      }
+
+      if (!resolvedVideoUrl) {
+        addToast(
+          isHindi ? 'इस वीडियो का प्लेबैक लिंक उपलब्ध नहीं है।' : 'Video source is unavailable for Explore sharing.',
+          'error'
+        );
+        return;
+      }
+
+      const activeUsername =
+        currentUserProfile?.username ||
+        (currentUser.displayName ? currentUser.displayName.trim().replace(/\s+/g, '').toLowerCase() : '') ||
+        currentUser.email?.split('@')[0] ||
+        currentUser.uid;
+      const activeDisplayName =
+        currentUserProfile?.displayName ||
+        currentUser.displayName ||
+        activeUsername ||
+        'SocialIndia User';
+
+      await postService.createPost({
+        authorId: currentUser.uid,
+        authorUsername: activeUsername,
+        authorDisplayName: activeDisplayName,
+        authorPhotoURL: currentUserProfile?.photoURL || currentUser.photoURL || '',
+        authorRole: currentUserProfile?.role || 'user',
+        content: exploreCaption.trim() || resolvedTitle,
+        postType: 'video',
+        videoUrl: resolvedVideoUrl,
+        videoThumbnailUrl: resolvedThumbUrl || undefined,
+        sharedVideoId: candidateVideoId || undefined,
+        sharedMediaType: resolvedIsShort ? 'clip' : 'video',
+        originalCreatorUsername: resolvedCreatorUsername || undefined,
+        originalCreatorDisplayName: resolvedCreatorDisplayName || undefined,
+      });
+
+      addToast(
+        isHindi ? 'वीडियो एक्सप्लोर पर शेयर हो गया!' : 'Shared to Explore feed!',
+        'success'
+      );
+      setPayload(null);
+    } catch (err: any) {
+      addToast(
+        err?.message || (isHindi ? 'एक्सप्लोर पर शेयर नहीं हो सका।' : 'Could not share to Explore.'),
+        'error'
+      );
+    } finally {
+      setSharingToExplore(false);
+    }
+  };
 
   const handleCopyLink = async () => {
     if (!finalUrl) return;
@@ -234,6 +389,7 @@ export const ShareModal: React.FC = () => {
                 <img
                   src={payload.thumbnailUrl}
                   alt={shareTitle}
+                  referrerPolicy="no-referrer"
                   className="w-14 h-9 rounded-lg object-cover shrink-0 bg-slate-200 dark:bg-slate-800"
                 />
               ) : (
@@ -247,8 +403,27 @@ export const ShareModal: React.FC = () => {
             </div>
           )}
 
-          {/* YouTube-style Horizontal Circular Share Targets */}
+          {/* Horizontal Circular Share Targets (Explore first for Videos & Clips) */}
           <div className="flex items-start gap-4 overflow-x-auto pb-1 scrollbar-none">
+            {isShareableToExplore && (
+              <button
+                type="button"
+                onClick={handleOpenExploreComposer}
+                className="flex flex-col items-center gap-1.5 shrink-0 w-14 group cursor-pointer"
+              >
+                <div
+                  className={`w-12 h-12 rounded-full flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform bg-gradient-to-tr from-[#065fd4] to-[#0284c7] text-white ${
+                    showExploreComposer ? 'ring-2 ring-offset-2 ring-[#065fd4] dark:ring-offset-[#212121]' : ''
+                  }`}
+                >
+                  <Compass className="w-5 h-5" />
+                </div>
+                <span className="text-[11px] font-bold text-[#065fd4] dark:text-blue-400 text-center truncate w-full">
+                  {isHindi ? 'एक्सप्लोर' : 'Explore'}
+                </span>
+              </button>
+            )}
+
             {shareTargets.map((target) => (
               <a
                 key={target.id}
@@ -281,6 +456,63 @@ export const ShareModal: React.FC = () => {
               </button>
             )}
           </div>
+
+          {/* Inline Share-to-Explore Composer */}
+          {isShareableToExplore && showExploreComposer && (
+            <div className="pt-3.5 border-t border-slate-100 dark:border-white/10 space-y-3 animate-in fade-in duration-150">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-900 dark:text-white">
+                  {isHindi ? 'एक्सप्लोर फ़ीड पर शेयर करें' : 'Share to Explore feed'}
+                </span>
+                {payload.creatorUsername && (
+                  <span className="text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
+                    @{payload.creatorUsername}
+                  </span>
+                )}
+              </div>
+
+              <textarea
+                ref={captionRef}
+                rows={2}
+                value={exploreCaption}
+                onChange={(e) => setExploreCaption(e.target.value)}
+                placeholder={
+                  isHindi
+                    ? 'एक्सप्लोर के लिए कैप्शन लिखें (खाली छोड़ने पर टाइटल दिखेगा)...'
+                    : 'Write a caption for Explore (optional)...'
+                }
+                className="w-full rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#121212] px-3 py-2.5 text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#065fd4]/50 resize-none"
+              />
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={sharingToExplore}
+                  onClick={() => setShowExploreComposer(false)}
+                  className="px-4 py-2 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {isHindi ? 'रद्द करें' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  disabled={sharingToExplore}
+                  onClick={handleConfirmShareToExplore}
+                  className="px-5 py-2 rounded-full bg-[#065fd4] hover:bg-[#054fb1] text-white text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 disabled:opacity-60"
+                >
+                  {sharingToExplore ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Compass className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {sharingToExplore
+                      ? (isHindi ? 'शेयर हो रहा है...' : 'Sharing...')
+                      : (isHindi ? 'एक्सप्लोर पर पोस्ट करें' : 'Post to Explore')}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Copy Link Input + Pill Button (YouTube Style) */}
           <div className="flex items-center gap-2 bg-slate-100 dark:bg-[#121212] border border-slate-200 dark:border-white/15 rounded-xl p-1.5 pl-3">

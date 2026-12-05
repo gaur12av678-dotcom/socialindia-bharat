@@ -74,7 +74,8 @@ import {
   Globe,
   Smartphone,
   Map as MapIcon,
-  Subtitles
+  Subtitles,
+  MonitorPlay
 } from 'lucide-react';
 import { formatViews, formatTimeAgo, getInitials, parseDateMs, formatShortDate } from '../utils/videoUtils';
 import { AdminExtraTabs } from '../components/AdminExtraTabs';
@@ -86,11 +87,13 @@ import { VerificationRequest, NewsletterCampaign } from '../types';
 import { notificationService } from '../services/notificationService';
 import { videoService } from '../services/videoService';
 import { GrievanceManagement } from '../components/admin/GrievanceManagement';
+import { CreatorStudio } from './Studio';
 import { Mail, Send, Bell } from 'lucide-react';
 
 type AdminSection = 
   | 'dashboard' 
   | 'users' 
+  | 'user_studio'
   | 'videos' 
   | 'firebase_edit'
   | 'paid_videos'
@@ -242,6 +245,11 @@ export const AdminPanel: React.FC = () => {
   const [isDeletingVideo, setIsDeletingVideo] = useState(false);
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
   const [isDeletingUser, setIsDeletingUser] = useState(false);
+
+  // User Studio Inspector States
+  const [selectedStudioUserId, setSelectedStudioUserId] = useState<string>('');
+  const [studioUserSearch, setStudioUserSearch] = useState<string>('');
+  const [studioUserFilter, setStudioUserFilter] = useState<'all' | 'monetized' | 'with_videos' | 'verified'>('all');
 
   // Trash & Compliance Vault States
   const [selectedTrashDetail, setSelectedTrashDetail] = useState<TrashItem | null>(null);
@@ -1391,6 +1399,45 @@ export const AdminPanel: React.FC = () => {
     `${v.title || ''} ${v.creatorUsername || ''}`.toLowerCase().includes(normalizedSearchTerm)
   );
 
+  const userVideoStatsMap = React.useMemo(() => {
+    const map = new Map<string, { count: number; views: number; likes: number }>();
+    videos.forEach((v) => {
+      if (!v.creatorId) return;
+      const prev = map.get(v.creatorId) || { count: 0, views: 0, likes: 0 };
+      prev.count += 1;
+      prev.views += Number(v.viewsCount || 0);
+      prev.likes += Number(v.likesCount || 0);
+      map.set(v.creatorId, prev);
+    });
+    return map;
+  }, [videos]);
+
+  const selectedStudioUser = React.useMemo(
+    () => users.find((u) => u.uid === selectedStudioUserId) || null,
+    [users, selectedStudioUserId]
+  );
+
+  const selectedStudioUserVideos = React.useMemo(
+    () => (selectedStudioUser ? videos.filter((v) => v.creatorId === selectedStudioUser.uid) : []),
+    [videos, selectedStudioUser]
+  );
+
+  const filteredStudioUsers = React.useMemo(() => {
+    const q = studioUserSearch.trim().toLowerCase();
+    return sortedUsers.filter((u) => {
+      if (q) {
+        const haystack = `${u.displayName || ''} ${u.username || ''} ${u.email || ''} ${u.uid || ''}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      const vStats = userVideoStatsMap.get(u.uid);
+      const totalVideos = vStats?.count || u.videosCount || 0;
+      if (studioUserFilter === 'monetized' && !u.isMonetized) return false;
+      if (studioUserFilter === 'with_videos' && totalVideos <= 0) return false;
+      if (studioUserFilter === 'verified' && !isUserVerified(u)) return false;
+      return true;
+    });
+  }, [sortedUsers, studioUserSearch, studioUserFilter, userVideoStatsMap]);
+
   if (currentUserProfile?.role !== 'admin') {
     return (
       <div className="flex flex-col items-center justify-center py-40">
@@ -1404,7 +1451,7 @@ export const AdminPanel: React.FC = () => {
   return (
     <div className="admin-workspace flex min-h-screen flex-col gap-5 bg-slate-100 p-3 dark:bg-slate-950 md:flex-row md:p-5">
       {/* Sidebar Navigation Card */}
-      <aside className="admin-sidebar w-full shrink-0 self-start rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900 md:sticky md:top-4 md:w-72 md:max-h-[calc(100vh-2rem)] md:overflow-y-auto scrollbar-none select-none">
+      <aside className="admin-sidebar admin-palette-scope w-full shrink-0 self-start rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900 md:sticky md:top-4 md:w-72 md:max-h-[calc(100vh-2rem)] md:overflow-y-auto scrollbar-none select-none">
         
         {/* Header Badging */}
         <div className="p-4 bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-950/40 dark:to-indigo-950/20 border border-blue-100 dark:border-blue-900/30 rounded-2xl">
@@ -1643,6 +1690,28 @@ export const AdminPanel: React.FC = () => {
           >
             <Users className="w-4 h-4 shrink-0" style={{ color: activeSection === 'users' ? '#ffffff' : undefined }} />
             <span style={{ color: activeSection === 'users' ? '#ffffff' : undefined }}>Users Accounts</span>
+          </button>
+
+          <button 
+            onClick={() => setActiveSection('user_studio')}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+              activeSection === 'user_studio' 
+                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
+            }`}
+            style={activeSection === 'user_studio' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
+          >
+            <div className="flex items-center gap-2.5">
+              <MonitorPlay className="w-4 h-4 shrink-0" style={{ color: activeSection === 'user_studio' ? '#ffffff' : '#6366f1' }} />
+              <span style={{ color: activeSection === 'user_studio' ? '#ffffff' : undefined }}>User Studio</span>
+            </div>
+            <span className={`text-[9px] px-1.5 py-0.5 rounded-md font-black uppercase ${
+              activeSection === 'user_studio'
+                ? 'bg-white/20 text-white'
+                : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
+            }`}>
+              Inspect
+            </span>
           </button>
 
           <button 
@@ -1917,7 +1986,10 @@ export const AdminPanel: React.FC = () => {
       </aside>
 
       {/* Main Content Area */}
-      <main ref={adminMainRef} className="admin-main min-w-0 flex-1 space-y-6 p-4 md:p-6">
+      <main
+        ref={adminMainRef}
+        className={`admin-main min-w-0 flex-1 space-y-6 p-4 md:p-6 ${activeSection === 'user_studio' ? '' : 'admin-palette-scope'}`}
+      >
         
         {/* Section Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1928,6 +2000,7 @@ export const AdminPanel: React.FC = () => {
                 : ({
                     dashboard: 'Dashboard',
                     users: 'User accounts',
+                    user_studio: 'User Studio Inspector',
                     videos: 'Videos & Clips',
                     paid_videos: 'Paid videos & earnings',
                     withdrawals: 'Creator withdrawals',
@@ -1952,6 +2025,7 @@ export const AdminPanel: React.FC = () => {
                 : ({
                     dashboard: 'A live overview of platform activity and items needing attention.',
                     users: 'Review creator accounts and account details.',
+                    user_studio: 'Select any user to inspect what appears in their Creator Studio (Dashboard, Content, Analytics, Comments & Earn).',
                     videos: 'Moderate uploaded videos and clips.',
                     paid_videos: 'Review paid video activity and creator earnings.',
                     withdrawals: 'Review and process creator payout requests.',
@@ -2584,6 +2658,20 @@ export const AdminPanel: React.FC = () => {
                           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                             <button
                               type="button"
+                              onClick={() => {
+                                setSelectedStudioUserId(u.uid);
+                                setActiveSection('user_studio');
+                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                              }}
+                              className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-black shadow-xs cursor-pointer inline-flex items-center gap-1"
+                              title="Inspect what shows in this user's Creator Studio"
+                            >
+                              <MonitorPlay className="w-3.5 h-3.5" />
+                              <span>Studio</span>
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => handleToggleMonetization(u.uid, u.isMonetized || false)}
                               className={`px-2.5 py-1.5 rounded-lg font-extrabold text-[10px] uppercase tracking-wider transition-all cursor-pointer border ${
                                 u.isMonetized
@@ -2707,6 +2795,228 @@ export const AdminPanel: React.FC = () => {
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* User Studio Inspector Section */}
+            {activeSection === 'user_studio' && (
+              <div className="space-y-5">
+                {!selectedStudioUser ? (
+                  <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-3xl overflow-hidden shadow-sm">
+                    <div className="p-5 border-b border-slate-100 dark:border-[#272727] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div>
+                        <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                          <MonitorPlay className="w-4.5 h-4.5 text-indigo-600" />
+                          <span>Select Any Creator Account to View Their Studio</span>
+                        </h3>
+                        <p className="text-xs text-slate-500 font-medium mt-0.5">
+                          Live mirror of each user&apos;s Creator Studio tabs — Dashboard, Content, Analytics, Comments, and Earn.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative w-full sm:w-64">
+                          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                          <input
+                            type="text"
+                            placeholder="Search name, @username, email..."
+                            value={studioUserSearch}
+                            onChange={(e) => setStudioUserSearch(e.target.value)}
+                            className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#272727] rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/25"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Filter Pills */}
+                    <div className="px-5 py-3 bg-slate-50/70 dark:bg-[#141416] border-b border-slate-100 dark:border-[#272727] flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(
+                          [
+                            { id: 'all', label: `All Creators (${users.length})` },
+                            { id: 'with_videos', label: `With Videos (${users.filter(u => (userVideoStatsMap.get(u.uid)?.count || u.videosCount || 0) > 0).length})` },
+                            { id: 'monetized', label: `Monetized (${users.filter(u => u.isMonetized).length})` },
+                            { id: 'verified', label: `Verified (${users.filter(u => isUserVerified(u)).length})` },
+                          ] as const
+                        ).map((pill) => {
+                          const isActive = studioUserFilter === pill.id;
+                          return (
+                            <button
+                              key={pill.id}
+                              type="button"
+                              onClick={() => setStudioUserFilter(pill.id)}
+                              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer border ${
+                                isActive
+                                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
+                                  : 'bg-white dark:bg-[#1a1a1d] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              {pill.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <span className="text-[11px] font-bold text-slate-500">
+                        Showing {filteredStudioUsers.length} creators
+                      </span>
+                    </div>
+
+                    {/* Creators Directory Grid */}
+                    <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                      {filteredStudioUsers.map((u) => {
+                        const vStats = userVideoStatsMap.get(u.uid);
+                        const videoCount = vStats?.count ?? u.videosCount ?? 0;
+                        const viewCount = vStats?.views ?? 0;
+                        const totalWallet = (u.walletBalance || 0) + (u.bonusBalance || 0);
+                        const verified = isUserVerified(u);
+
+                        return (
+                          <div
+                            key={u.uid}
+                            className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#16171a] p-4 flex flex-col justify-between gap-3.5 hover:border-indigo-300 dark:hover:border-indigo-700 hover:shadow-md transition-all"
+                          >
+                            <div className="flex items-start gap-3 min-w-0">
+                              <div className="w-11 h-11 rounded-full bg-blue-600 text-white flex items-center justify-center font-black text-xs shrink-0 overflow-hidden ring-2 ring-slate-100 dark:ring-slate-800">
+                                {u.photoURL ? (
+                                  <img
+                                    src={u.photoURL}
+                                    alt={u.displayName || u.username || 'User'}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  getInitials(u.displayName || u.username || 'U')
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <p className="text-sm font-black text-slate-900 dark:text-white truncate max-w-[160px]">
+                                    {u.displayName || u.username || 'Unnamed User'}
+                                  </p>
+                                  {verified && (
+                                    <CheckCircle2 className="w-3.5 h-3.5 fill-[#00A3FF] text-white shrink-0" />
+                                  )}
+                                  {u.isMonetized && (
+                                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 text-[9px] font-black uppercase">
+                                      Monetized
+                                    </span>
+                                  )}
+                                  {u.isPro && (
+                                    <span className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 text-[9px] font-black uppercase">
+                                      Pro
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] font-semibold text-slate-500 truncate mt-0.5">
+                                  @{u.username || 'user'}
+                                </p>
+                                {u.email && (
+                                  <p className="text-[10px] text-slate-400 truncate">{u.email}</p>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-[#1f2026] text-center">
+                              <div>
+                                <p className="text-[9px] font-bold uppercase text-slate-400">Videos</p>
+                                <p className="text-xs font-black text-slate-900 dark:text-white mt-0.5">
+                                  {videoCount}
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-[9px] font-bold uppercase text-slate-400">Views</p>
+                                <p className="text-xs font-black text-slate-900 dark:text-white mt-0.5">
+                                  {formatViews(viewCount)}
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-[9px] font-bold uppercase text-slate-400">Wallet</p>
+                                <p className="text-xs font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+                                  ₹{totalWallet.toFixed(0)}
+                                </p>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedStudioUserId(u.uid);
+                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                              }}
+                              className="w-full py-2 px-3 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer active:scale-[0.99]"
+                            >
+                              <MonitorPlay className="w-3.5 h-3.5" />
+                              <span>Open User Studio</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {filteredStudioUsers.length === 0 && (
+                      <div className="py-14 text-center text-xs font-bold text-slate-400">
+                        No creators match this search or filter.
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {/* Inspector Top Switcher Strip */}
+                    <div className="bg-white dark:bg-[#16171a] border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:px-5 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-xs">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedStudioUserId('')}
+                          className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>All Creators</span>
+                        </button>
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-black">
+                            Inspecting @{selectedStudioUser.username || 'user'}
+                          </span>
+                          <span className={`px-2 py-1 rounded-lg text-[10px] font-black uppercase ${
+                            selectedStudioUser.isMonetized
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                          }`}>
+                            {selectedStudioUser.isMonetized ? 'Monetized' : 'Not Monetized'}
+                          </span>
+                          <span className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-black">
+                            Wallet: ₹{((selectedStudioUser.walletBalance || 0) + (selectedStudioUser.bonusBalance || 0)).toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <label htmlFor="admin-studio-user-switch" className="text-[11px] font-bold text-slate-500 whitespace-nowrap">
+                          Switch User:
+                        </label>
+                        <select
+                          id="admin-studio-user-switch"
+                          value={selectedStudioUser.uid}
+                          onChange={(e) => setSelectedStudioUserId(e.target.value)}
+                          className="max-w-[230px] px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-[#1f2026] border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
+                        >
+                          {sortedUsers.map((u) => (
+                            <option key={u.uid} value={u.uid}>
+                              {u.displayName || u.username || 'User'} (@{u.username || 'user'})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Embedded Read-Only Creator Studio */}
+                    <CreatorStudio
+                      inspectedUser={selectedStudioUser}
+                      inspectedVideos={selectedStudioUserVideos}
+                      adminInspectMode
+                      onBackFromInspect={() => setSelectedStudioUserId('')}
+                    />
+                  </div>
+                )}
               </div>
             )}
 

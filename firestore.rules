@@ -104,9 +104,11 @@ match /adminSettings/{docId} {
     // --- VIDEOS COLLECTION ---
     match /videos/{videoId} {
       allow get: if resource.data.get('visibility', 'public') in ['public', 'unlisted'] ||
-        (isSignedIn() && resource.data.creatorId == request.auth.uid);
+        (isSignedIn() && resource.data.creatorId == request.auth.uid) ||
+        isAdmin();
       allow list: if resource.data.get('visibility', 'public') == 'public' ||
-        (isSignedIn() && resource.data.creatorId == request.auth.uid);
+        (isSignedIn() && resource.data.creatorId == request.auth.uid) ||
+        isAdmin();
       
       allow create: if isSignedIn() && 
         request.resource.data.creatorId == request.auth.uid;
@@ -130,9 +132,11 @@ match /adminSettings/{docId} {
 
       // Video comments subcollection
       match /comments/{commentId} {
-        allow read: if get(/databases/$(database)/documents/videos/$(videoId)).data.get('commentsMode', 'allow') != 'disabled' &&
+        allow read: if isAdmin() || (
+          get(/databases/$(database)/documents/videos/$(videoId)).data.get('commentsMode', 'allow') != 'disabled' &&
           (resource.data.get('status', 'published') == 'published' ||
-           (isSignedIn() && get(/databases/$(database)/documents/videos/$(videoId)).data.creatorId == request.auth.uid));
+           (isSignedIn() && get(/databases/$(database)/documents/videos/$(videoId)).data.creatorId == request.auth.uid))
+        );
         allow create: if isSignedIn() &&
           request.resource.data.uid == request.auth.uid &&
           get(/databases/$(database)/documents/videos/$(videoId)).data.get('commentsMode', 'allow') != 'disabled' &&
@@ -347,12 +351,45 @@ match /adminSettings/{docId} {
       );
     }
 
+    function isOfficialSocialIndiaActor() {
+      return isSignedIn() && (
+        request.auth.uid == 'RTUVtjrw5sPWaiq10OIMiloF8HQ2' ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.username in ['socialindia', 'SocialIndia']
+        )
+      );
+    }
+
     // --- CHATS & MESSAGES COLLECTIONS ---
     match /conversations/{convId} {
-      allow read, write: if isSignedIn();
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && (
+        convId != 'grp_official_creator_club' ||
+        isOfficialSocialIndiaActor() ||
+        (
+          !exists(/databases/$(database)/documents/conversations/grp_official_creator_club) &&
+          request.resource.data.isGroup == true &&
+          request.resource.data.isOfficialCommunity == true &&
+          request.resource.data.adminOnlyMessaging == true &&
+          request.resource.data.name is string &&
+          request.resource.data.name.size() > 0 &&
+          request.resource.data.name.size() <= 80 &&
+          request.resource.data.description is string &&
+          request.resource.data.description.size() <= 600
+        )
+      );
+      allow update, delete: if isSignedIn() && (
+        convId != 'grp_official_creator_club' ||
+        isOfficialSocialIndiaActor()
+      );
       
       match /messages/{msgId} {
-        allow read, write: if isSignedIn();
+        allow read: if isSignedIn();
+        allow create, update, delete: if isSignedIn() && (
+          convId != 'grp_official_creator_club' ||
+          isOfficialSocialIndiaActor()
+        );
       }
     }
 

@@ -3,12 +3,27 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import { User, PrivateUserInfo, Subscription } from '../types';
 import { compressAvatar, compressBanner } from '../utils/imageUtils';
 import { parseDateMs } from '../utils/videoUtils';
-import { isOfficialSocialIndiaAccount } from '../utils/userUtils';
+import { isOfficialSocialIndiaAccount, isUserVerified } from '../utils/userUtils';
 
 // Ultra-fast in-memory and session caches for YouTube-like instant profile & subscriber rendering
 const userProfileMemoryCache = new Map<string, { data: User; timestamp: number }>();
 const usernameToUidMap = new Map<string, string>();
 const USER_CACHE_TTL_MS = 60000; // 60 seconds TTL with stale-while-revalidate
+let usersDirectoryMemoryCache: Record<string, any> | null = null;
+
+function readUsersDirectory(): Record<string, any> | null {
+  if (usersDirectoryMemoryCache) return usersDirectoryMemoryCache;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const dirRaw = localStorage.getItem('si_users_directory');
+      if (dirRaw) {
+        usersDirectoryMemoryCache = JSON.parse(dirRaw);
+        return usersDirectoryMemoryCache;
+      }
+    }
+  } catch (_) {}
+  return null;
+}
 
 function saveToLocalUserCache(user: Partial<User> & { uid: string }) {
   if (!user || !user.uid) return;
@@ -51,19 +66,20 @@ function saveToLocalUserCache(user: Partial<User> & { uid: string }) {
         }
         // Save to lightweight directory for instant lookup across the app
         try {
-          const dirRaw = localStorage.getItem('si_users_directory');
-          const dir = dirRaw ? JSON.parse(dirRaw) : {};
+          const dir = { ...(readUsersDirectory() || {}) };
           dir[user.uid] = {
             displayName: merged.displayName || merged.username || 'User',
             username: merged.username || '',
             photoURL: merged.photoURL || '',
             followersCount: merged.followersCount || 0,
-            country: merged.country || 'India'
+            country: merged.country || 'India',
+            isVerified: isUserVerified(merged)
           };
           const keys = Object.keys(dir);
           if (keys.length > 250) {
             delete dir[keys[0]];
           }
+          usersDirectoryMemoryCache = dir;
           localStorage.setItem('si_users_directory', JSON.stringify(dir));
         } catch (_) {}
       }
@@ -93,32 +109,29 @@ function getFromLocalUserCache(uid: string): User | null {
         return parsed;
       }
       // Check lightweight directory fallback
-      if (window.localStorage) {
-        const dirRaw = localStorage.getItem('si_users_directory');
-        if (dirRaw) {
-          const dir = JSON.parse(dirRaw);
-          if (dir && dir[uid]) {
-            const entry = dir[uid];
-            const fallbackUser: User = {
-              uid,
-              displayName: entry.displayName || 'User',
-              username: entry.username || '',
-              photoURL: entry.photoURL || '',
-              followersCount: entry.followersCount || 0,
-              email: '',
-              followingCount: 0,
-              videosCount: 0,
-              role: 'user',
-              status: 'active',
-              points: 0,
-              walletBalance: 0,
-              country: entry.country || 'India',
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString()
-            };
-            return fallbackUser;
-          }
-        }
+      const dir = readUsersDirectory();
+      if (dir && dir[uid]) {
+        const entry = dir[uid];
+        const fallbackUser: User = {
+          uid,
+          displayName: entry.displayName || 'User',
+          username: entry.username || '',
+          photoURL: entry.photoURL || '',
+          followersCount: entry.followersCount || 0,
+          email: '',
+          followingCount: 0,
+          videosCount: 0,
+          role: 'user',
+          status: 'active',
+          points: 0,
+          walletBalance: 0,
+          country: entry.country || 'India',
+          isVerified: Boolean(entry.isVerified),
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        userProfileMemoryCache.set(uid, { data: fallbackUser, timestamp: Date.now() });
+        return fallbackUser;
       }
     }
   } catch (_) {}
@@ -142,14 +155,11 @@ function getFromLocalUsernameCache(username: string): User | null {
   }
   // Search in lightweight directory
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const dirRaw = localStorage.getItem('si_users_directory');
-      if (dirRaw) {
-        const dir = JSON.parse(dirRaw);
-        for (const [dirUid, entry] of Object.entries<any>(dir)) {
-          if (entry.username && entry.username.trim().toLowerCase() === clean) {
-            return getFromLocalUserCache(dirUid);
-          }
+    const dir = readUsersDirectory();
+    if (dir) {
+      for (const [dirUid, entry] of Object.entries<any>(dir)) {
+        if (entry.username && entry.username.trim().toLowerCase() === clean) {
+          return getFromLocalUserCache(dirUid);
         }
       }
     }
@@ -425,7 +435,7 @@ export const userService = {
 
   subscribeToUserPresence(
     uid: string,
-    callback: (presence: { isOnline?: boolean; lastSeen?: string }) => void
+    callback: (presence: { isOnline?: boolean; lastSeen?: string; isVerified?: boolean }) => void
   ): () => void {
     if (!uid) return () => {};
     return onSnapshot(
@@ -437,8 +447,9 @@ export const userService = {
           ? (data.lastSeen as any).toDate().toISOString()
           : (data.lastSeen || undefined);
         const isOnline = typeof data.isOnline === 'boolean' ? data.isOnline : undefined;
-        saveToLocalUserCache({ uid, ...data, isOnline, lastSeen });
-        callback({ isOnline, lastSeen });
+        const isVerified = isUserVerified({ uid, ...data });
+        saveToLocalUserCache({ uid, ...data, isOnline, lastSeen, isVerified });
+        callback({ isOnline, lastSeen, isVerified });
       },
       (err) => {
         console.warn(`Presence subscription error for ${uid}:`, err);

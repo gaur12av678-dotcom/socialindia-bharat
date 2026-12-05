@@ -483,7 +483,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
               <span 
                 onClick={() => navigate('creator', post.authorUsername)}
                 className="hover:underline cursor-pointer truncate"
@@ -492,6 +492,21 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
               </span>
               <span>•</span>
               <span className="shrink-0">{formatTimeAgo(post.createdAt)}</span>
+              {post.originalCreatorUsername &&
+                post.originalCreatorUsername.toLowerCase() !== (post.authorUsername || '').toLowerCase() && (
+                  <>
+                    <span>•</span>
+                    <button
+                      type="button"
+                      onClick={() => navigate('creator', post.originalCreatorUsername!)}
+                      className="hover:underline text-slate-500 dark:text-slate-400 truncate cursor-pointer"
+                    >
+                      {isHindi
+                        ? `क्रिएटर @${post.originalCreatorUsername}`
+                        : `from @${post.originalCreatorUsername}`}
+                    </button>
+                  </>
+                )}
             </div>
           </div>
         </div>
@@ -652,11 +667,12 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
         </div>
       )}
 
-      {/* 3b. Media: Community Video Post */}
+      {/* 3b. Media: Explore Native Video / Shared Video & Clip (Instagram Style) */}
       {post.postType === 'video' && post.videoUrl && (
         <CommunityVideoPlayer
           src={post.videoUrl}
           poster={post.videoThumbnailUrl || undefined}
+          isClip={post.sharedMediaType === 'clip'}
         />
       )}
 

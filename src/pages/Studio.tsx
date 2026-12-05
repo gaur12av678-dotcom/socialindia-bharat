@@ -4,7 +4,7 @@ import { db } from '../firebase';
 import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { videoService, MAX_VIDEO_SIZE_BYTES, MAX_VIDEO_SIZE_LABEL } from '../services/videoService';
-import { Video, SoundTrack, VideoPurchase } from '../types';
+import { Video, SoundTrack, VideoPurchase, User } from '../types';
 import { parseVideoUrl, extractVideoThumbnail, formatViews, formatDuration, formatTimeAgo, captureFrameFromVideoFile, parseDateMs } from '../utils/videoUtils';
 import { categoriesList } from './Home';
 import { soundService } from '../services/soundService';
@@ -117,16 +117,36 @@ export const AshokaChakraLogo: React.FC<{ className?: string; size?: 'sm' | 'md'
 // Backward-compatibility alias
 export const LionAnalyticsLogo = AshokaChakraLogo;
 
-export const CreatorStudio: React.FC = () => {
+export interface CreatorStudioProps {
+  inspectedUser?: User | null;
+  inspectedVideos?: Video[];
+  adminInspectMode?: boolean;
+  onBackFromInspect?: () => void;
+}
+
+export const CreatorStudio: React.FC<CreatorStudioProps> = ({
+  inspectedUser = null,
+  inspectedVideos = [],
+  adminInspectMode = false,
+  onBackFromInspect,
+}) => {
   const { currentUser, currentUserProfile, notifications, addToast, loading: appLoading } = useApp();
   const { route, navigate } = useRouter();
   const { t, isHindi } = useTranslation();
 
+  const isAdminInspect = Boolean(adminInspectMode && inspectedUser);
+  const studioUid = isAdminInspect ? inspectedUser!.uid : currentUser?.uid;
+  const studioProfile = isAdminInspect ? inspectedUser! : currentUserProfile;
+  const studioNotifications = useMemo(
+    () => (isAdminInspect ? [] : notifications),
+    [isAdminInspect, notifications]
+  );
+
   // Monetization check: only users with approved/enabled monetization can access Earn tab or paid videos
   const isUserMonetized = Boolean(
-    currentUserProfile?.isMonetized || 
-    currentUserProfile?.monetizationStatus === 'approved' || 
-    currentUserProfile?.role === 'admin'
+    studioProfile?.isMonetized || 
+    studioProfile?.monetizationStatus === 'approved' || 
+    studioProfile?.role === 'admin'
   );
 
   // Navigation tab inside Studio (Active DASHBOARD tab matching reference mockup)
@@ -169,7 +189,7 @@ export const CreatorStudio: React.FC = () => {
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
   const [uploadMode, setUploadMode] = useState<'video' | 'short'>('video');
   const [commentsMode, setCommentsMode] = useState<'allow' | 'hold' | 'disabled'>(() =>
-    currentUserProfile?.allowComments === false ? 'disabled' : 'allow'
+    studioProfile?.allowComments === false ? 'disabled' : 'allow'
   );
   const commentsModeTouchedRef = useRef(false);
 
@@ -194,9 +214,9 @@ export const CreatorStudio: React.FC = () => {
 
   useEffect(() => {
     if (!editingVideo && !commentsModeTouchedRef.current) {
-      setCommentsMode(currentUserProfile?.allowComments === false ? 'disabled' : 'allow');
+      setCommentsMode(studioProfile?.allowComments === false ? 'disabled' : 'allow');
     }
-  }, [currentUserProfile?.allowComments, editingVideo]);
+  }, [studioProfile?.allowComments, editingVideo]);
 
   // Form Fields
   const [title, setTitle] = useState('');
@@ -263,14 +283,44 @@ export const CreatorStudio: React.FC = () => {
   const [timeRange, setTimeRange] = useState<'7D' | '28D' | '90D'>('28D');
   const [hoveredPoint, setHoveredPoint] = useState<{ date: string; views: number; cumulativeViews: number; x: number; y: number } | null>(null);
 
+  useEffect(() => {
+    if (!isAdminInspect) return;
+    setActiveTab('dashboard');
+    setShowVideoCatalog(false);
+    setStudioComments([]);
+    setCreatorPurchases([]);
+    setActiveReplyBoxId(null);
+    setPerfMenuOpen(false);
+    setPerfHoveredIdx(null);
+    setHoveredPoint(null);
+  }, [isAdminInspect, studioUid]);
+
   // Realtime Firestore listener for live video views and stats
   useEffect(() => {
-    if (!currentUser) return;
-    setLoading(true);
+    if (!studioUid) return;
+    const fallbackCreatorVideos = isAdminInspect
+      ? [...inspectedVideos]
+          .filter(v => v.creatorId === studioUid)
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      : [];
+
+    if (isAdminInspect && fallbackCreatorVideos.length > 0) {
+      setVideos(fallbackCreatorVideos);
+      setStats({
+        totalVideos: fallbackCreatorVideos.length,
+        totalViews: fallbackCreatorVideos.reduce((acc, curr) => acc + (curr.viewsCount || 0), 0),
+        totalLikes: fallbackCreatorVideos.reduce((acc, curr) => acc + (curr.likesCount || 0), 0),
+        totalComments: fallbackCreatorVideos.reduce((acc, curr) => acc + (curr.commentsCount || 0), 0),
+        followers: studioProfile?.followersCount || 0
+      });
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
 
     const q = query(
       collection(db, 'videos'),
-      where('creatorId', '==', currentUser.uid)
+      where('creatorId', '==', studioUid)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -288,21 +338,31 @@ export const CreatorStudio: React.FC = () => {
         totalViews,
         totalLikes,
         totalComments,
-        followers: currentUserProfile?.followersCount || 0
+        followers: studioProfile?.followersCount || 0
       });
       setLoading(false);
     }, (err) => {
       console.error('Realtime creator snapshot error:', err);
+      if (isAdminInspect) {
+        setVideos(fallbackCreatorVideos);
+        setStats({
+          totalVideos: fallbackCreatorVideos.length,
+          totalViews: fallbackCreatorVideos.reduce((acc, curr) => acc + (curr.viewsCount || 0), 0),
+          totalLikes: fallbackCreatorVideos.reduce((acc, curr) => acc + (curr.likesCount || 0), 0),
+          totalComments: fallbackCreatorVideos.reduce((acc, curr) => acc + (curr.commentsCount || 0), 0),
+          followers: studioProfile?.followersCount || 0
+        });
+      }
       setLoading(false);
     });
 
     return () => unsubscribe();
-  }, [currentUser, currentUserProfile?.followersCount]);
+  }, [studioUid, studioProfile?.followersCount, isAdminInspect]);
 
   // Persist a 28-day baseline snapshot once real creator stats finish loading
   const studioBaseline = useMemo(() => {
-    if (!currentUser || loading) return null;
-    const storageKey = `si_studio_growth_baseline_${currentUser.uid}`;
+    if (!studioUid || loading) return null;
+    const storageKey = `si_studio_growth_baseline_${studioUid}`;
     const WINDOW_MS = 28 * 86400000;
     const now = Date.now();
     try {
@@ -326,12 +386,14 @@ export const CreatorStudio: React.FC = () => {
         likes: stats.totalLikes,
         followers: stats.followers
       };
-      localStorage.setItem(storageKey, JSON.stringify(snapshot));
+      if (!isAdminInspect) {
+        localStorage.setItem(storageKey, JSON.stringify(snapshot));
+      }
       return snapshot;
     } catch {
       return null;
     }
-  }, [currentUser, loading, stats.totalVideos, stats.totalViews, stats.totalLikes, stats.followers]);
+  }, [studioUid, loading, isAdminInspect, stats.totalVideos, stats.totalViews, stats.totalLikes, stats.followers]);
 
   // Compute dynamic 28-day growth percentages for Dashboard cards & Recent Performance
   const dashboardGrowth = useMemo(() => {
@@ -390,7 +452,7 @@ export const CreatorStudio: React.FC = () => {
 
     let recentFollows = 0;
     let prevFollows = 0;
-    notifications.forEach((n) => {
+    studioNotifications.forEach((n) => {
       if (n.type !== 'follow') return;
       const nMs = parseDateMs(n.createdAt);
       if (nMs >= recentStart) {
@@ -400,7 +462,7 @@ export const CreatorStudio: React.FC = () => {
       }
     });
 
-    const profileCreatedMs = parseDateMs(currentUserProfile?.createdAt);
+    const profileCreatedMs = parseDateMs(studioProfile?.createdAt);
     const channelCreatedRecentlyWithFollowers =
       recentFollows === 0 && prevFollows === 0 && stats.followers > 0 && profileCreatedMs >= recentStart
         ? stats.followers
@@ -424,18 +486,18 @@ export const CreatorStudio: React.FC = () => {
         calcPct(recentFollows, prevFollows, stats.followers, studioBaseline?.followers, channelCreatedRecentlyWithFollowers)
       )
     };
-  }, [videos, notifications, stats, currentUserProfile?.createdAt, studioBaseline]);
+  }, [videos, studioNotifications, stats, studioProfile?.createdAt, studioBaseline]);
 
   // Load Creator Video Purchases when viewing Earn Tab
   useEffect(() => {
-    if (currentUser && activeTab === 'earn') {
+    if (studioUid && activeTab === 'earn') {
       setLoadingPurchases(true);
-      paidVideoService.getCreatorPurchases(currentUser.uid)
+      paidVideoService.getCreatorPurchases(studioUid)
         .then(setCreatorPurchases)
         .catch(console.warn)
         .finally(() => setLoadingPurchases(false));
     }
-  }, [currentUser, activeTab]);
+  }, [studioUid, activeTab]);
 
   // Generate real dynamic views time-series based on actual video metrics and chosen date range
   const chartData = useMemo(() => {
@@ -667,7 +729,10 @@ export const CreatorStudio: React.FC = () => {
   // Handle Video Selection from Gallery/Device (Instant local preview, upload happens on Publish)
   // Fetch comments for creator studio
   const loadStudioComments = async () => {
-    if (videos.length === 0) return;
+    if (videos.length === 0) {
+      setStudioComments([]);
+      return;
+    }
     setLoadingComments(true);
     try {
       const comms = await commentService.getCommentsForVideos(
@@ -1089,6 +1154,7 @@ export const CreatorStudio: React.FC = () => {
 
   // Auto-open upload modal when navigating from header/homepage upload buttons or sound usage
   useEffect(() => {
+    if (isAdminInspect) return;
     if (route.searchParams?.upload === 'true' || route.param === 'upload') {
       resetForm();
       setPublishModalOpen(true);
@@ -1101,9 +1167,9 @@ export const CreatorStudio: React.FC = () => {
         }).catch(console.warn);
       }
     }
-  }, [route.searchParams?.upload, route.searchParams?.soundId, route.param]);
+  }, [isAdminInspect, route.searchParams?.upload, route.searchParams?.soundId, route.param]);
 
-  if (appLoading && !currentUser) {
+  if (!isAdminInspect && appLoading && !currentUser) {
     return (
       <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto animate-pulse">
         <div className="h-20 bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl" />
@@ -1117,7 +1183,7 @@ export const CreatorStudio: React.FC = () => {
     );
   }
 
-  if (!currentUser) {
+  if (!studioUid) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center">
         <LayoutDashboard className="w-12 h-12 text-slate-400 mb-4" />
@@ -1130,38 +1196,43 @@ export const CreatorStudio: React.FC = () => {
   const topVideos = [...videos].sort((a, b) => (b.viewsCount || 0) - (a.viewsCount || 0)).slice(0, 5);
 
   return (
-    <div className="p-3 sm:p-4 md:p-6 space-y-4 sm:space-y-6 max-w-7xl mx-auto pb-28 md:pb-20 select-none">
+    <div className={isAdminInspect ? 'space-y-4 sm:space-y-6 select-none' : 'p-3 sm:p-4 md:p-6 space-y-4 sm:space-y-6 max-w-7xl mx-auto pb-28 md:pb-20 select-none'}>
       
       {/* 1. YOUTUBE STUDIO HEADER (Optimized for Mobile & Desktop) */}
-      <div className="bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-3.5 sm:p-5 shadow-xs flex items-center justify-between gap-3">
+      <div className="bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-3.5 sm:p-5 shadow-xs flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3 min-w-0">
           <button
-            onClick={() => navigate('profile-menu')}
+            onClick={() => (isAdminInspect ? onBackFromInspect?.() : navigate('profile-menu'))}
             className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-all active:scale-90"
-            title={isHindi ? 'पीछे जाएं' : 'Go back'}
+            title={isAdminInspect ? 'Back to User List' : (isHindi ? 'पीछे जाएं' : 'Go back')}
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
 
           <div className="flex items-center gap-2.5 min-w-0">
             <UserAvatar 
-              uid={currentUser?.uid}
-              fallbackPhotoURL={currentUserProfile?.photoURL || currentUser?.photoURL}
-              fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username || 'Channel'}
+              uid={studioUid}
+              fallbackPhotoURL={studioProfile?.photoURL}
+              fallbackDisplayName={studioProfile?.displayName || studioProfile?.username || 'Channel'}
               size="md"
               className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full shrink-0 ring-2 ring-red-500/20 shadow-xs"
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <h1 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
-                  {currentUserProfile?.displayName || currentUser?.displayName || 'My Studio'}
+                  {studioProfile?.displayName || studioProfile?.username || 'My Studio'}
                 </h1>
                 <span className="px-1.5 py-0.2 rounded-md bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 text-[9px] font-black uppercase tracking-wider shrink-0 border border-red-200/50 dark:border-red-900/50">
                   Studio
                 </span>
+                {isAdminInspect && (
+                  <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[9px] font-black uppercase tracking-wider shrink-0 border border-blue-200/70 dark:border-blue-800/60">
+                    Admin Inspect · Read Only
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold truncate">
-                @{currentUserProfile?.username || 'creator'} • {currentUserProfile?.followersCount || stats.followers || 0} {isHindi ? 'फॉलोअर्स' : 'followers'}
+                @{studioProfile?.username || 'creator'} • {studioProfile?.followersCount || stats.followers || 0} {isHindi ? 'फॉलोअर्स' : 'followers'}
               </p>
             </div>
           </div>
@@ -1170,20 +1241,22 @@ export const CreatorStudio: React.FC = () => {
         {/* Action Buttons: View Channel & Upload */}
         <div className="flex items-center gap-2 shrink-0">
           <button
-            onClick={() => navigate('creator', currentUserProfile?.username || currentUser?.uid)}
-            className="hidden sm:flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl transition-all cursor-pointer"
+            onClick={() => navigate('creator', studioProfile?.username || studioUid)}
+            className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl transition-all cursor-pointer"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             <span>{isHindi ? 'चैनल देखें' : 'View channel'}</span>
           </button>
 
-          <button
-            onClick={() => navigate('upload')}
-            className="px-3.5 sm:px-4 py-2 bg-gradient-to-r from-red-600 via-rose-600 to-indigo-600 hover:brightness-110 text-white text-xs font-black rounded-xl shadow-md shadow-rose-500/20 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span className="hidden xs:inline">{isHindi ? 'अपलोड करें' : 'Create'}</span>
-          </button>
+          {!isAdminInspect && (
+            <button
+              onClick={() => navigate('upload')}
+              className="px-3.5 sm:px-4 py-2 bg-gradient-to-r from-red-600 via-rose-600 to-indigo-600 hover:brightness-110 text-white text-xs font-black rounded-xl shadow-md shadow-rose-500/20 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span className="hidden xs:inline">{isHindi ? 'अपलोड करें' : 'Create'}</span>
+            </button>
+          )}
         </div>
       </div>
       
@@ -1216,7 +1289,7 @@ export const CreatorStudio: React.FC = () => {
           style={activeTab === 'content' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
         >
           <Play className="w-3.5 h-3.5 shrink-0" style={{ fill: activeTab === 'content' ? '#ffffff' : undefined, color: activeTab === 'content' ? '#ffffff' : undefined }} />
-          <span style={{ color: activeTab === 'content' ? '#ffffff' : undefined }}>{isHindi ? `कंटेंट (${videos.length || 1})` : `CONTENT (${videos.length || 1})`}</span>
+          <span style={{ color: activeTab === 'content' ? '#ffffff' : undefined }}>{isHindi ? `कंटेंट (${isAdminInspect ? videos.length : (videos.length || 1)})` : `CONTENT (${isAdminInspect ? videos.length : (videos.length || 1)})`}</span>
         </button>
 
         {/* ANALYTICS TAB */}
@@ -1292,7 +1365,7 @@ export const CreatorStudio: React.FC = () => {
                     <div>
                       <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200 block">Videos</span>
                       <p className="text-2xl font-black text-slate-900 dark:text-white leading-tight mt-0.5">
-                        {stats.totalVideos || (videos.length > 0 ? videos.length : 1)}
+                        {isAdminInspect ? stats.totalVideos : (stats.totalVideos || (videos.length > 0 ? videos.length : 1))}
                       </p>
                       <span className="text-[11px] text-slate-400 block mt-0.5 font-medium">Total uploaded</span>
                     </div>
@@ -1309,7 +1382,7 @@ export const CreatorStudio: React.FC = () => {
                     <div>
                       <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200 block">Views</span>
                       <p className="text-2xl font-black text-slate-900 dark:text-white leading-tight mt-0.5">
-                        {stats.totalViews || (videos[0]?.viewsCount || 4)}
+                        {isAdminInspect ? stats.totalViews : (stats.totalViews || (videos[0]?.viewsCount || 4))}
                       </p>
                       <span className="text-[11px] text-slate-400 block mt-0.5 font-medium">Last 28 days</span>
                     </div>
@@ -1326,7 +1399,7 @@ export const CreatorStudio: React.FC = () => {
                     <div>
                       <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200 block">Likes</span>
                       <p className="text-2xl font-black text-slate-900 dark:text-white leading-tight mt-0.5">
-                        {stats.totalLikes || (videos[0]?.likesCount || 1)}
+                        {isAdminInspect ? stats.totalLikes : (stats.totalLikes || (videos[0]?.likesCount || 1))}
                       </p>
                       <span className="text-[11px] text-slate-400 block mt-0.5 font-medium">Total likes</span>
                     </div>
@@ -1548,6 +1621,12 @@ export const CreatorStudio: React.FC = () => {
                             </p>
                           </div>
                         </div>
+                      ) : isAdminInspect ? (
+                        <div className="aspect-video rounded-xl border border-dashed border-slate-200 dark:border-slate-700 flex flex-col items-center justify-center p-4 text-center">
+                          <Film className="w-5 h-5 text-slate-400 mb-1.5" />
+                          <span className="text-xs font-bold text-slate-600 dark:text-slate-300">No videos yet</span>
+                          <span className="text-[10px] text-slate-400 mt-0.5">This creator has not uploaded any video</span>
+                        </div>
                       ) : (
                         <div
                           onClick={() => navigate('upload')}
@@ -1575,36 +1654,40 @@ export const CreatorStudio: React.FC = () => {
                 {/* 2. Your Channel Card */}
                 <div className="bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 shadow-xs space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-extrabold text-slate-900 dark:text-white">Your Channel</span>
+                    <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                      {isAdminInspect ? 'Creator Channel' : 'Your Channel'}
+                    </span>
                   </div>
 
                   {/* Channel Header Info */}
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <UserAvatar 
-                        uid={currentUser?.uid}
-                        fallbackPhotoURL={currentUserProfile?.photoURL || currentUser?.photoURL}
-                        fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username || 'Channel'}
+                        uid={studioUid}
+                        fallbackPhotoURL={studioProfile?.photoURL}
+                        fallbackDisplayName={studioProfile?.displayName || studioProfile?.username || 'Channel'}
                         size="md"
                         className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full shrink-0 ring-2 ring-blue-500/20 shadow-xs"
                       />
                       <div className="min-w-0">
                         <h4 className="text-sm font-black text-slate-900 dark:text-white truncate">
-                          {currentUserProfile?.displayName || currentUser?.displayName || 'My Channel'}
+                          {studioProfile?.displayName || studioProfile?.username || 'My Channel'}
                         </h4>
                         <p className="text-[10px] text-slate-400 font-bold truncate">
-                          @{currentUserProfile?.username || 'creator'} &nbsp;•&nbsp; {currentUserProfile?.followersCount || 0} followers
+                          @{studioProfile?.username || 'creator'} &nbsp;•&nbsp; {studioProfile?.followersCount || 0} followers
                         </p>
                       </div>
                     </div>
 
-                    <button 
-                      onClick={() => navigate('settings')}
-                      className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 text-slate-600 hover:text-[#2563eb] flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                      title="Edit Channel Settings"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
+                    {!isAdminInspect && (
+                      <button 
+                        onClick={() => navigate('settings')}
+                        className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 text-slate-600 hover:text-[#2563eb] flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                        title="Edit Channel Settings"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
 
                   {/* 2 Mini Stats Cards: Total Views & Subscribers */}
@@ -1616,7 +1699,7 @@ export const CreatorStudio: React.FC = () => {
                       <div>
                         <span className="text-[9px] text-slate-400 font-bold block">Total Views</span>
                         <span className="text-sm font-black text-slate-900 dark:text-white">
-                          {stats.totalViews || 4}
+                          {isAdminInspect ? stats.totalViews : (stats.totalViews || 4)}
                         </span>
                       </div>
                     </div>
@@ -1628,7 +1711,7 @@ export const CreatorStudio: React.FC = () => {
                       <div>
                         <span className="text-[9px] text-slate-400 font-bold block">Followers</span>
                         <span className="text-sm font-black text-slate-900 dark:text-white">
-                          {stats.followers || 3}
+                          {isAdminInspect ? stats.followers : (stats.followers || 3)}
                         </span>
                       </div>
                     </div>
@@ -1636,21 +1719,31 @@ export const CreatorStudio: React.FC = () => {
 
                   {/* Go Pro Promo Card (Soft Lavender background matching reference mockup) */}
                   <div 
-                    onClick={() => navigate('gopro')}
-                    className="p-3.5 bg-[#f5f3ff] dark:bg-purple-950/30 border border-purple-200/80 dark:border-purple-900/40 rounded-2xl flex items-center justify-between gap-3 cursor-pointer hover:border-purple-300 transition-all group"
+                    onClick={() => {
+                      if (!isAdminInspect) navigate('gopro');
+                    }}
+                    className={`p-3.5 bg-[#f5f3ff] dark:bg-purple-950/30 border border-purple-200/80 dark:border-purple-900/40 rounded-2xl flex items-center justify-between gap-3 transition-all group ${
+                      isAdminInspect ? '' : 'cursor-pointer hover:border-purple-300'
+                    }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="w-8 h-8 rounded-xl bg-purple-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                         <Crown className="w-4 h-4 fill-white" />
                       </div>
                       <div className="min-w-0">
-                        <h5 className="text-xs font-black text-purple-900 dark:text-purple-200">Go Pro</h5>
+                        <h5 className="text-xs font-black text-purple-900 dark:text-purple-200">
+                          {isAdminInspect && studioProfile?.isPro ? 'SocialIndia Pro Active' : 'Go Pro'}
+                        </h5>
                         <p className="text-[10px] text-slate-600 dark:text-slate-400 font-medium truncate">
-                          Get verified badge, more uploads and earn from your content.
+                          {isAdminInspect && studioProfile?.isPro
+                            ? 'Verified Pro creator membership enabled.'
+                            : 'Get verified badge, more uploads and earn from your content.'}
                         </p>
                       </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-purple-600 group-hover:translate-x-0.5 transition-transform shrink-0" />
+                    {!isAdminInspect && (
+                      <ChevronRight className="w-4 h-4 text-purple-600 group-hover:translate-x-0.5 transition-transform shrink-0" />
+                    )}
                   </div>
                 </div>
 
@@ -1671,38 +1764,42 @@ export const CreatorStudio: React.FC = () => {
                   </div>
 
                   {/* Video Item with Rank 1 badge */}
-                  <div className="flex items-center gap-3">
-                    <div className="w-5 h-5 rounded-full bg-amber-400 text-slate-900 text-[10px] font-black flex items-center justify-center shrink-0 shadow-xs">
-                      1
-                    </div>
+                  {isAdminInspect && videos.length === 0 ? (
+                    <p className="text-xs text-slate-400 font-medium py-2">No uploaded videos yet.</p>
+                  ) : (
+                    <div className="flex items-center gap-3">
+                      <div className="w-5 h-5 rounded-full bg-amber-400 text-slate-900 text-[10px] font-black flex items-center justify-center shrink-0 shadow-xs">
+                        1
+                      </div>
 
-                    <div 
-                      onClick={() => videos[0] ? navigate('watch', videos[0].videoId) : navigate('upload')}
-                      className="w-14 aspect-video rounded-lg overflow-hidden bg-slate-900 shrink-0 cursor-pointer"
-                    >
-                      <img 
-                        src={videos[0]?.thumbnailUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=600&auto=format&fit=crop&q=80'} 
-                        alt="" 
-                        className="w-full h-full object-cover" 
-                      />
-                    </div>
-
-                    <div className="flex-1 min-w-0">
-                      <h5 
-                        onClick={() => videos[0] ? navigate('watch', videos[0].videoId) : navigate('upload')}
-                        className="text-xs font-bold text-slate-900 dark:text-white truncate cursor-pointer hover:text-[#2563eb]"
+                      <div 
+                        onClick={() => videos[0] ? navigate(videos[0].isShort ? 'shorts' : 'watch', videos[0].videoId) : (!isAdminInspect && navigate('upload'))}
+                        className="w-14 aspect-video rounded-lg overflow-hidden bg-slate-900 shrink-0 cursor-pointer"
                       >
-                        {videos[0]?.title || 'Oh my god'}
-                      </h5>
-                      <p className="text-[10px] text-slate-400 font-medium">
-                        {videos[0]?.viewsCount || 4} views &nbsp;•&nbsp; {videos[0]?.likesCount || 1} like
-                      </p>
-                    </div>
+                        <img 
+                          src={videos[0]?.thumbnailUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=600&auto=format&fit=crop&q=80'} 
+                          alt="" 
+                          className="w-full h-full object-cover" 
+                        />
+                      </div>
 
-                    <button className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer">
-                      <MoreVertical className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                      <div className="flex-1 min-w-0">
+                        <h5 
+                          onClick={() => videos[0] ? navigate(videos[0].isShort ? 'shorts' : 'watch', videos[0].videoId) : (!isAdminInspect && navigate('upload'))}
+                          className="text-xs font-bold text-slate-900 dark:text-white truncate cursor-pointer hover:text-[#2563eb]"
+                        >
+                          {videos[0]?.title || 'Oh my god'}
+                        </h5>
+                        <p className="text-[10px] text-slate-400 font-medium">
+                          {videos[0]?.viewsCount || (isAdminInspect ? 0 : 4)} views &nbsp;•&nbsp; {videos[0]?.likesCount || (isAdminInspect ? 0 : 1)} like
+                        </p>
+                      </div>
+
+                      <button className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer">
+                        <MoreVertical className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
               </div>
@@ -1725,13 +1822,15 @@ export const CreatorStudio: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-2.5">
-                  <button
-                    onClick={() => navigate('upload')}
-                    className="px-4 py-2 bg-gradient-to-r from-[#2563eb] to-[#4f46e5] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-xs hover:brightness-110"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Upload Video</span>
-                  </button>
+                  {!isAdminInspect && (
+                    <button
+                      onClick={() => navigate('upload')}
+                      className="px-4 py-2 bg-gradient-to-r from-[#2563eb] to-[#4f46e5] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-xs hover:brightness-110"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Upload Video</span>
+                    </button>
+                  )}
                   {showVideoCatalog && activeTab !== 'content' && (
                     <button 
                       onClick={() => setShowVideoCatalog(false)}
@@ -1793,17 +1892,29 @@ export const CreatorStudio: React.FC = () => {
                             </div>
                           </td>
                           <td className="px-6 py-4">
-                            <div className="flex items-center justify-center gap-1 opacity-40 group-hover:opacity-100 transition-opacity">
-                              <button 
-                                onClick={() => setCaptionEditorVideo(v)} 
-                                className="p-2 hover:bg-purple-50 dark:hover:bg-purple-900/20 text-slate-500 hover:text-purple-600 rounded-xl transition-all cursor-pointer"
-                                title="Manage Subtitles / Captions (सबटाइटल्स जोड़ें)"
-                              >
-                                <Subtitles className="w-4 h-4" />
-                              </button>
-                              <button onClick={() => handleEditClick(v)} className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 text-slate-500 hover:text-blue-600 rounded-xl transition-all cursor-pointer" title="Edit Video"><Edit3 className="w-4 h-4" /></button>
-                              <button onClick={() => handleDeleteClick(v)} className="p-2 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-slate-500 hover:text-rose-600 rounded-xl transition-all cursor-pointer" title="Delete Video"><Trash2 className="w-4 h-4" /></button>
-                            </div>
+                            {isAdminInspect ? (
+                              <div className="flex items-center justify-center">
+                                <button
+                                  onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
+                                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Play className="w-3 h-3 fill-current" />
+                                  <span>Watch</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-center gap-1 opacity-40 group-hover:opacity-100 transition-opacity">
+                                <button 
+                                  onClick={() => setCaptionEditorVideo(v)} 
+                                  className="p-2 hover:bg-purple-50 dark:hover:bg-purple-900/20 text-slate-500 hover:text-purple-600 rounded-xl transition-all cursor-pointer"
+                                  title="Manage Subtitles / Captions (सबटाइटल्स जोड़ें)"
+                                >
+                                  <Subtitles className="w-4 h-4" />
+                                </button>
+                                <button onClick={() => handleEditClick(v)} className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 text-slate-500 hover:text-blue-600 rounded-xl transition-all cursor-pointer" title="Edit Video"><Edit3 className="w-4 h-4" /></button>
+                                <button onClick={() => handleDeleteClick(v)} className="p-2 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-slate-500 hover:text-rose-600 rounded-xl transition-all cursor-pointer" title="Delete Video"><Trash2 className="w-4 h-4" /></button>
+                              </div>
+                            )}
                           </td>
                         </tr>
                       ))
@@ -1878,37 +1989,41 @@ export const CreatorStudio: React.FC = () => {
                       <div className="flex items-center justify-between pt-1 border-t border-slate-50 dark:border-slate-800/60">
                         <div className="flex items-center gap-1.5">
                           <button
-                            onClick={() => navigate('watch', v.videoId)}
+                            onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
                             className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer"
                           >
                             <Play className="w-3 h-3 fill-current" />
                             <span>Play</span>
                           </button>
-                          <button
-                            onClick={() => setCaptionEditorVideo(v)}
-                            className="px-2.5 py-1 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 text-purple-600 dark:text-purple-300 text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer"
-                          >
-                            <Subtitles className="w-3 h-3" />
-                            <span>CC</span>
-                          </button>
+                          {!isAdminInspect && (
+                            <button
+                              onClick={() => setCaptionEditorVideo(v)}
+                              className="px-2.5 py-1 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 text-purple-600 dark:text-purple-300 text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                            >
+                              <Subtitles className="w-3 h-3" />
+                              <span>CC</span>
+                            </button>
+                          )}
                         </div>
 
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={() => handleEditClick(v)}
-                            className="p-1.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg cursor-pointer"
-                            title="Edit"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteClick(v)}
-                            className="p-1.5 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-lg cursor-pointer"
-                            title="Delete"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                        {!isAdminInspect && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => handleEditClick(v)}
+                              className="p-1.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg cursor-pointer"
+                              title="Edit"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteClick(v)}
+                              className="p-1.5 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-lg cursor-pointer"
+                              title="Delete"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))
@@ -2201,7 +2316,7 @@ export const CreatorStudio: React.FC = () => {
 
             const hasOwnerReply = (comment: Comment & { videoTitle: string; isShort?: boolean }) => {
               const replies = repliesByParent.get(comment.commentId) || [];
-              return replies.some(r => r.uid === currentUser.uid) || (comment.uid === currentUser.uid && Boolean(comment.parentCommentId));
+              return replies.some(r => r.uid === studioUid) || (comment.uid === studioUid && Boolean(comment.parentCommentId));
             };
 
             const repliedComments = topLevelComments.filter(hasOwnerReply);
@@ -2295,7 +2410,7 @@ export const CreatorStudio: React.FC = () => {
                       const isReplying = activeReplyBoxId === comment.commentId;
                       const isSubmitting = submittingReplyId === comment.commentId;
                       const replies = repliesByParent.get(comment.commentId) || [];
-                      const ownerReplied = replies.some(r => r.uid === currentUser.uid) || (comment.uid === currentUser.uid && Boolean(comment.parentCommentId));
+                      const ownerReplied = replies.some(r => r.uid === studioUid) || (comment.uid === studioUid && Boolean(comment.parentCommentId));
 
                       return (
                         <div
@@ -2316,7 +2431,7 @@ export const CreatorStudio: React.FC = () => {
                                   <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
                                     {comment.displayName || comment.username}
                                   </span>
-                                  {comment.uid === currentUser.uid && (
+                                  {comment.uid === studioUid && (
                                     <span className="px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[9px] font-black uppercase tracking-wider">
                                       Channel Owner
                                     </span>
@@ -2359,7 +2474,7 @@ export const CreatorStudio: React.FC = () => {
                           {replies.length > 0 && (
                             <div className="ml-2 sm:ml-4 pl-3.5 border-l-2 border-blue-200 dark:border-blue-800/70 space-y-2.5 pt-1">
                               {replies.map((reply) => {
-                                const isOwner = reply.uid === currentUser.uid;
+                                const isOwner = reply.uid === studioUid;
                                 return (
                                   <div
                                     key={reply.commentId}
@@ -2390,13 +2505,15 @@ export const CreatorStudio: React.FC = () => {
                                         </span>
                                       </div>
 
-                                      <button
-                                        onClick={() => handleDeleteComment(reply.videoId, reply.commentId)}
-                                        className="p-1 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer shrink-0"
-                                        title="Delete reply"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
+                                      {!isAdminInspect && (
+                                        <button
+                                          onClick={() => handleDeleteComment(reply.videoId, reply.commentId)}
+                                          className="p-1 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer shrink-0"
+                                          title="Delete reply"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
                                     </div>
                                     <p className="text-xs text-slate-700 dark:text-slate-200 font-medium leading-relaxed mt-1.5 pl-8 break-words">
                                       {reply.text}
@@ -2408,40 +2525,42 @@ export const CreatorStudio: React.FC = () => {
                           )}
 
                           {/* Bottom Actions toolbar */}
-                          <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
-                            <div className="flex items-center gap-2">
-                              {comment.status === 'pending' && (
+                          {!isAdminInspect && (
+                            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                              <div className="flex items-center gap-2">
+                                {comment.status === 'pending' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApproveComment(comment.videoId, comment.commentId)}
+                                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                                  >
+                                    Approve
+                                  </button>
+                                )}
                                 <button
-                                  type="button"
-                                  onClick={() => handleApproveComment(comment.videoId, comment.commentId)}
-                                  className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                                  onClick={() => setActiveReplyBoxId(isReplying ? null : comment.commentId)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-600 dark:text-blue-400 text-xs font-bold transition-colors cursor-pointer"
                                 >
-                                  Approve
+                                  <Reply className="w-3.5 h-3.5" />
+                                  <span>
+                                    {isReplying
+                                      ? 'Cancel Reply'
+                                      : ownerReplied
+                                        ? 'Reply Again'
+                                        : 'Reply to Viewer'}
+                                  </span>
                                 </button>
-                              )}
+                              </div>
+
                               <button
-                                onClick={() => setActiveReplyBoxId(isReplying ? null : comment.commentId)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-600 dark:text-blue-400 text-xs font-bold transition-colors cursor-pointer"
+                                onClick={() => handleDeleteComment(comment.videoId, comment.commentId)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors cursor-pointer"
+                                title="Delete comment"
                               >
-                                <Reply className="w-3.5 h-3.5" />
-                                <span>
-                                  {isReplying
-                                    ? 'Cancel Reply'
-                                    : ownerReplied
-                                      ? 'Reply Again'
-                                      : 'Reply to Viewer'}
-                                </span>
+                                <Trash2 className="w-4 h-4" />
                               </button>
                             </div>
-
-                            <button
-                              onClick={() => handleDeleteComment(comment.videoId, comment.commentId)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors cursor-pointer"
-                              title="Delete comment"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
+                          )}
 
                           {/* Expandable Reply Form Box */}
                           {isReplying && (
@@ -2542,7 +2661,7 @@ export const CreatorStudio: React.FC = () => {
                     <Wallet className="w-4 h-4" />
                   </div>
                   <p className="text-2xl font-black text-slate-900 dark:text-white">
-                    ₹{(currentUserProfile?.walletBalance || 0).toFixed(2)}
+                    ₹{(studioProfile?.walletBalance || 0).toFixed(2)}
                   </p>
                 </div>
 
@@ -2555,7 +2674,7 @@ export const CreatorStudio: React.FC = () => {
                     <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">Reward</span>
                   </div>
                   <p className="text-2xl font-black text-slate-900 dark:text-white font-mono">
-                    ₹{(currentUserProfile?.bonusBalance || 0).toFixed(2)}
+                    ₹{(studioProfile?.bonusBalance || 0).toFixed(2)}
                   </p>
                 </div>
               </div>
@@ -2565,22 +2684,24 @@ export const CreatorStudio: React.FC = () => {
                 <div className="flex items-center justify-between gap-4 flex-wrap pb-3 border-b border-slate-100 dark:border-slate-800">
                   <div>
                     <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">
-                      Your Paid Videos & Performance
+                      {isAdminInspect ? 'Creator Paid Videos & Performance' : 'Your Paid Videos & Performance'}
                     </h3>
                     <p className="text-xs text-slate-500 font-medium">Individual earnings per monetized video</p>
                   </div>
 
-                  <button
-                    onClick={() => {
-                      resetForm();
-                      setIsPaid(true);
-                      setPublishModalOpen(true);
-                    }}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl shadow-xs flex items-center gap-2 cursor-pointer transition-all active:scale-95"
-                  >
-                    <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                    <span>Upload New Paid Video</span>
-                  </button>
+                  {!isAdminInspect && (
+                    <button
+                      onClick={() => {
+                        resetForm();
+                        setIsPaid(true);
+                        setPublishModalOpen(true);
+                      }}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl shadow-xs flex items-center gap-2 cursor-pointer transition-all active:scale-95"
+                    >
+                      <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                      <span>Upload New Paid Video</span>
+                    </button>
+                  )}
                 </div>
 
                 {videos.filter(v => v.isPaid).length === 0 ? (
@@ -2590,18 +2711,22 @@ export const CreatorStudio: React.FC = () => {
                     </div>
                     <h4 className="text-sm font-black text-slate-900 dark:text-white">No Paid Videos Created Yet</h4>
                     <p className="text-xs text-slate-500 max-w-md mx-auto font-medium">
-                      You are an approved monetized creator! Start charging for premium video content to earn revenue from your channel fans.
+                      {isAdminInspect
+                        ? 'This monetized creator has not uploaded any paid videos yet.'
+                        : 'You are an approved monetized creator! Start charging for premium video content to earn revenue from your channel fans.'}
                     </p>
-                    <button
-                      onClick={() => {
-                        resetForm();
-                        setIsPaid(true);
-                        setPublishModalOpen(true);
-                      }}
-                      className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md cursor-pointer"
-                    >
-                      Make Your First Paid Video
-                    </button>
+                    {!isAdminInspect && (
+                      <button
+                        onClick={() => {
+                          resetForm();
+                          setIsPaid(true);
+                          setPublishModalOpen(true);
+                        }}
+                        className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md cursor-pointer"
+                      >
+                        Make Your First Paid Video
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -2649,12 +2774,14 @@ export const CreatorStudio: React.FC = () => {
                               >
                                 View
                               </button>
-                              <button
-                                onClick={() => handleEditClick(v)}
-                                className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg text-[10px] font-bold cursor-pointer"
-                              >
-                                Edit Price
-                              </button>
+                              {!isAdminInspect && (
+                                <button
+                                  onClick={() => handleEditClick(v)}
+                                  className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg text-[10px] font-bold cursor-pointer"
+                                >
+                                  Edit Price
+                                </button>
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -3717,45 +3844,47 @@ export const CreatorStudio: React.FC = () => {
       )}
 
       {/* MOBILE BOTTOM NAVIGATION (YouTube Studio Mobile Style) */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#121215]/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800/90 px-2 py-1.5 flex items-center justify-around shadow-lg">
-        {[
-          { id: 'dashboard', label: isHindi ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard },
-          { id: 'content', label: isHindi ? 'कंटेंट' : 'Content', icon: Play, badge: videos.length },
-          { id: 'analytics', label: isHindi ? 'एनालिटिक्स' : 'Analytics', icon: BarChart3 },
-          { id: 'comments', label: isHindi ? 'कमेंट्स' : 'Comments', icon: MessageSquare, badge: studioComments.filter(c => !c.parentCommentId).length },
-          ...(isUserMonetized ? [{ id: 'earn', label: isHindi ? 'कमाई' : 'Earn', icon: DollarSign }] : []),
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => {
-                setActiveTab(tab.id as any);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className={`flex-1 py-1 px-1 flex flex-col items-center justify-center gap-0.5 rounded-xl transition-all cursor-pointer relative ${
-                isActive
-                  ? 'text-[#2563EB] dark:text-blue-400 font-black'
-                  : 'text-slate-500 dark:text-slate-400 font-semibold hover:text-slate-800'
-              }`}
-            >
-              <div className="relative">
-                <Icon className={`w-5 h-5 ${isActive ? (tab.id === 'content' ? 'fill-current' : '') : ''}`} />
-                {typeof tab.badge === 'number' && tab.badge > 0 && (
-                  <span className="absolute -top-1 -right-2 px-1 py-0.2 bg-blue-600 text-white text-[8px] font-black rounded-full min-w-[14px] text-center">
-                    {tab.badge > 99 ? '99+' : tab.badge}
-                  </span>
+      {!isAdminInspect && (
+        <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#121215]/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800/90 px-2 py-1.5 flex items-center justify-around shadow-lg">
+          {[
+            { id: 'dashboard', label: isHindi ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard },
+            { id: 'content', label: isHindi ? 'कंटेंट' : 'Content', icon: Play, badge: videos.length },
+            { id: 'analytics', label: isHindi ? 'एनालिटिक्स' : 'Analytics', icon: BarChart3 },
+            { id: 'comments', label: isHindi ? 'कमेंट्स' : 'Comments', icon: MessageSquare, badge: studioComments.filter(c => !c.parentCommentId).length },
+            ...(isUserMonetized ? [{ id: 'earn', label: isHindi ? 'कमाई' : 'Earn', icon: DollarSign }] : []),
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => {
+                  setActiveTab(tab.id as any);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`flex-1 py-1 px-1 flex flex-col items-center justify-center gap-0.5 rounded-xl transition-all cursor-pointer relative ${
+                  isActive
+                    ? 'text-[#2563EB] dark:text-blue-400 font-black'
+                    : 'text-slate-500 dark:text-slate-400 font-semibold hover:text-slate-800'
+                }`}
+              >
+                <div className="relative">
+                  <Icon className={`w-5 h-5 ${isActive ? (tab.id === 'content' ? 'fill-current' : '') : ''}`} />
+                  {typeof tab.badge === 'number' && tab.badge > 0 && (
+                    <span className="absolute -top-1 -right-2 px-1 py-0.2 bg-blue-600 text-white text-[8px] font-black rounded-full min-w-[14px] text-center">
+                      {tab.badge > 99 ? '99+' : tab.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[10px] leading-tight truncate">{tab.label}</span>
+                {isActive && (
+                  <div className="w-4 h-0.5 bg-[#2563EB] dark:bg-blue-400 rounded-full mt-0.5" />
                 )}
-              </div>
-              <span className="text-[10px] leading-tight truncate">{tab.label}</span>
-              {isActive && (
-                <div className="w-4 h-0.5 bg-[#2563EB] dark:bg-blue-400 rounded-full mt-0.5" />
-              )}
-            </button>
-          );
-        })}
-      </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
     </div>
   );

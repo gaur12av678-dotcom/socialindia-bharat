@@ -66,20 +66,28 @@ function getPersistedAvatar(uid: string): { photoURL: string; displayName: strin
 
 export function updateUserAvatarCache(uid: string, photoURL: string, displayName: string = '') {
   if (!uid) return;
-  profileCache[uid] = { photoURL, displayName };
+  const existing = getPersistedAvatar(uid);
+  if (existing && existing.photoURL === photoURL && (existing.displayName === displayName || !displayName)) {
+    return;
+  }
+  const nextEntry = {
+    photoURL,
+    displayName: displayName || existing?.displayName || '',
+  };
+  profileCache[uid] = nextEntry;
   try {
     if (typeof window !== 'undefined') {
       if (window.localStorage) {
-        localStorage.setItem(`si_av_${uid}`, JSON.stringify({ photoURL, displayName }));
+        localStorage.setItem(`si_av_${uid}`, JSON.stringify(nextEntry));
       }
       window.dispatchEvent(new CustomEvent('si_user_avatar_updated', {
-        detail: { uid, photoURL, displayName }
+        detail: { uid, ...nextEntry }
       }));
     }
   } catch (_) {}
 }
 
-export const UserAvatar: React.FC<UserAvatarProps> = ({ 
+const UserAvatarBase: React.FC<UserAvatarProps> = ({ 
   uid, 
   fallbackPhotoURL = '', 
   fallbackDisplayName = '',
@@ -439,3 +447,5 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     </div>
   );
 };
+
+export const UserAvatar = React.memo(UserAvatarBase);

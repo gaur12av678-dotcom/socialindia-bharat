@@ -90,6 +90,7 @@ public class MainActivity extends AppCompatActivity {
     private String pendingAuthIdToken = null;
     private String pendingAuthAccessToken = null;
     private String pendingAuthError = null;
+    private ConnectivityManager.NetworkCallback networkCallback = null;
 
     // Native Google Sign-In launcher
     private final ActivityResultLauncher<Intent> googleSignInLauncher =
@@ -200,20 +201,23 @@ public class MainActivity extends AppCompatActivity {
         swipeRefreshLayout.setColorSchemeColors(ContextCompat.getColor(this, R.color.primary));
         swipeRefreshLayout.setOnRefreshListener(() -> {
             if (isNetworkAvailable()) {
-                webView.clearCache(false);
+                updateWebViewCacheMode(true);
                 webView.reload();
             } else {
                 swipeRefreshLayout.setRefreshing(false);
-                showErrorView();
+                updateWebViewCacheMode(false);
+                if (webView != null) {
+                    webView.evaluateJavascript("window.dispatchEvent(new Event('socialindia:downloads_changed'));", null);
+                }
             }
         });
 
-        // Retry Button on Offline Error View
+        // Retry Button on Offline Error View (only shown if never cached online before)
         btnRetry.setOnClickListener(v -> {
             if (isNetworkAvailable()) {
                 hideErrorView();
-                webView.clearCache(false);
-                webView.reload();
+                updateWebViewCacheMode(true);
+                webView.loadUrl(TARGET_URL);
             } else {
                 Toast.makeText(MainActivity.this, R.string.error_desc, Toast.LENGTH_SHORT).show();
             }
@@ -222,19 +226,18 @@ public class MainActivity extends AppCompatActivity {
         // Setup WebView settings and clients
         setupWebView();
 
+        // Monitor network transitions to sync WebView cache mode & offline UI bar
+        registerNetworkObserver();
+
         // Setup Back Button Navigation
         setupBackNavigation();
 
-        // Initial Load
+        // Initial Load — always launch TARGET_URL using cached Service Worker / WebView storage when offline
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState);
         } else {
-            if (isNetworkAvailable()) {
-                webView.clearCache(false);
-                webView.loadUrl(TARGET_URL);
-            } else {
-                showErrorView();
-            }
+            updateWebViewCacheMode(isNetworkAvailable());
+            webView.loadUrl(TARGET_URL);
         }
 
         handleIncomingIntent(getIntent());
@@ -263,7 +266,7 @@ public class MainActivity extends AppCompatActivity {
         // Windows & Cache
         webSettings.setJavaScriptCanOpenWindowsAutomatically(true);
         webSettings.setSupportMultipleWindows(false);
-        webSettings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        webSettings.setCacheMode(isNetworkAvailable() ? WebSettings.LOAD_DEFAULT : WebSettings.LOAD_CACHE_ELSE_NETWORK);
 
         // Mixed Content
         webSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
@@ -329,6 +332,53 @@ public class MainActivity extends AppCompatActivity {
     private void hideErrorView() {
         layoutError.setVisibility(View.GONE);
         swipeRefreshLayout.setVisibility(View.VISIBLE);
+    }
+
+    private void updateWebViewCacheMode(boolean online) {
+        if (webView == null) return;
+        WebSettings settings = webView.getSettings();
+        settings.setCacheMode(online ? WebSettings.LOAD_DEFAULT : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+    }
+
+    private void dispatchConnectivityToWeb(boolean online) {
+        if (webView == null) return;
+        String eventName = online ? "online" : "offline";
+        webView.post(() -> webView.evaluateJavascript("window.dispatchEvent(new Event('" + eventName + "'));", null));
+    }
+
+    private void registerNetworkObserver() {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null || networkCallback != null) return;
+        networkCallback = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(@NonNull Network network) {
+                runOnUiThread(() -> {
+                    updateWebViewCacheMode(true);
+                    if (layoutError.getVisibility() == View.VISIBLE) {
+                        hideErrorView();
+                        webView.loadUrl(TARGET_URL);
+                    } else {
+                        dispatchConnectivityToWeb(true);
+                    }
+                });
+            }
+
+            @Override
+            public void onLost(@NonNull Network network) {
+                runOnUiThread(() -> {
+                    boolean stillOnline = isNetworkAvailable();
+                    updateWebViewCacheMode(stillOnline);
+                    if (!stillOnline) {
+                        dispatchConnectivityToWeb(false);
+                    }
+                });
+            }
+        };
+        try {
+            cm.registerDefaultNetworkCallback(networkCallback);
+        } catch (Exception ignored) {
+            networkCallback = null;
+        }
     }
 
     private boolean isNetworkAvailable() {
@@ -530,7 +580,7 @@ public class MainActivity extends AppCompatActivity {
             if (request.isForMainFrame()) {
                 progressBar.setVisibility(View.GONE);
                 swipeRefreshLayout.setRefreshing(false);
-                if (!isNetworkAvailable()) {
+                if (!isPageLoaded && !isNetworkAvailable()) {
                     showErrorView();
                 }
             }
@@ -727,11 +777,21 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         if (webView != null) {
             webView.onResume();
+            updateWebViewCacheMode(isNetworkAvailable());
         }
     }
 
     @Override
     protected void onDestroy() {
+        if (networkCallback != null) {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                try {
+                    cm.unregisterNetworkCallback(networkCallback);
+                } catch (Exception ignored) {}
+            }
+            networkCallback = null;
+        }
         if (webView != null) {
             webView.destroy();
         }

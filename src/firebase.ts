@@ -10,6 +10,18 @@ import { getFirestore, initializeFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
+// Clean up any leftover Firestore multi-tab webstorage state keys that can hit localStorage quota
+try {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('firestore_online_state_')) {
+        localStorage.removeItem(k);
+      }
+    }
+  }
+} catch {}
+
 const app = initializeApp(firebaseConfig);
 const databaseId = (firebaseConfig as any).firestoreDatabaseId;
 

@@ -77,7 +77,7 @@ interface EmojiTextProps {
   emojiClassName?: string;
 }
 
-export const EmojiText: React.FC<EmojiTextProps> = ({
+const EmojiTextBase: React.FC<EmojiTextProps> = ({
   text,
   emojiClassName = 'inline-block w-[1.15em] h-[1.15em] align-[-0.2em] mx-[0.04em]',
 }) => {
@@ -113,3 +113,5 @@ export const EmojiText: React.FC<EmojiTextProps> = ({
 
   return <>{nodes}</>;
 };
+
+export const EmojiText = React.memo(EmojiTextBase);

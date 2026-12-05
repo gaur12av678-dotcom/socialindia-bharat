@@ -1,43 +1,269 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, Maximize, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, Play, Volume2, VolumeX } from 'lucide-react';
 import { useTranslation } from '../../i18n';
-import { getOptimizedVideoStreamUrl, markCloudinaryTransformFailed } from '../../utils/videoUtils';
+import {
+  getOptimizedVideoStreamUrl,
+  markCloudinaryTransformFailed,
+  parseVideoUrl
+} from '../../utils/videoUtils';
 
 interface CommunityVideoPlayerProps {
   src: string;
   poster?: string;
+  isClip?: boolean;
 }
 
-const formatTime = (seconds: number) => {
-  if (!Number.isFinite(seconds)) return '0:00';
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = Math.floor(seconds % 60).toString().padStart(2, '0');
-  return `${minutes}:${remainingSeconds}`;
+type ExplorePlayerController = {
+  getElement: () => HTMLDivElement | null;
+  getRatio: () => number;
+  isUserPaused: () => boolean;
+  isPlaying: () => boolean;
+  startFromCoordinator: () => void;
+  pauseFromCoordinator: () => void;
 };
 
-export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({ src, poster }) => {
+const explorePlayers = new Map<symbol, ExplorePlayerController>();
+let activeExplorePlayerId: symbol | null = null;
+let globalExploreMuted = false;
+const EXPLORE_MUTE_SYNC_EVENT = 'socialindia:explore-mute-sync';
+
+const broadcastExploreMute = (muted: boolean) => {
+  globalExploreMuted = muted;
+  window.dispatchEvent(
+    new CustomEvent<boolean>(EXPLORE_MUTE_SYNC_EVENT, { detail: muted })
+  );
+};
+
+const pauseAllExplorePlayersExcept = (keepId: symbol | null) => {
+  explorePlayers.forEach((ctrl, id) => {
+    if (id !== keepId) {
+      ctrl.pauseFromCoordinator();
+    }
+  });
+  activeExplorePlayerId = keepId;
+};
+
+const evaluateBestExplorePlayer = () => {
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+    pauseAllExplorePlayersExcept(null);
+    return;
+  }
+
+  const viewportCenter = typeof window !== 'undefined' ? window.innerHeight * 0.48 : 400;
+  let bestId: symbol | null = null;
+  let bestScore = Number.NEGATIVE_INFINITY;
+
+  explorePlayers.forEach((ctrl, id) => {
+    const ratio = ctrl.getRatio();
+    const el = ctrl.getElement();
+    if (!el || ratio < 0.55 || ctrl.isUserPaused()) {
+      return;
+    }
+
+    const rect = el.getBoundingClientRect();
+    const center = rect.top + rect.height / 2;
+    const distancePenalty = Math.abs(center - viewportCenter) / Math.max(viewportCenter, 1);
+    const activeBonus = id === activeExplorePlayerId ? 0.12 : 0;
+    const score = ratio - distancePenalty * 0.45 + activeBonus;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = id;
+    }
+  });
+
+  if (!bestId) {
+    if (activeExplorePlayerId) {
+      const current = explorePlayers.get(activeExplorePlayerId);
+      if (current && current.getRatio() < 0.2) {
+        current.pauseFromCoordinator();
+        activeExplorePlayerId = null;
+      }
+    }
+    return;
+  }
+
+  pauseAllExplorePlayersExcept(bestId);
+  const winner = explorePlayers.get(bestId);
+  if (winner && !winner.isPlaying()) {
+    winner.startFromCoordinator();
+  }
+};
+
+export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
+  src,
+  poster,
+  isClip = false
+}) => {
   const { isHindi } = useTranslation();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
   const playerRef = useRef<HTMLDivElement>(null);
+  const visibilityRatioRef = useRef(0);
+  const userPausedRef = useRef(false);
+  const autoplayFallbackMutedRef = useRef(false);
   const playerIdRef = useRef(Symbol('community-video-player'));
+
+  const parts = useMemo(() => {
+    const split = (src || '')
+      .split('||')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return split.length > 0 ? split : [src];
+  }, [src]);
+
+  const [partIndex, setPartIndex] = useState(0);
+  const activeRawSrc = parts[partIndex] || parts[0] || '';
+  const parsedMedia = useMemo(() => parseVideoUrl(activeRawSrc), [activeRawSrc]);
+
   const [playing, setPlaying] = useState(false);
-  const [muted, setMuted] = useState(true);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [muted, setMuted] = useState<boolean>(() => globalExploreMuted);
+  const [progressPercent, setProgressPercent] = useState(0);
   const [hasError, setHasError] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [forceRaw, setForceRaw] = useState(false);
+  const [isPortraitMedia, setIsPortraitMedia] = useState(isClip);
 
-  const effectiveSrc = forceRaw ? src : getOptimizedVideoStreamUrl(src, { isShort: true });
+  const mediaTypeRef = useRef(parsedMedia.type);
+  mediaTypeRef.current = parsedMedia.type;
+
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
+
+  const effectiveSrc =
+    parsedMedia.type === 'direct'
+      ? forceRaw
+        ? activeRawSrc
+        : getOptimizedVideoStreamUrl(activeRawSrc, { isShort: isClip })
+      : parsedMedia.embedUrl;
+
+  const sendYouTubeCommand = (func: 'playVideo' | 'pauseVideo' | 'mute' | 'unMute') => {
+    try {
+      iframeRef.current?.contentWindow?.postMessage(
+        JSON.stringify({ event: 'command', func, args: [] }),
+        '*'
+      );
+    } catch {
+      // Ignore cross-origin postMessage errors before iframe mounts
+    }
+  };
+
+  const pausePlayback = () => {
+    autoplayFallbackMutedRef.current = false;
+    if (mediaTypeRef.current === 'youtube') {
+      sendYouTubeCommand('pauseVideo');
+      setPlaying(false);
+      return;
+    }
+    const video = videoRef.current;
+    if (video && !video.paused) {
+      video.pause();
+    }
+    setPlaying(false);
+  };
+
+  const startPlayback = async () => {
+    if (mediaTypeRef.current === 'youtube') {
+      sendYouTubeCommand(globalExploreMuted ? 'mute' : 'unMute');
+      sendYouTubeCommand('playVideo');
+      setMuted(globalExploreMuted);
+      setPlaying(true);
+      return;
+    }
+
+    const video = videoRef.current;
+    if (!video) return;
+
+    autoplayFallbackMutedRef.current = false;
+    video.muted = globalExploreMuted;
+    setMuted(globalExploreMuted);
+
+    try {
+      await video.play();
+      setPlaying(true);
+    } catch (error) {
+      const errName = error instanceof DOMException ? error.name : '';
+      if (!globalExploreMuted && errName === 'NotAllowedError') {
+        try {
+          autoplayFallbackMutedRef.current = true;
+          video.muted = true;
+          setMuted(true);
+          await video.play();
+          setPlaying(true);
+        } catch {
+          autoplayFallbackMutedRef.current = false;
+          setPlaying(false);
+        }
+      } else {
+        setPlaying(false);
+      }
+    }
+  };
+
+  const startPlaybackRef = useRef(startPlayback);
+  startPlaybackRef.current = startPlayback;
+
+  const pausePlaybackRef = useRef(pausePlayback);
+  pausePlaybackRef.current = pausePlayback;
+
+  useEffect(() => {
+    const handleMuteSync = (event: Event) => {
+      const nextMuted = (event as CustomEvent<boolean>).detail;
+      autoplayFallbackMutedRef.current = false;
+      setMuted(nextMuted);
+      if (mediaTypeRef.current === 'youtube') {
+        sendYouTubeCommand(nextMuted ? 'mute' : 'unMute');
+      } else if (videoRef.current) {
+        videoRef.current.muted = nextMuted;
+      }
+    };
+
+    window.addEventListener(EXPLORE_MUTE_SYNC_EVENT, handleMuteSync);
+    return () => window.removeEventListener(EXPLORE_MUTE_SYNC_EVENT, handleMuteSync);
+  }, []);
+
+  // If browser policy forced silent autoplay before any user tap, unlock sound on first interaction
+  useEffect(() => {
+    const unlockSoundOnGesture = (event: Event) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[data-explore-mute-btn="true"]')
+      ) {
+        return;
+      }
+      if (
+        autoplayFallbackMutedRef.current &&
+        !globalExploreMuted &&
+        activeExplorePlayerId === playerIdRef.current
+      ) {
+        autoplayFallbackMutedRef.current = false;
+        setMuted(false);
+        if (mediaTypeRef.current === 'youtube') {
+          sendYouTubeCommand('unMute');
+        } else if (videoRef.current) {
+          videoRef.current.muted = false;
+        }
+      }
+    };
+
+    window.addEventListener('pointerdown', unlockSoundOnGesture, { passive: true });
+    window.addEventListener('keydown', unlockSoundOnGesture, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockSoundOnGesture);
+      window.removeEventListener('keydown', unlockSoundOnGesture);
+    };
+  }, []);
 
   useEffect(() => {
     const video = videoRef.current;
+    userPausedRef.current = false;
+    setPartIndex(0);
     setPlaying(false);
-    setCurrentTime(0);
-    setDuration(0);
+    setProgressPercent(0);
     setHasError(false);
     setIsBuffering(false);
     setForceRaw(false);
+    setIsPortraitMedia(isClip);
     if (video) {
       video.pause();
       video.currentTime = 0;
@@ -50,197 +276,273 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({ src,
           video.muted = true;
           video.removeAttribute('src');
           video.load();
-        } catch (_) {}
+        } catch {
+          // Ignore cleanup errors
+        }
       }
     };
-  }, [src]);
+  }, [src, isClip]);
 
   useEffect(() => {
-    const handleOtherPlayerStarted = (event: Event) => {
-      const activePlayerId = (event as CustomEvent<symbol>).detail;
-      if (activePlayerId !== playerIdRef.current) {
-        videoRef.current?.pause();
+    const playerId = playerIdRef.current;
+    if (parsedMedia.type === 'drive' || parsedMedia.type === 'unsupported') {
+      return;
+    }
+
+    explorePlayers.set(playerId, {
+      getElement: () => playerRef.current,
+      getRatio: () => visibilityRatioRef.current,
+      isUserPaused: () => userPausedRef.current,
+      isPlaying: () =>
+        mediaTypeRef.current === 'youtube'
+          ? playingRef.current
+          : Boolean(videoRef.current && !videoRef.current.paused),
+      startFromCoordinator: () => {
+        void startPlaybackRef.current();
+      },
+      pauseFromCoordinator: () => {
+        pausePlaybackRef.current();
+      }
+    });
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        pauseAllExplorePlayersExcept(null);
+      } else {
+        evaluateBestExplorePlayer();
       }
     };
 
-    window.addEventListener('socialindia:community-video-playing', handleOtherPlayerStarted);
-    return () => window.removeEventListener('socialindia:community-video-playing', handleOtherPlayerStarted);
-  }, []);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      explorePlayers.delete(playerId);
+      if (activeExplorePlayerId === playerId) {
+        activeExplorePlayerId = null;
+        evaluateBestExplorePlayer();
+      }
+    };
+  }, [parsedMedia.type]);
 
   useEffect(() => {
     const player = playerRef.current;
     if (!player || typeof IntersectionObserver === 'undefined') return;
+    if (parsedMedia.type === 'drive' || parsedMedia.type === 'unsupported') return;
 
-    const observer = new IntersectionObserver(([entry]) => {
-      const video = videoRef.current;
-      if (!video || !entry) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) return;
+        visibilityRatioRef.current = entry.isIntersecting ? entry.intersectionRatio : 0;
 
-      if (entry.isIntersecting && entry.intersectionRatio >= 0.65) {
-        if (video.paused) {
-          void video.play().catch(error => {
-            console.warn('Could not autoplay community video:', error);
-          });
+        if (visibilityRatioRef.current < 0.15) {
+          userPausedRef.current = false;
+          pausePlaybackRef.current();
+          if (activeExplorePlayerId === playerIdRef.current) {
+            activeExplorePlayerId = null;
+          }
         }
-      } else if (entry.intersectionRatio < 0.25) {
-        video.pause();
-      }
-    }, { threshold: [0, 0.25, 0.65] });
+
+        evaluateBestExplorePlayer();
+      },
+      { threshold: [0, 0.15, 0.35, 0.55, 0.75, 0.9] }
+    );
 
     observer.observe(player);
     return () => observer.disconnect();
-  }, [effectiveSrc]);
+  }, [effectiveSrc, parsedMedia.type]);
 
   const togglePlayback = () => {
-    const video = videoRef.current;
-    if (!video) return;
+    const currentlyPlaying =
+      mediaTypeRef.current === 'youtube'
+        ? playingRef.current
+        : Boolean(videoRef.current && !videoRef.current.paused);
 
-    if (video.paused) {
-      void video.play().catch(error => {
-        console.warn('Could not start community video playback:', error);
-        setPlaying(false);
-      });
-    } else {
-      video.pause();
-    }
-  };
-
-  const toggleFullscreen = async () => {
-    const player = videoRef.current?.parentElement;
-    if (!player) return;
-
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else {
-        await player.requestFullscreen();
+    if (currentlyPlaying) {
+      userPausedRef.current = true;
+      pausePlayback();
+      if (activeExplorePlayerId === playerIdRef.current) {
+        activeExplorePlayerId = null;
       }
-    } catch (error) {
-      console.warn('Could not change community video fullscreen state:', error);
+      return;
     }
+
+    userPausedRef.current = false;
+    pauseAllExplorePlayersExcept(playerIdRef.current);
+    void startPlayback();
   };
+
+  const toggleMute = (e: React.MouseEvent | React.PointerEvent) => {
+    e.stopPropagation();
+    if (e.type === 'pointerdown') return;
+    const nextMuted = !muted;
+    broadcastExploreMute(nextMuted);
+  };
+
+  const youtubeFeedEmbedUrl = useMemo(() => {
+    if (parsedMedia.type !== 'youtube' || !parsedMedia.youtubeId) return '';
+    const id = parsedMedia.youtubeId;
+    const initialMuteParam = globalExploreMuted ? 1 : 0;
+    return `https://www.youtube.com/embed/${id}?autoplay=0&mute=${initialMuteParam}&controls=0&modestbranding=1&rel=0&iv_load_policy=3&disablekb=1&fs=0&playsinline=1&loop=1&playlist=${id}&enablejsapi=1`;
+  }, [parsedMedia.type, parsedMedia.youtubeId]);
 
   return (
-    <div ref={playerRef} className="relative mb-3.5 aspect-[4/5] max-h-[min(70vh,720px)] overflow-hidden rounded-xl bg-black">
-      <video
-        ref={videoRef}
-        src={effectiveSrc}
-        poster={poster}
-        playsInline
-        preload="metadata"
-        muted={muted}
-        onClick={togglePlayback}
-        onWaiting={() => setIsBuffering(true)}
-        onCanPlay={() => setIsBuffering(false)}
-        onLoadedData={() => setIsBuffering(false)}
-        onPlaying={() => setIsBuffering(false)}
-        onPlay={() => {
-          setPlaying(true);
-          window.dispatchEvent(new CustomEvent('socialindia:community-video-playing', {
-            detail: playerIdRef.current
-          }));
-        }}
-        onPause={() => {
-          setPlaying(false);
-          setIsBuffering(false);
-        }}
-        onLoadedMetadata={event => {
-          const nextDuration = event.currentTarget.duration;
-          setDuration(Number.isFinite(nextDuration) ? nextDuration : 0);
-        }}
-        onTimeUpdate={event => {
-          setCurrentTime(event.currentTarget.currentTime);
-          if (event.currentTarget.readyState >= 2) {
+    <div
+      ref={playerRef}
+      onClick={parsedMedia.type === 'drive' ? undefined : togglePlayback}
+      className="relative mb-3.5 aspect-[4/5] max-h-[min(72vh,680px)] w-full overflow-hidden rounded-xl bg-black select-none cursor-pointer"
+    >
+      {parsedMedia.type === 'youtube' && youtubeFeedEmbedUrl ? (
+        <>
+          <iframe
+            ref={iframeRef}
+            src={youtubeFeedEmbedUrl}
+            title={isHindi ? 'एक्सप्लोर वीडियो' : 'Explore video'}
+            allow="autoplay; encrypted-media; picture-in-picture"
+            onLoad={() => {
+              sendYouTubeCommand(globalExploreMuted ? 'mute' : 'unMute');
+              if (
+                visibilityRatioRef.current >= 0.55 &&
+                !userPausedRef.current &&
+                (activeExplorePlayerId === null || activeExplorePlayerId === playerIdRef.current)
+              ) {
+                pauseAllExplorePlayersExcept(playerIdRef.current);
+                sendYouTubeCommand('playVideo');
+                setPlaying(true);
+              }
+            }}
+            className="h-full w-full pointer-events-none"
+          />
+          {/* Transparent Instagram-style tap shield so native YouTube UI stays hidden */}
+          <div className="absolute inset-0 z-10" />
+        </>
+      ) : parsedMedia.type === 'drive' && parsedMedia.embedUrl ? (
+        <iframe
+          src={parsedMedia.embedUrl}
+          title={isHindi ? 'एक्सप्लोर वीडियो' : 'Explore video'}
+          allow="autoplay; encrypted-media; picture-in-picture"
+          className="h-full w-full"
+        />
+      ) : (
+        <video
+          key={`${src}-${partIndex}`}
+          ref={videoRef}
+          src={effectiveSrc}
+          poster={poster}
+          playsInline
+          loop={parts.length === 1}
+          preload="metadata"
+          muted={muted}
+          onWaiting={() => setIsBuffering(true)}
+          onCanPlay={() => setIsBuffering(false)}
+          onLoadedData={() => setIsBuffering(false)}
+          onPlaying={() => setIsBuffering(false)}
+          onPlay={() => {
+            setPlaying(true);
+            pauseAllExplorePlayersExcept(playerIdRef.current);
+          }}
+          onPause={() => {
+            setPlaying(false);
             setIsBuffering(false);
-          }
-        }}
-        onError={() => {
-          setIsBuffering(false);
-          if (!forceRaw && effectiveSrc !== src) {
-            markCloudinaryTransformFailed(effectiveSrc);
-            setForceRaw(true);
-            return;
-          }
-          setHasError(true);
-        }}
-        className="h-full w-full cursor-pointer object-contain"
-      />
+          }}
+          onLoadedMetadata={(event) => {
+            const vid = event.currentTarget;
+            if (vid.videoWidth && vid.videoHeight) {
+              setIsPortraitMedia(vid.videoHeight >= vid.videoWidth);
+            }
+          }}
+          onTimeUpdate={(event) => {
+            const vid = event.currentTarget;
+            if (vid.readyState >= 2) setIsBuffering(false);
+            if (vid.duration && Number.isFinite(vid.duration)) {
+              const partWeight = 1 / parts.length;
+              const pct = ((partIndex + vid.currentTime / vid.duration) * partWeight) * 100;
+              setProgressPercent(Math.min(100, Math.max(0, pct)));
+            }
+          }}
+          onEnded={() => {
+            if (parts.length > 1) {
+              const nextPart = (partIndex + 1) % parts.length;
+              setPartIndex(nextPart);
+              setTimeout(() => {
+                if (!userPausedRef.current) {
+                  void startPlaybackRef.current();
+                }
+              }, 50);
+            }
+          }}
+          onError={() => {
+            setIsBuffering(false);
+            if (!forceRaw && effectiveSrc !== activeRawSrc) {
+              markCloudinaryTransformFailed(effectiveSrc);
+              setForceRaw(true);
+              return;
+            }
+            setHasError(true);
+          }}
+          className={`h-full w-full ${isPortraitMedia ? 'object-cover' : 'object-contain'}`}
+        />
+      )}
 
       {hasError ? (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/80 px-5 text-center text-sm text-rose-200">
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/80 px-5 text-center text-sm text-rose-200">
           {isHindi ? 'यह वीडियो नहीं चलाया जा सका।' : 'This video could not be played.'}
         </div>
-      ) : (
+      ) : parsedMedia.type !== 'drive' ? (
         <>
           {isBuffering && playing && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/20">
               <Loader2 className="h-8 w-8 animate-spin text-white" />
             </div>
           )}
+
+          {/* Crisp centered Play indicator only when paused (Instagram style) */}
           {!playing && (
             <button
               type="button"
-              onClick={togglePlayback}
-              className="absolute inset-0 m-auto flex h-14 w-14 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                togglePlayback();
+              }}
+              className="absolute inset-0 z-20 m-auto flex h-14 w-14 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
               aria-label={isHindi ? 'वीडियो चलाएं' : 'Play video'}
             >
               <Play className="ml-1 h-6 w-6 fill-current" />
             </button>
           )}
 
-          <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pb-3 pt-8 text-white">
-            <button
-              type="button"
-              onClick={togglePlayback}
-              className="rounded-full p-1.5 hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-              aria-label={playing
-                ? (isHindi ? 'वीडियो रोकें' : 'Pause video')
-                : (isHindi ? 'वीडियो चलाएं' : 'Play video')}
-            >
-              {playing ? <Pause className="h-5 w-5 fill-current" /> : <Play className="h-5 w-5 fill-current" />}
-            </button>
+          {/* Instagram-style floating Mute/Unmute button */}
+          <button
+            type="button"
+            data-explore-mute-btn="true"
+            onPointerDown={toggleMute}
+            onClick={toggleMute}
+            className="absolute bottom-3 right-3 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition-transform hover:bg-black/80 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
+            aria-label={
+              muted
+                ? isHindi
+                  ? 'आवाज़ चालू करें'
+                  : 'Unmute video'
+                : isHindi
+                  ? 'आवाज़ बंद करें'
+                  : 'Mute video'
+            }
+          >
+            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
 
-            <span className="min-w-[4.5rem] text-xs tabular-nums">
-              {formatTime(currentTime)} / {formatTime(duration)}
-            </span>
-
-            <input
-              type="range"
-              min={0}
-              max={duration || 0}
-              step={0.1}
-              value={Math.min(currentTime, duration || 0)}
-              onChange={event => {
-                const nextTime = Number(event.currentTarget.value);
-                if (videoRef.current) videoRef.current.currentTime = nextTime;
-                setCurrentTime(nextTime);
-              }}
-              disabled={!duration}
-              aria-label={isHindi ? 'वीडियो की स्थिति' : 'Video position'}
-              className="min-w-0 flex-1 accent-fuchsia-400"
-            />
-
-            <button
-              type="button"
-              onClick={() => setMuted(value => !value)}
-              className="rounded-full p-1.5 hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-              aria-label={muted
-                ? (isHindi ? 'आवाज़ चालू करें' : 'Unmute video')
-                : (isHindi ? 'आवाज़ बंद करें' : 'Mute video')}
-            >
-              {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleFullscreen}
-              className="rounded-full p-1.5 hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-              aria-label={isHindi ? 'पूर्ण स्क्रीन में देखें' : 'View fullscreen'}
-            >
-              <Maximize className="h-5 w-5" />
-            </button>
-          </div>
+          {/* Subtle hairline feed progress indicator along the bottom edge */}
+          {parsedMedia.type === 'direct' && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[2.5px] bg-white/20">
+              <div
+                className="h-full bg-white/90 transition-[width] duration-150 ease-linear"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+          )}
         </>
-      )}
+      ) : null}
     </div>
   );
 };

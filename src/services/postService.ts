@@ -669,6 +669,10 @@ export const postService = {
     videoThumbnailUrl?: string;
     linkUrl?: string;
     linkTitle?: string;
+    sharedVideoId?: string;
+    sharedMediaType?: 'video' | 'clip';
+    originalCreatorUsername?: string;
+    originalCreatorDisplayName?: string;
     pollOptions?: string[];
   }): Promise<CommunityPost> {
     const postId = this.generateId();
@@ -706,6 +710,11 @@ export const postService = {
       }
     }
 
+    const cleanSharedVideoId = data.sharedVideoId?.trim() || undefined;
+    const cleanSharedMediaType = data.sharedMediaType;
+    const cleanOriginalCreatorUsername = data.originalCreatorUsername?.trim() || undefined;
+    const cleanOriginalCreatorDisplayName = data.originalCreatorDisplayName?.trim() || undefined;
+
     const newPost: CommunityPost = {
       postId,
       authorId: data.authorId,
@@ -720,6 +729,10 @@ export const postService = {
       videoThumbnailUrl: data.videoThumbnailUrl || undefined,
       linkUrl: cleanLinkUrl,
       linkTitle: cleanLinkTitle,
+      sharedVideoId: cleanSharedVideoId,
+      sharedMediaType: cleanSharedMediaType,
+      originalCreatorUsername: cleanOriginalCreatorUsername,
+      originalCreatorDisplayName: cleanOriginalCreatorDisplayName,
       poll: pollObj,
       likesCount: 0,
       dislikesCount: 0,
@@ -765,6 +778,19 @@ export const postService = {
       if (cleanLinkTitle) {
         firestoreData.linkTitle = cleanLinkTitle;
       }
+    }
+
+    if (cleanSharedVideoId) {
+      firestoreData.sharedVideoId = cleanSharedVideoId;
+    }
+    if (cleanSharedMediaType) {
+      firestoreData.sharedMediaType = cleanSharedMediaType;
+    }
+    if (cleanOriginalCreatorUsername) {
+      firestoreData.originalCreatorUsername = cleanOriginalCreatorUsername;
+    }
+    if (cleanOriginalCreatorDisplayName) {
+      firestoreData.originalCreatorDisplayName = cleanOriginalCreatorDisplayName;
     }
 
     if (data.postType === 'poll' && pollObj) {

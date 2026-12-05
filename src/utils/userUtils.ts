@@ -11,6 +11,18 @@ import { parseDateMs } from './videoUtils';
  * Note: A regular creator (`role === 'creator'`) does NOT get a blue tick automatically.
  */
 export const OFFICIAL_SOCIALINDIA_UID = 'RTUVtjrw5sPWaiq10OIMiloF8HQ2';
+export const OFFICIAL_CREATOR_COMMUNITY_ID = 'grp_official_creator_club';
+export const OFFICIAL_CREATOR_COMMUNITY_NAME = 'SocialIndia Creator Club 🇮🇳';
+export const OFFICIAL_CREATOR_COMMUNITY_DESCRIPTION = [
+  'Here we connect, share ideas, discuss new features, report issues, exchange feedback and grow together.',
+  '',
+  '🎬 Share your latest uploads',
+  '💡 Suggest new features',
+  '🤝 Connect with other creators',
+  '🚀 Grow together with SocialIndia',
+  '',
+  'One ecosystem. Multiple creators.',
+].join('\n');
 
 export function isOfficialSocialIndiaAccount(
   user?: { uid?: string; userId?: string; username?: string } | null | any
@@ -24,6 +36,17 @@ export function isOfficialSocialIndiaAccount(
     ? user.username.replace(/^@/, '').trim().toLowerCase()
     : '';
   return username === 'socialindia';
+}
+
+export function isOfficialCreatorCommunity(
+  target?: string | { userId?: string; isOfficialCommunity?: boolean } | null
+): boolean {
+  if (!target) return false;
+  if (typeof target === 'string') return target === OFFICIAL_CREATOR_COMMUNITY_ID;
+  return (
+    target.userId === OFFICIAL_CREATOR_COMMUNITY_ID ||
+    target.isOfficialCommunity === true
+  );
 }
 
 export function isUserVerified(user?: Partial<User> | null | any): boolean {

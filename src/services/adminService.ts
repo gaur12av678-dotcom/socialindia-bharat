@@ -1,6 +1,6 @@
 import { collection, getDocs, onSnapshot, doc, getDoc, setDoc, updateDoc, deleteDoc, query, orderBy, limit } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { User, Video, Report } from '../types';
+import { User, Video, Report, VideoAdsConfig } from '../types';
 import { userService } from './userService';
 import { getCloudinaryConfig, setCloudinaryConfig } from './videoService';
 import { trashService } from './trashService';
@@ -422,6 +422,81 @@ export const adminService = {
       }, { merge: true });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'system_settings/monetization');
+      throw err;
+    }
+  },
+
+  // Default Platform Video Ads Config (YouTube-style Pre-Roll / Mid-Roll / VAST / AdSense)
+  getDefaultVideoAdsConfig(): VideoAdsConfig {
+    return {
+      enabled: true,
+      preRollEnabled: true,
+      midRollEnabled: false,
+      midRollIntervalSeconds: 300,
+      skipAfterSeconds: 5,
+      adNetworkMode: 'vast_first',
+      vastTagUrl: '',
+      adsensePublisherId: '',
+      adsenseBannerSlotId: '',
+      creatorSharePercent: 55,
+      skipForGoPro: true,
+      platformFallbackSponsor: {
+        enabled: false,
+        sponsorName: 'SocialIndia Sponsor',
+        headline: '',
+        description: '',
+        ctaText: 'Learn More',
+        ctaUrl: '',
+        mediaUrl: '',
+        mediaType: 'video',
+      },
+    };
+  },
+
+  async getVideoAdsConfig(): Promise<VideoAdsConfig> {
+    const defaults = this.getDefaultVideoAdsConfig();
+    try {
+      const snap = await getDoc(doc(db, 'adminSettings', 'video_ads'));
+      if (snap.exists()) {
+        const data = snap.data() as Partial<VideoAdsConfig>;
+        const merged: VideoAdsConfig = {
+          ...defaults,
+          ...data,
+          platformFallbackSponsor: {
+            ...defaults.platformFallbackSponsor!,
+            ...(data.platformFallbackSponsor || {}),
+          },
+        };
+        try {
+          localStorage.setItem('si_video_ads_config_cache', JSON.stringify(merged));
+        } catch {}
+        return merged;
+      }
+    } catch (err) {
+      console.warn('Failed to load video ads config from Firestore:', err);
+      try {
+        const cached = localStorage.getItem('si_video_ads_config_cache');
+        if (cached) {
+          return { ...defaults, ...JSON.parse(cached) };
+        }
+      } catch {}
+    }
+    return defaults;
+  },
+
+  async saveVideoAdsConfig(config: VideoAdsConfig): Promise<void> {
+    try {
+      const payload: VideoAdsConfig = {
+        ...this.getDefaultVideoAdsConfig(),
+        ...config,
+        updatedAt: new Date().toISOString(),
+      };
+      await setDoc(doc(db, 'adminSettings', 'video_ads'), payload, { merge: true });
+      try {
+        localStorage.setItem('si_video_ads_config_cache', JSON.stringify(payload));
+      } catch {}
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'adminSettings/video_ads');
       throw err;
     }
   }

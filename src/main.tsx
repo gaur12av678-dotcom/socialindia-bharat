@@ -20,11 +20,30 @@ if (typeof window !== 'undefined') {
   });
 }
 
+function cacheRuntimeShellUrls(registration: ServiceWorkerRegistration) {
+  try {
+    const worker = registration.active || registration.waiting || registration.installing;
+    if (!worker) return;
+    const entries = performance
+      .getEntriesByType('resource')
+      .map((entry) => entry.name)
+      .filter((name) => name.startsWith(window.location.origin) && /\.(js|mjs|css|svg|png|json)(\?|$)/i.test(name));
+    const urls = ['/', '/index.html', '/downloads', ...entries];
+    worker.postMessage({ type: 'CACHE_URLS', urls });
+  } catch {
+    // Ignore cache warmup failures
+  }
+}
+
 // Register offline Service Worker and check for live updates immediately
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((registration) => {
       registration.update().catch(() => {});
+      cacheRuntimeShellUrls(registration);
+      navigator.serviceWorker.ready.then((readyReg) => {
+        cacheRuntimeShellUrls(readyReg);
+      }).catch(() => {});
     }).catch((err) => {
       console.warn('Service worker registration failed:', err);
     });

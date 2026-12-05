@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { chatService } from '../services/chatService';
@@ -40,18 +40,49 @@ import {
   Link2,
   ExternalLink,
   Globe,
-  Play
+  Play,
+  Bell,
+  BellOff,
+  MoreVertical,
+  Keyboard,
+  Pin,
+  PinOff,
+  Palette,
+  BookmarkPlus,
+  ChevronUp,
+  ChevronDown,
+  Sticker as StickerIcon,
+  Image as ImageIcon,
+  Film
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { EmojiText } from '../components/EmojiGraphic';
-const EmojiPicker = lazy(() => import('../components/chat/EmojiPicker').then(m => ({ default: m.EmojiPicker })));
+import { ChatTray, ChatTrayTab } from '../components/chat/ChatTray';
+import { StickerGraphic, GifGraphic } from '../components/chat/ChatStickersAndGifs';
+import {
+  ChatThreeDotMenu,
+  ChatBackgroundModal,
+  ChatInfoModal,
+  ChatUserPrefs,
+  loadChatPrefs,
+  saveChatPrefs,
+  resolveChatBoardBackground
+} from '../components/chat/ChatHeaderMenu';
+import { VoiceMessageBubble, VoiceRecorderBar } from '../components/chat/VoiceNoteComponents';
 import { ChatMediaLightbox, ChatMediaItem } from '../components/chat/ChatMediaLightbox';
-import { downloadChatMedia, shareChatMedia } from '../utils/mediaDownloadShare';
+import { downloadChatMedia, shareChatMedia, isAndroidApkWebView } from '../utils/mediaDownloadShare';
 import { UserAvatar } from '../components/UserAvatar';
-import { formatWhatsAppPresence, isOfficialSocialIndiaAccount, isUserCurrentlyOnline } from '../utils/userUtils';
+import {
+  OFFICIAL_SOCIALINDIA_UID,
+  formatWhatsAppPresence,
+  isOfficialCreatorCommunity,
+  isOfficialSocialIndiaAccount,
+  isUserCurrentlyOnline,
+  isUserVerified,
+} from '../utils/userUtils';
 import { tokenizeTextWithUrls, extractUrlsFromText, normalizeLinkUrl, formatLinkHost } from '../utils/linkUtils';
 
-const ChatMessageText: React.FC<{ text: string; isMine: boolean }> = ({ text, isMine }) => {
+const ChatMessageText: React.FC<{ text: string; isMine: boolean }> = React.memo(({ text, isMine }) => {
   if (!text) return null;
   return (
     <>
@@ -82,7 +113,7 @@ const ChatMessageText: React.FC<{ text: string; isMine: boolean }> = ({ text, is
       ))}
     </>
   );
-};
+});
 
 export const ChatPage: React.FC = () => {
   const { currentUser, currentUserProfile, addToast, loading: appLoading } = useApp();
@@ -141,9 +172,11 @@ export const ChatPage: React.FC = () => {
   const createGroupAvatarInputRef = useRef<HTMLInputElement>(null);
   const editGroupAvatarInputRef = useRef<HTMLInputElement>(null);
 
-  const [presenceMap, setPresenceMap] = useState<Record<string, { isOnline?: boolean; lastSeen?: string }>>({});
+  const [presenceMap, setPresenceMap] = useState<Record<string, { isOnline?: boolean; lastSeen?: string; isVerified?: boolean }>>({});
   const [, setPresenceTick] = useState(0);
-  const [unreadBySender, setUnreadBySender] = useState<Record<string, number>>({});
+  const [unreadBySender, setUnreadBySender] = useState<Record<string, number>>(() =>
+    activeUid ? chatService.getCachedUnreadBySender(activeUid).bySender : {}
+  );
   
   // UI states
   const [searchQuery, setSearchQuery] = useState('');
@@ -155,8 +188,10 @@ export const ChatPage: React.FC = () => {
   const [isSending, setIsSending] = useState(false);
   const isCurrentSession = Boolean(activeUid && chatStateUid === activeUid);
 
-  // Media attachment, Link & Emoji states
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  // Media attachment, Link, Tray (Emoji/Sticker/GIF) & Header Menu states
+  const [showTray, setShowTray] = useState(false);
+  const [trayTab, setTrayTab] = useState<ChatTrayTab>('emoji');
+  const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [chatLinkInput, setChatLinkInput] = useState('');
   const [chatLinkError, setChatLinkError] = useState<string | null>(null);
@@ -166,15 +201,36 @@ export const ChatPage: React.FC = () => {
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [activeMediaMessageId, setActiveMediaMessageId] = useState<string | null>(null);
 
-  // Voice input state
+  // Header 3-dot tools, Search, Pin, Mute, Background, Shortcuts
+  const [chatPrefs, setChatPrefs] = useState<ChatUserPrefs>(() => loadChatPrefs(activeUid));
+  const [showThreeDotMenu, setShowThreeDotMenu] = useState(false);
+  const [threeDotAnchor, setThreeDotAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [sidebarContextMenu, setSidebarContextMenu] = useState<{
+    session: ChatSession;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [showBgModal, setShowBgModal] = useState(false);
+  const [showChatInfoModal, setShowChatInfoModal] = useState(false);
+  const [showChatSearch, setShowChatSearch] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
+  const [chatSearchMatchIdx, setChatSearchMatchIdx] = useState(0);
+
+  // Voice recording & web microphone availability states
+  const isAndroidApp = useMemo(() => isAndroidApkWebView(), []);
   const [isVoiceRecording, setIsVoiceRecording] = useState(false);
-  const voiceRecognitionRef = useRef<any>(null);
+  const [webMicStatus, setWebMicStatus] = useState<'ready' | 'denied' | 'unavailable' | 'unsupported'>('ready');
+  const [micNotice, setMicNotice] = useState<{ title: string; detail: string } | null>(null);
 
   // Refs
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const textInputRef = useRef<HTMLInputElement>(null);
-  const emojiButtonRef = useRef<HTMLButtonElement>(null);
+  const threeDotButtonRef = useRef<HTMLButtonElement>(null);
+  const attachMenuRef = useRef<HTMLDivElement>(null);
+  const attachBtnRef = useRef<HTMLButtonElement>(null);
+  const chatSearchInputRef = useRef<HTMLInputElement>(null);
   const messageLongPressTimerRef = useRef<number | null>(null);
   const pendingSendTempIdsRef = useRef<Set<string>>(new Set());
   const lastAppliedRouteParamRef = useRef<string | undefined>(undefined);
@@ -183,9 +239,20 @@ export const ChatPage: React.FC = () => {
   const shouldInstantScrollRef = useRef<boolean>(true);
   const prevSelectedChatForScrollRef = useRef<string | null>(null);
   const prevMsgCountForScrollRef = useRef<number>(0);
-  const [visibleMessageLimit, setVisibleMessageLimit] = useState<number>(80);
+  const hydratedChatTargetRef = useRef<string | null>(null);
+  const [visibleMessageLimit, setVisibleMessageLimit] = useState<number>(45);
   const isPocket = Boolean(selectedUser?.isPocket);
   const isGroup = Boolean(selectedUser?.isGroup);
+  const isOfficialCommunity = isOfficialCreatorCommunity(selectedUser);
+  const isOfficialCommunityAdmin = Boolean(
+    activeUid &&
+      (isOfficialSocialIndiaAccount(currentUserProfile) ||
+        activeUid === OFFICIAL_SOCIALINDIA_UID ||
+        (isOfficialCommunity &&
+          (selectedUser?.createdBy === activeUid ||
+            selectedUser?.adminIds?.includes(activeUid))))
+  );
+  const canSendToActiveChat = !isOfficialCommunity || isOfficialCommunityAdmin;
 
   const startMessageLongPress = (messageId: string) => {
     if (messageLongPressTimerRef.current !== null) {
@@ -278,7 +345,7 @@ export const ChatPage: React.FC = () => {
       dmUserIds.push(selectedUserId);
     }
     for (const s of sessions) {
-      if (dmUserIds.length >= 16) break;
+      if (dmUserIds.length >= 25) break;
       if (
         !s.isGroup &&
         !s.isPocket &&
@@ -293,92 +360,336 @@ export const ChatPage: React.FC = () => {
     return dmUserIds.join(',');
   }, [currentUser?.uid, selectedUserId, selectedUser?.isGroup, selectedUser?.isPocket, sessions]);
 
-  // Real-time WhatsApp-style presence subscriptions for selected user & visible DM contacts
+  // Batched real-time WhatsApp-style presence subscriptions (collapses 25 snapshot ticks into 1 render)
   useEffect(() => {
     if (!currentUser || !dmPresenceIdsKey) return;
     const ids = dmPresenceIdsKey.split(',').filter(Boolean);
-    const unsubs = ids.map(uid =>
+
+    // Seed initial presence from local user cache immediately
+    const initialPatch: Record<string, { isOnline?: boolean; lastSeen?: string; isVerified?: boolean }> = {};
+    for (const uid of ids) {
+      const cached = userService.getCachedUserProfile(uid);
+      if (cached) {
+        initialPatch[uid] = {
+          isOnline: cached.isOnline,
+          lastSeen: cached.lastSeen,
+          isVerified: isUserVerified(cached),
+        };
+      }
+    }
+    if (Object.keys(initialPatch).length > 0) {
+      setPresenceMap(prev => ({ ...initialPatch, ...prev }));
+    }
+
+    let pendingPatch: Record<string, { isOnline?: boolean; lastSeen?: string; isVerified?: boolean }> = {};
+    let flushTimer: number | null = null;
+    let cancelled = false;
+
+    const flushPresence = () => {
+      flushTimer = null;
+      if (cancelled || Object.keys(pendingPatch).length === 0) return;
+      const batch = pendingPatch;
+      pendingPatch = {};
+      setPresenceMap(prev => ({ ...prev, ...batch }));
+    };
+
+    const queuePresenceUpdate = (
+      uid: string,
+      presence: { isOnline?: boolean; lastSeen?: string; isVerified?: boolean }
+    ) => {
+      pendingPatch[uid] = presence;
+      if (flushTimer === null) {
+        flushTimer = window.setTimeout(flushPresence, 60);
+      }
+    };
+
+    const primaryIds = ids.slice(0, 12);
+    const secondaryIds = ids.slice(12);
+    const unsubs = primaryIds.map(uid =>
       userService.subscribeToUserPresence(uid, presence => {
-        setPresenceMap(prev => ({ ...prev, [uid]: presence }));
+        queuePresenceUpdate(uid, presence);
       })
     );
+
+    let secondaryTimer: number | null = null;
+    if (secondaryIds.length > 0) {
+      secondaryTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        secondaryIds.forEach(uid => {
+          unsubs.push(
+            userService.subscribeToUserPresence(uid, presence => {
+              queuePresenceUpdate(uid, presence);
+            })
+          );
+        });
+      }, 450);
+    }
 
     const refreshTicker = window.setInterval(() => {
       setPresenceTick(v => v + 1);
     }, 30_000);
 
     return () => {
+      cancelled = true;
+      if (flushTimer !== null) window.clearTimeout(flushTimer);
+      if (secondaryTimer !== null) window.clearTimeout(secondaryTimer);
       unsubs.forEach(unsub => unsub());
       window.clearInterval(refreshTicker);
     };
   }, [currentUser?.uid, dmPresenceIdsKey]);
 
-  // Voice recording toggle handler
-  const toggleVoiceRecording = () => {
-    if (isVoiceRecording) {
-      if (voiceRecognitionRef.current) {
-        try { voiceRecognitionRef.current.stop(); } catch {}
-      }
-      setIsVoiceRecording(false);
-      return;
-    }
+  // Cancel active voice recording when switching conversations
+  useEffect(() => {
+    setIsVoiceRecording(false);
+    setMicNotice(null);
+  }, [selectedUserId]);
 
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      addToast(
-        isHindi
-          ? 'आपके ब्राउज़र में वॉइस टाइपिंग समर्थित नहीं है। कृपया Chrome का उपयोग करें।'
-          : 'Voice input is not supported in this browser. Please use Chrome.',
-        'error'
-      );
-      return;
+  const buildMicNotice = (
+    status: 'denied' | 'unavailable' | 'unsupported',
+    customDetail?: string
+  ): { title: string; detail: string } => {
+    if (status === 'unsupported') {
+      return {
+        title: isHindi ? 'माइक्रोफ़ोन उपलब्ध नहीं है' : 'Microphone unavailable on this page',
+        detail:
+          customDetail ||
+          (isHindi
+            ? 'आपका ब्राउज़र या गैर-HTTPS कनेक्शन वॉइस रिकॉर्डिंग को सपोर्ट नहीं करता।'
+            : 'Audio recording requires a supported browser on a secure HTTPS connection.'),
+      };
+    }
+    if (status === 'unavailable') {
+      return {
+        title: isHindi ? 'माइक्रोफ़ोन बंद है या नहीं मिला' : 'No microphone detected or mic is off',
+        detail:
+          customDetail ||
+          (isHindi
+            ? 'कृपया अपने कंप्यूटर/फ़ोन से माइक्रोफ़ोन जोड़ें या डिवाइस सेटिंग्स में माइक ऑन करें।'
+            : 'Please connect a microphone or turn on your device microphone in system settings.'),
+      };
+    }
+    return {
+      title: isHindi ? 'ब्राउज़र में माइक्रोफ़ोन बंद/ब्लॉक है' : 'Microphone is off or blocked in browser',
+      detail:
+        customDetail ||
+        (isHindi
+          ? 'एड्रेस बार के बाईं ओर लॉक/साइट सेटिंग आइकन पर क्लिक करें और Microphone को Allow करें।'
+          : 'Click the lock/site-settings icon next to the URL bar and allow Microphone access, then try again.'),
+    };
+  };
+
+  const inspectWebMicAvailability = async (): Promise<'ready' | 'denied' | 'unavailable' | 'unsupported'> => {
+    if (
+      typeof window === 'undefined' ||
+      !window.isSecureContext ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      return 'unsupported';
     }
 
     try {
-      if (voiceRecognitionRef.current) {
-        try { voiceRecognitionRef.current.abort(); } catch {}
+      if (navigator.permissions?.query) {
+        const perm = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+        if (perm.state === 'denied') {
+          return 'denied';
+        }
       }
+    } catch {
+      // Ignore browsers that don't support microphone permission query
+    }
 
-      const recognition = new SpeechRecognition();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = isHindi ? 'hi-IN' : 'en-IN';
-      voiceRecognitionRef.current = recognition;
-
-      recognition.onstart = () => {
-        setIsVoiceRecording(true);
-        addToast(isHindi ? 'बोलना शुरू करें...' : 'Listening... Speak now', 'info');
-      };
-
-      recognition.onresult = (event: any) => {
-        let accumulated = '';
-        for (let i = 0; i < event.results.length; i++) {
-          accumulated += event.results[i][0].transcript;
+    try {
+      if (navigator.mediaDevices.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const hasAudioInput = devices.some((d) => d.kind === 'audioinput');
+        if (!hasAudioInput) {
+          return 'unavailable';
         }
-        if (accumulated.trim()) {
-          setMessageText(accumulated.trim());
-        }
-      };
+      }
+    } catch {
+      // Ignore enumerateDevices restrictions
+    }
 
-      recognition.onerror = (event: any) => {
-        console.warn('Chat voice recognition error:', event.error);
-        setIsVoiceRecording(false);
-        if (event.error === 'not-allowed') {
-          addToast(
-            isHindi ? 'माइक्रोफ़ोन अनुमति बंद है।' : 'Microphone permission blocked.',
-            'error'
-          );
-        }
-      };
+    return 'ready';
+  };
 
-      recognition.onend = () => {
-        setIsVoiceRecording(false);
-      };
+  useEffect(() => {
+    let active = true;
+    let permObj: PermissionStatus | null = null;
 
-      recognition.start();
+    const refresh = async () => {
+      const status = await inspectWebMicAvailability();
+      if (!active) return;
+      setWebMicStatus(status);
+      if (status === 'ready') {
+        setMicNotice(null);
+      }
+    };
+
+    const initialMicTimer = window.setTimeout(() => {
+      void refresh();
+    }, 800);
+
+    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'microphone' as PermissionName })
+        .then((perm) => {
+          if (!active) return;
+          permObj = perm;
+          perm.onchange = () => {
+            void refresh();
+          };
+        })
+        .catch(() => {});
+    }
+
+    const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+    const onDeviceChange = () => {
+      void refresh();
+    };
+    mediaDevices?.addEventListener?.('devicechange', onDeviceChange);
+
+    return () => {
+      active = false;
+      window.clearTimeout(initialMicTimer);
+      if (permObj) permObj.onchange = null;
+      mediaDevices?.removeEventListener?.('devicechange', onDeviceChange);
+    };
+  }, []);
+
+  const handleMicButtonClick = async () => {
+    setShowAttachMenu(false);
+    setShowTray(false);
+    setShowLinkInput(false);
+
+    const status = await inspectWebMicAvailability();
+    setWebMicStatus(status);
+
+    if (status !== 'ready') {
+      const notice = buildMicNotice(status);
+      setMicNotice(notice);
+      addToast(`${notice.title}: ${notice.detail}`, 'error');
+      return;
+    }
+
+    setMicNotice(null);
+    setIsVoiceRecording(true);
+  };
+
+  // Send recorded WhatsApp-style voice note
+  const handleSendVoiceNote = async (
+    blob: Blob,
+    durationSec: number,
+    waveform: number[]
+  ) => {
+    setIsVoiceRecording(false);
+    if (!currentUser || !isCurrentSession || !selectedUserId || !canSendToActiveChat) return;
+    if (!navigator.onLine) {
+      addToast(isHindi ? 'संदेश भेजने के लिए ऑनलाइन आएं।' : 'Connect to the internet to send.', 'error');
+      return;
+    }
+
+    const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    pendingSendTempIdsRef.current.add(tempId);
+    const localObjectUrl = URL.createObjectURL(blob);
+    const reply = replyTo
+      ? { messageId: replyTo.id, senderId: replyTo.senderId, text: replyTo.text, mediaType: replyTo.mediaType }
+      : undefined;
+
+    const optimisticMessage: ChatMessage = {
+      id: tempId,
+      clientTempId: tempId,
+      senderId: currentUser.uid,
+      receiverId: selectedUser?.isPocket ? currentUser.uid : selectedUserId,
+      groupId: selectedUser?.isGroup ? selectedUserId : undefined,
+      senderDisplayName: currentUserProfile?.displayName || currentUser.displayName || 'You',
+      text: '',
+      mediaUrl: localObjectUrl,
+      mediaType: 'audio',
+      mediaDuration: durationSec,
+      waveform,
+      replyTo: reply,
+      deliveryStatus: 'uploading',
+      uploadProgress: 50,
+      createdAt: new Date().toISOString(),
+      read: false,
+    };
+
+    setMessages(prev => {
+      const updated = [...prev, optimisticMessage];
+      chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+      return updated;
+    });
+    setReplyTo(null);
+
+    setSessions(prev => {
+      const updated = prev.map(s =>
+        s.userId === selectedUserId
+          ? { ...s, lastMessage: '🎤 Voice message', lastMessageTime: new Date().toISOString() }
+          : s
+      );
+      chatService.setCachedSessions(currentUser.uid, updated);
+      return updated;
+    });
+
+    try {
+      const audioUrl = await chatService.uploadChatAudio(blob);
+      const audioMeta = { duration: durationSec, waveform };
+      const sentId = selectedUser?.isPocket
+        ? await chatService.sendPocketMessage(currentUser.uid, '', audioUrl, 'audio', reply, tempId, audioMeta)
+        : selectedUser?.isGroup
+          ? await chatService.sendGroupMessage(
+              selectedUserId,
+              currentUser.uid,
+              currentUserProfile?.displayName || currentUser.displayName || 'You',
+              '',
+              audioUrl,
+              'audio',
+              reply,
+              tempId,
+              audioMeta
+            )
+          : await chatService.sendMessage(
+              currentUser.uid,
+              selectedUserId,
+              '',
+              audioUrl,
+              'audio',
+              reply,
+              tempId,
+              audioMeta
+            );
+
+      pendingSendTempIdsRef.current.delete(tempId);
+      URL.revokeObjectURL(localObjectUrl);
+      setMessages(prev => {
+        const alreadySynced = Boolean(
+          sentId &&
+          prev.some(
+            m => m.id === sentId || (m.id !== tempId && m.clientTempId === tempId)
+          )
+        );
+        const updated = alreadySynced
+          ? prev.filter(m => m.id !== tempId)
+          : prev.map(m =>
+              m.id === tempId
+                ? { ...m, id: sentId || m.id, mediaUrl: audioUrl, deliveryStatus: undefined, uploadProgress: undefined }
+                : m
+            );
+        chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+        return updated;
+      });
     } catch (err) {
-      console.warn('Failed to start chat voice recognition:', err);
-      setIsVoiceRecording(false);
+      console.error('Failed to send voice note:', err);
+      pendingSendTempIdsRef.current.delete(tempId);
+      URL.revokeObjectURL(localObjectUrl);
+      setMessages(prev => {
+        const updated = prev.filter(m => m.id !== tempId);
+        chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+        return updated;
+      });
+      addToast(isHindi ? 'वॉइस मैसेज भेजने में त्रुटि हुई।' : 'Failed to send voice message.', 'error');
     }
   };
 
@@ -404,6 +715,13 @@ export const ChatPage: React.FC = () => {
     setChatStateUid(activeUid);
     setSessions(cached);
     setLoadingSessions(cached.length === 0);
+    setChatPrefs(loadChatPrefs(activeUid));
+    setUnreadBySender(chatService.getCachedUnreadBySender(activeUid).bySender);
+
+    // Pre-warm top recent chats into memory so tapping a row opens in <5ms
+    for (const s of cached.slice(0, 5)) {
+      chatService.getCachedMessages(activeUid, s.userId);
+    }
 
     if (isAccountSwitch) {
       setSelectedUserId(null);
@@ -412,6 +730,9 @@ export const ChatPage: React.FC = () => {
       setReplyTo(null);
       setEditingMessageId(null);
       setMessageActionId(null);
+      setShowTray(false);
+      setShowChatSearch(false);
+      setShowThreeDotMenu(false);
     }
 
     if (!currentUser?.uid) {
@@ -480,6 +801,9 @@ export const ChatPage: React.FC = () => {
               displayName: profile.displayName,
               username: profile.username,
               photoURL: profile.photoURL,
+              isVerified: isUserVerified(profile),
+              isOnline: profile.isOnline,
+              lastSeen: profile.lastSeen,
               unreadCount: 0
             });
           }
@@ -540,14 +864,20 @@ export const ChatPage: React.FC = () => {
     };
 
     // Reset message window & scroll instantly when switching chats
-    setVisibleMessageLimit(80);
-    shouldInstantScrollRef.current = true;
-    prevMsgCountForScrollRef.current = 0;
+    const targetKey = `${uid}_${selectedUserId}`;
+    const alreadyHydratedByClick = hydratedChatTargetRef.current === targetKey;
+    hydratedChatTargetRef.current = targetKey;
 
-    // 1. Immediately hydrate cached conversation messages (0ms instant display!)
-    const cachedMsgs = chatService.getCachedMessages(uid, selectedUserId);
-    setMessages(cachedMsgs);
-    setLoadingMessages(cachedMsgs.length === 0);
+    if (!alreadyHydratedByClick) {
+      setVisibleMessageLimit(45);
+      shouldInstantScrollRef.current = true;
+      prevMsgCountForScrollRef.current = 0;
+
+      // 1. Immediately hydrate cached conversation messages (0ms instant display!)
+      const cachedMsgs = chatService.getCachedMessages(uid, selectedUserId);
+      setMessages(cachedMsgs);
+      setLoadingMessages(cachedMsgs.length === 0);
+    }
 
     if (!currentUser?.uid) {
       return;
@@ -655,7 +985,8 @@ export const ChatPage: React.FC = () => {
     setMediaType(isVid ? 'video' : 'image');
     const objectUrl = URL.createObjectURL(file);
     setMediaPreviewUrl(objectUrl);
-    setShowEmojiPicker(false);
+    setShowTray(false);
+    setShowAttachMenu(false);
 
     // Focus text input for optional caption
     setTimeout(() => {
@@ -672,6 +1003,9 @@ export const ChatPage: React.FC = () => {
     setMediaType(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
+    }
+    if (cameraInputRef.current) {
+      cameraInputRef.current.value = '';
     }
   };
 
@@ -691,7 +1025,7 @@ export const ChatPage: React.FC = () => {
           setSelectedMediaFile(file);
           setMediaType('image');
           setMediaPreviewUrl(URL.createObjectURL(file));
-          setShowEmojiPicker(false);
+          setShowTray(false);
           addToast('Image attached from clipboard!', 'info');
           break;
         }
@@ -709,12 +1043,357 @@ export const ChatPage: React.FC = () => {
       setMessageText(nextText);
       
       setTimeout(() => {
-        input.focus();
         const nextPos = start + emoji.length;
-        input.setSelectionRange(nextPos, nextPos);
+        try {
+          input.setSelectionRange(nextPos, nextPos);
+        } catch {}
       }, 10);
     } else {
       setMessageText(prev => prev + emoji);
+    }
+  };
+
+  // Close Attachment menu on outside click
+  useEffect(() => {
+    if (!showAttachMenu) return;
+    const onDown = (e: MouseEvent) => {
+      const node = e.target as Node;
+      if (
+        attachMenuRef.current &&
+        !attachMenuRef.current.contains(node) &&
+        (!attachBtnRef.current || !attachBtnRef.current.contains(node))
+      ) {
+        setShowAttachMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [showAttachMenu]);
+
+  // Close sidebar right-click menu & message action popover on outside click or Escape
+  useEffect(() => {
+    if (!sidebarContextMenu && !messageActionId) return;
+    const onDown = (e: MouseEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (sidebarContextMenu && !el?.closest('[data-sidebar-context-menu="true"]')) {
+        setSidebarContextMenu(null);
+      }
+      if (messageActionId && !el?.closest('[data-msg-action-bar="true"]') && !el?.closest('[data-msg-action-trigger="true"]')) {
+        setMessageActionId(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSidebarContextMenu(null);
+        setMessageActionId(null);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [sidebarContextMenu, messageActionId]);
+
+  // Preferences helper (Pin, Mute, Shortcuts, Backgrounds)
+  const updateChatPrefs = (updater: (prev: ChatUserPrefs) => ChatUserPrefs) => {
+    setChatPrefs(prev => {
+      const next = updater(prev);
+      if (activeUid) saveChatPrefs(activeUid, next);
+      return next;
+    });
+  };
+
+  const isChatPinned = Boolean(selectedUserId && chatPrefs.pinnedIds.includes(selectedUserId));
+  const isChatMuted = Boolean(selectedUserId && chatPrefs.mutedIds.includes(selectedUserId));
+  const hasChatShortcut = Boolean(selectedUserId && chatPrefs.shortcutIds.includes(selectedUserId));
+  const activeChatBg =
+    (selectedUserId && chatPrefs.backgrounds[selectedUserId]) ||
+    chatPrefs.backgrounds['__default__'] ||
+    'default';
+
+  const handleTogglePinChat = (targetId?: string) => {
+    const id = targetId || selectedUserId;
+    if (!id) return;
+    const alreadyPinned = chatPrefs.pinnedIds.includes(id);
+    updateChatPrefs(prev => ({
+      ...prev,
+      pinnedIds: alreadyPinned
+        ? prev.pinnedIds.filter(x => x !== id)
+        : [id, ...prev.pinnedIds],
+    }));
+    addToast(
+      alreadyPinned
+        ? isHindi ? 'चैट अनपिन की गई।' : 'Unpinned from top.'
+        : isHindi ? 'चैट सबसे ऊपर पिन की गई!' : 'Pinned to top of chats!',
+      'success'
+    );
+  };
+
+  const handleToggleMuteChat = (targetId?: string) => {
+    const id = targetId || selectedUserId;
+    if (!id) return;
+    const alreadyMuted = chatPrefs.mutedIds.includes(id);
+    updateChatPrefs(prev => ({
+      ...prev,
+      mutedIds: alreadyMuted
+        ? prev.mutedIds.filter(x => x !== id)
+        : [...prev.mutedIds, id],
+    }));
+    addToast(
+      alreadyMuted
+        ? isHindi ? 'नोटिफिकेशन चालू किए गए।' : 'Notifications unmuted.'
+        : isHindi ? 'नोटिफिकेशन म्यूट किए गए।' : 'Notifications muted.',
+      'info'
+    );
+  };
+
+  const handleToggleShortcutChat = (targetId?: string) => {
+    const id = targetId || selectedUserId;
+    if (!id) return;
+    const exists = chatPrefs.shortcutIds.includes(id);
+    updateChatPrefs(prev => ({
+      ...prev,
+      shortcutIds: exists
+        ? prev.shortcutIds.filter(x => x !== id)
+        : [...prev.shortcutIds, id],
+    }));
+    addToast(
+      exists
+        ? isHindi ? 'शॉर्टकट हटाया गया।' : 'Shortcut removed.'
+        : isHindi ? 'त्वरित शॉर्टकट जोड़ा गया!' : 'Shortcut added to quick bar!',
+      'success'
+    );
+  };
+
+  const handleSelectChatBg = (bgValue: string, applyAll: boolean) => {
+    if (!selectedUserId && !applyAll) return;
+    updateChatPrefs(prev => {
+      if (applyAll) {
+        return { ...prev, backgrounds: { __default__: bgValue } };
+      }
+      const nextBgs = { ...prev.backgrounds };
+      if (selectedUserId) {
+        nextBgs[selectedUserId] = bgValue;
+      }
+      return { ...prev, backgrounds: nextBgs };
+    });
+    addToast(
+      applyAll
+        ? isHindi
+          ? 'सभी चैट्स का बैकग्राउंड अपडेट हो गया!'
+          : 'Chat background updated for all chats!'
+        : isHindi
+        ? 'चैट बैकग्राउंड अपडेट हो गया!'
+        : 'Chat background updated!',
+      'success'
+    );
+  };
+
+  const getChatShareUrl = () => {
+    if (!selectedUser) return window.location.href;
+    if (selectedUser.isGroup || selectedUser.isPocket) {
+      return `${window.location.origin}/chat/${encodeURIComponent(selectedUser.userId)}`;
+    }
+    if (selectedUser.username && selectedUser.username !== 'user') {
+      return `${window.location.origin}/chat/${encodeURIComponent(selectedUser.userId)}`;
+    }
+    return `${window.location.origin}/chat/${encodeURIComponent(selectedUser.userId)}`;
+  };
+
+  const handleCopyChatLink = async () => {
+    const url = getChatShareUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      addToast(isHindi ? 'लिंक कॉपी हो गया!' : 'Link copied to clipboard!', 'success');
+    } catch {
+      addToast(isHindi ? 'लिंक कॉपी नहीं हो सका।' : 'Could not copy link.', 'error');
+    }
+  };
+
+  const handleShareChat = async () => {
+    const url = getChatShareUrl();
+    const title = selectedUser?.displayName || 'SocialIndia Chat';
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title,
+          text: isHindi ? `SocialIndia पर ${title} से जुड़ें` : `Connect with ${title} on SocialIndia`,
+          url,
+        });
+      } else {
+        await navigator.clipboard.writeText(url);
+        addToast(isHindi ? 'शेयर लिंक कॉपी हो गया!' : 'Share link copied to clipboard!', 'success');
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+      addToast(isHindi ? 'शेयर करने में समस्या आई।' : 'Could not share.', 'error');
+    }
+  };
+
+  // In-chat Search Matches & Scroll Navigation
+  const chatSearchMatches = useMemo(() => {
+    const q = chatSearchQuery.trim().toLowerCase();
+    if (!showChatSearch || !q) return [] as string[];
+    return messages
+      .filter(m => m.text && m.text.toLowerCase().includes(q))
+      .map(m => m.id);
+  }, [messages, showChatSearch, chatSearchQuery]);
+
+  useEffect(() => {
+    setChatSearchMatchIdx(0);
+  }, [chatSearchQuery, selectedUserId]);
+
+  useEffect(() => {
+    if (!showChatSearch || chatSearchMatches.length === 0) return;
+    const safeIdx = Math.min(chatSearchMatchIdx, chatSearchMatches.length - 1);
+    const targetId = chatSearchMatches[safeIdx];
+    const msgIndex = messages.findIndex(m => m.id === targetId);
+    if (msgIndex >= 0) {
+      const neededLimit = messages.length - msgIndex;
+      if (neededLimit > visibleMessageLimit) {
+        setVisibleMessageLimit(neededLimit + 10);
+      }
+    }
+    const timer = window.setTimeout(() => {
+      const el = document.querySelector(`[data-msg-id="${targetId}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [showChatSearch, chatSearchMatches, chatSearchMatchIdx, messages, visibleMessageLimit]);
+
+  // Instant Send for Sticker or GIF
+  const handleSendStickerOrGif = async (mediaUrl: string, kind: 'sticker' | 'gif') => {
+    if (!currentUser || !isCurrentSession || !selectedUserId || !canSendToActiveChat) return;
+    if (!navigator.onLine) {
+      addToast(isHindi ? 'संदेश भेजने के लिए ऑनलाइन आएं।' : 'Connect to the internet to send.', 'error');
+      return;
+    }
+
+    const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    pendingSendTempIdsRef.current.add(tempId);
+    const reply = replyTo
+      ? { messageId: replyTo.id, senderId: replyTo.senderId, text: replyTo.text, mediaType: replyTo.mediaType }
+      : undefined;
+
+    const optimisticMessage: ChatMessage = {
+      id: tempId,
+      clientTempId: tempId,
+      senderId: currentUser.uid,
+      receiverId: selectedUser?.isPocket ? currentUser.uid : selectedUserId,
+      groupId: selectedUser?.isGroup ? selectedUserId : undefined,
+      senderDisplayName: currentUserProfile?.displayName || currentUser.displayName || 'You',
+      text: '',
+      mediaUrl,
+      mediaType: kind,
+      replyTo: reply,
+      createdAt: new Date().toISOString(),
+      read: false,
+    };
+
+    setMessages(prev => {
+      const updated = [...prev, optimisticMessage];
+      chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+      return updated;
+    });
+    setReplyTo(null);
+
+    const previewSummary = kind === 'sticker' ? '🌟 Sticker' : '🎞️ GIF';
+    setSessions(prev => {
+      const updated = prev.map(s =>
+        s.userId === selectedUserId
+          ? { ...s, lastMessage: previewSummary, lastMessageTime: new Date().toISOString() }
+          : s
+      );
+      chatService.setCachedSessions(currentUser.uid, updated);
+      return updated;
+    });
+
+    try {
+      let outboundMediaUrl = mediaUrl;
+      // Large device-local custom GIFs (>650KB base64) are uploaded for this message delivery
+      // while the saved sticker/GIF itself stays strictly on this user's device.
+      if (outboundMediaUrl.startsWith('data:') && outboundMediaUrl.length > 650_000) {
+        const blob = await fetch(outboundMediaUrl).then(r => r.blob());
+        const ext = blob.type === 'image/gif' ? 'gif' : blob.type === 'image/webp' ? 'webp' : 'png';
+        const uploadFile = new File([blob], `custom_${kind}_${Date.now()}.${ext}`, {
+          type: blob.type || (kind === 'gif' ? 'image/gif' : 'image/webp'),
+        });
+        const uploaded = await chatService.uploadChatMedia(uploadFile);
+        outboundMediaUrl = uploaded.url;
+      }
+
+      const sentId = selectedUser?.isPocket
+        ? await chatService.sendPocketMessage(currentUser.uid, '', outboundMediaUrl, kind, reply, tempId)
+        : selectedUser?.isGroup
+          ? await chatService.sendGroupMessage(
+              selectedUserId,
+              currentUser.uid,
+              currentUserProfile?.displayName || currentUser.displayName || 'You',
+              '',
+              outboundMediaUrl,
+              kind,
+              reply,
+              tempId
+            )
+          : await chatService.sendMessage(
+              currentUser.uid,
+              selectedUserId,
+              '',
+              outboundMediaUrl,
+              kind,
+              reply,
+              tempId
+            );
+
+      pendingSendTempIdsRef.current.delete(tempId);
+      setMessages(prev => {
+        const alreadySynced = Boolean(
+          sentId &&
+          prev.some(
+            m => m.id === sentId || (m.id !== tempId && m.clientTempId === tempId)
+          )
+        );
+        const updated = alreadySynced
+          ? prev.filter(m => m.id !== tempId)
+          : prev.map(m => (m.id === tempId ? { ...m, id: sentId || m.id } : m));
+        chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+        return updated;
+      });
+    } catch (err) {
+      console.error(`Failed to send ${kind}:`, err);
+      pendingSendTempIdsRef.current.delete(tempId);
+      setMessages(prev => {
+        const updated = prev.filter(m => m.id !== tempId);
+        chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+        return updated;
+      });
+      addToast(isHindi ? 'भेजने में त्रुटि हुई।' : `Failed to send ${kind}.`, 'error');
+    }
+  };
+
+  // Upload a custom .gif file from device and send as GIF message
+  const handleUploadGifFile = async (file: File) => {
+    if (!currentUser || !isCurrentSession || !selectedUserId || !canSendToActiveChat) return;
+    try {
+      const res = await chatService.uploadChatMedia(file);
+      await handleSendStickerOrGif(res.url, 'gif');
+    } catch {
+      // Fallback for small GIFs if CDN is unavailable
+      if (file.size <= 400 * 1024) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            void handleSendStickerOrGif(reader.result, 'gif');
+          }
+        };
+        reader.readAsDataURL(file);
+      } else {
+        addToast(isHindi ? 'GIF फ़ाइल बहुत बड़ी है (अधिकतम 400KB बिना CDN)।' : 'Could not upload GIF file.', 'error');
+      }
     }
   };
 
@@ -740,7 +1419,7 @@ export const ChatPage: React.FC = () => {
   // Send Message with optional Media
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser || !isCurrentSession || !selectedUserId) return;
+    if (!currentUser || !isCurrentSession || !selectedUserId || !canSendToActiveChat) return;
 
     const trimmedText = messageText.trim();
     if (!trimmedText && !selectedMediaFile) return;
@@ -750,7 +1429,8 @@ export const ChatPage: React.FC = () => {
     }
 
     setIsSending(true);
-    setShowEmojiPicker(false);
+    setShowTray(false);
+    setShowAttachMenu(false);
 
     const content = trimmedText;
     const mediaFileToSend = selectedMediaFile;
@@ -1032,11 +1712,12 @@ export const ChatPage: React.FC = () => {
     setConfirmLeaveGroup(false);
     setGroupInfoError(null);
     setGroupInfoNotice(null);
+    setGroupMembersDetails([]);
     setEditGroupNameInput(selectedUser.displayName || '');
     setEditGroupDescInput(selectedUser.description || '');
     setLoadingGroupInfo(true);
     try {
-      const details = await chatService.getGroupDetails(selectedUserId);
+      const details = await chatService.getGroupDetails(selectedUserId, activeUid || undefined);
       syncGroupSessionPatch(selectedUserId, details.group);
       setEditGroupNameInput(details.group.displayName || '');
       setEditGroupDescInput(details.group.description || '');
@@ -1051,10 +1732,10 @@ export const ChatPage: React.FC = () => {
   const isCurrentUserGroupAdmin = Boolean(
     currentUser?.uid &&
     selectedUser?.isGroup &&
-    (
-      selectedUser.createdBy === currentUser.uid ||
-      selectedUser.adminIds?.includes(currentUser.uid)
-    )
+    (isOfficialCommunity
+      ? isOfficialCommunityAdmin
+      : selectedUser.createdBy === currentUser.uid ||
+        selectedUser.adminIds?.includes(currentUser.uid))
   );
 
   const handleGroupAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1238,6 +1919,10 @@ export const ChatPage: React.FC = () => {
   };
 
   const handleReplyToMessage = (message: ChatMessage) => {
+    if (!canSendToActiveChat) {
+      setMessageActionId(null);
+      return;
+    }
     setReplyTo(message);
     setEditingMessageId(null);
     setMessageActionId(null);
@@ -1245,7 +1930,7 @@ export const ChatPage: React.FC = () => {
   };
 
   const handleEditMessage = (message: ChatMessage) => {
-    if (message.senderId !== currentUser?.uid || !message.text) return;
+    if (!canSendToActiveChat || message.senderId !== currentUser?.uid || !message.text) return;
     setMessageText(message.text);
     setEditingMessageId(message.id);
     setReplyTo(null);
@@ -1255,7 +1940,7 @@ export const ChatPage: React.FC = () => {
   };
 
   const handleDeleteMessage = async (message: ChatMessage) => {
-    if (!currentUser || message.senderId !== currentUser.uid) return;
+    if (!canSendToActiveChat || !currentUser || message.senderId !== currentUser.uid) return;
     const confirmed = window.confirm(isHindi ? 'क्या आप यह संदेश हटाना चाहते हैं?' : 'Delete this message?');
     if (!confirmed) {
       setMessageActionId(null);
@@ -1462,9 +2147,15 @@ export const ChatPage: React.FC = () => {
             : filteredSessions;
 
     const includePocket = (chatFilter === 'all' || chatFilter === 'direct') && pocketMatchesSearch;
-    return [
+    const combined = [
       ...(includePocket ? [pocketSession] : []),
       ...baseSessions
+    ];
+    // Sort pinned chats to top while preserving original relative order
+    const pinnedSet = new Set(chatPrefs.pinnedIds);
+    return [
+      ...combined.filter(s => pinnedSet.has(s.userId)),
+      ...combined.filter(s => !pinnedSet.has(s.userId)),
     ];
   })();
 
@@ -1517,7 +2208,7 @@ export const ChatPage: React.FC = () => {
   }
 
   return (
-    <div className="h-[100dvh] flex bg-white dark:bg-[#0f0f0f] text-slate-900 dark:text-slate-100 overflow-hidden select-none">
+    <div className="h-[100dvh] w-full max-w-full min-w-0 flex bg-white dark:bg-[#0f0f0f] text-slate-900 dark:text-slate-100 overflow-hidden select-none">
       
       {/* Hidden File Input for Media Upload */}
       <input
@@ -1530,9 +2221,23 @@ export const ChatPage: React.FC = () => {
         accept="image/*,video/*"
         className="hidden"
       />
+      {/* Hidden Camera Capture Input (Android APK only — hidden on Web) */}
+      {isAndroidApp && (
+        <input
+          type="file"
+          ref={cameraInputRef}
+          onChange={handleFileSelect}
+          onClick={(e) => {
+            (e.target as HTMLInputElement).value = '';
+          }}
+          accept="image/*,video/*"
+          capture="environment"
+          className="hidden"
+        />
+      )}
 
       {/* LEFT CHAT DIRECTORY LIST */}
-      <div className={`w-full md:w-80 shrink-0 border-r border-slate-200 dark:border-[#222] flex flex-col h-full bg-white dark:bg-[#0f0f0f] ${isCurrentSession && selectedUserId ? 'hidden md:flex' : 'flex'}`}>
+      <div className={`w-full md:w-80 md:min-w-[20rem] md:max-w-[20rem] shrink-0 overflow-hidden border-r border-slate-200 dark:border-[#222] flex flex-col h-full bg-white dark:bg-[#0f0f0f] ${isCurrentSession && selectedUserId ? 'hidden md:flex' : 'flex'}`}>
         
         {/* Search header bar */}
         <div className="p-4 border-b border-slate-100 dark:border-[#222] space-y-3 shrink-0">
@@ -1585,10 +2290,10 @@ export const ChatPage: React.FC = () => {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setChatFilter(tab.id)}
-                  className={`inline-flex items-center gap-1.5 shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
                     active
-                      ? 'bg-emerald-600 text-white shadow-xs dark:bg-emerald-500 dark:text-slate-950'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-[#1a1a1a] dark:text-slate-300 dark:hover:bg-[#242424]'
+                      ? 'si-chip-active shadow-xs'
+                      : 'si-chip-inactive'
                   }`}
                 >
                   <span>{tab.label}</span>
@@ -1596,8 +2301,8 @@ export const ChatPage: React.FC = () => {
                     <span
                       className={`inline-flex min-w-[16px] h-4 px-1 items-center justify-center rounded-full text-[10px] font-black ${
                         active
-                          ? 'bg-white/25 text-white dark:bg-slate-950/20 dark:text-slate-950'
-                          : 'bg-emerald-600 text-white'
+                          ? 'bg-white/25 text-white dark:bg-slate-950/15 dark:text-slate-950'
+                          : 'bg-blue-600 text-white dark:bg-blue-500 dark:text-white'
                       }`}
                     >
                       {tab.badge}
@@ -1608,6 +2313,73 @@ export const ChatPage: React.FC = () => {
             })}
           </div>
         </div>
+
+        {/* Quick Shortcuts Strip (populated via 3-dot -> Add shortcut) */}
+        {chatPrefs.shortcutIds.length > 0 && (() => {
+          const allCandidates = [...(pocketSession.userId ? [pocketSession] : []), ...activeSessionsList];
+          const shortcutSessions = chatPrefs.shortcutIds
+            .map(id => allCandidates.find(s => s.userId === id))
+            .filter((s): s is ChatSession => Boolean(s));
+          if (shortcutSessions.length === 0) return null;
+          return (
+            <div className="px-3 py-2 border-b border-slate-100 dark:border-[#222] bg-slate-50/60 dark:bg-[#121215] shrink-0">
+              <p className="text-[9px] font-black uppercase tracking-wider text-slate-400 mb-1.5">
+                {isHindi ? 'शॉर्टकट्स' : 'Shortcuts'}
+              </p>
+              <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar">
+                {shortcutSessions.map(sc => (
+                  <div key={sc.userId} className="relative group shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedUserId(sc.userId);
+                        setSelectedUser(sc);
+                      }}
+                      className="flex flex-col items-center gap-1 w-12 cursor-pointer"
+                      title={sc.displayName}
+                    >
+                      {sc.isPocket ? (
+                        <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 flex items-center justify-center border border-amber-300/60">
+                          <HardDrive className="w-4 h-4" />
+                        </div>
+                      ) : sc.isGroup ? (
+                        sc.photoURL ? (
+                          <img src={sc.photoURL} alt={sc.displayName} className="w-10 h-10 rounded-full object-cover border border-orange-500/40" />
+                        ) : (
+                          <div className="w-10 h-10 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 flex items-center justify-center">
+                            <UsersRound className="w-4 h-4" />
+                          </div>
+                        )
+                      ) : (
+                        <UserAvatar
+                          uid={sc.userId}
+                          fallbackPhotoURL={sc.photoURL}
+                          fallbackDisplayName={sc.displayName || sc.username}
+                          size="sm"
+                          className="w-10 h-10 ring-2 ring-orange-500/40"
+                        />
+                      )}
+                      <span className="text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate w-full text-center">
+                        {sc.displayName.split(' ')[0]}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleShortcutChat(sc.userId);
+                      }}
+                      className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-800 text-white opacity-0 group-hover:opacity-100 flex items-center justify-center text-[9px] cursor-pointer transition-opacity"
+                      title={isHindi ? 'हटाएं' : 'Remove shortcut'}
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* User directory contacts feed */}
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1a1a1a]">
@@ -1624,20 +2396,30 @@ export const ChatPage: React.FC = () => {
             visibleSessions.map((s) => {
               const isSelected = selectedUserId === s.userId;
               const rowUnreadCount = getSessionUnreadCount(s);
+              const rowPinned = chatPrefs.pinnedIds.includes(s.userId);
+              const rowMuted = chatPrefs.mutedIds.includes(s.userId);
               return (
                 <button
                   key={s.userId}
                   onClick={() => {
+                    setSidebarContextMenu(null);
                     if (route.param) lastAppliedRouteParamRef.current = route.param;
                     if (selectedUserId !== s.userId) {
                       const cached = activeUid ? chatService.getCachedMessages(activeUid, s.userId) : [];
+                      if (activeUid) {
+                        hydratedChatTargetRef.current = `${activeUid}_${s.userId}`;
+                      }
                       setMessages(cached);
                       setLoadingMessages(cached.length === 0);
-                      setVisibleMessageLimit(80);
+                      setVisibleMessageLimit(45);
                       shouldInstantScrollRef.current = true;
+                      prevMsgCountForScrollRef.current = 0;
                       setReplyTo(null);
                       setEditingMessageId(null);
                       setMessageActionId(null);
+                      setShowChatSearch(false);
+                      setChatSearchQuery('');
+                      setShowThreeDotMenu(false);
                     }
                     setSelectedUserId(s.userId);
                     setSelectedUser(s);
@@ -1645,7 +2427,14 @@ export const ChatPage: React.FC = () => {
                       void chatService.markAsRead(currentUser.uid, s.userId);
                     }
                   }}
-                  className={`w-full p-3.5 flex items-center gap-3 transition-colors text-left cursor-pointer ${
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setShowThreeDotMenu(false);
+                    setMessageActionId(null);
+                    setSidebarContextMenu({ session: s, x: e.clientX, y: e.clientY });
+                  }}
+                  className={`w-full p-3.5 flex items-center gap-3 transition-all duration-150 active:scale-[0.99] text-left cursor-pointer ${
                     isSelected 
                       ? 'bg-blue-50 dark:bg-blue-950/20 border-r-2 border-blue-600' 
                       : 'hover:bg-slate-50 dark:hover:bg-[#161616]'
@@ -1700,19 +2489,50 @@ export const ChatPage: React.FC = () => {
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-1.5">
                       <p className="min-w-0 flex items-center gap-1 text-xs font-black text-slate-900 dark:text-white">
                         <span className="truncate">{s.displayName}</span>
-                        {s.isVerified && (
-                          <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white" title="Verified account" aria-label="Verified account">
-                            <Check className="h-2.5 w-2.5 stroke-[4]" />
-                          </span>
-                        )}
+                        {(() => {
+                          const livePresence = presenceMap[s.userId];
+                          const isRowVerified = isOfficialCreatorCommunity(s)
+                            ? true
+                            : s.isGroup || s.isPocket
+                            ? Boolean(s.isVerified)
+                            : livePresence?.isVerified !== undefined
+                            ? livePresence.isVerified
+                            : Boolean(
+                                s.isVerified ||
+                                  isUserVerified(s) ||
+                                  isUserVerified(userService.getCachedUserProfile(s.userId))
+                              );
+                          return isRowVerified ? (
+                            <span
+                              className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white"
+                              title={isOfficialCreatorCommunity(s) ? 'Official Community' : 'Verified account'}
+                              aria-label={isOfficialCreatorCommunity(s) ? 'Official Community' : 'Verified account'}
+                            >
+                              <Check className="h-2.5 w-2.5 stroke-[4]" />
+                            </span>
+                          ) : null;
+                        })()}
                       </p>
-                      <span className="text-[9px] font-bold text-slate-400 shrink-0">{formatSessionTime(s.lastMessageTime)}</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {rowMuted && <BellOff className="w-3 h-3 text-slate-400" />}
+                        {rowPinned && <Pin className="w-3 h-3 text-orange-500" />}
+                        <span className="text-[9px] font-bold text-slate-400">{formatSessionTime(s.lastMessageTime)}</span>
+                      </div>
                     </div>
                     <p className="text-[11px] text-slate-500 truncate mt-0.5 font-semibold emoji-font">
-                      <EmojiText text={s.lastMessage || (s.isGroup ? (isHindi ? 'ग्रुप चैट' : 'Group chat') : `@${s.username}`)} />
+                      <EmojiText
+                        text={
+                          s.lastMessage ||
+                          (isOfficialCreatorCommunity(s)
+                            ? (isHindi ? 'ऑफिशियल कम्युनिटी · केवल एडमिन संदेश' : 'Official Community · Admin updates')
+                            : s.isGroup
+                            ? (isHindi ? 'ग्रुप चैट' : 'Group chat')
+                            : `@${s.username}`)
+                        }
+                      />
                     </p>
                   </div>
                 </button>
@@ -1723,12 +2543,21 @@ export const ChatPage: React.FC = () => {
       </div>
 
       {/* RIGHT MESSAGE WORKSPACE PANE */}
-      <div className={`flex-1 flex flex-col h-full bg-slate-50 dark:bg-[#121212] ${!isCurrentSession || !selectedUserId ? 'hidden md:flex' : 'flex'}`}>
+      <div className={`flex-1 min-w-0 overflow-hidden flex flex-col h-full bg-slate-50 dark:bg-[#121212] ${!isCurrentSession || !selectedUserId ? 'hidden md:flex' : 'flex'}`}>
         {isCurrentSession && selectedUserId && selectedUser ? (
           <>
-            {/* Header bar */}
-            <div className="h-14 shrink-0 bg-white dark:bg-[#0f0f0f] border-b border-slate-200 dark:border-[#222] px-4 flex items-center justify-between">
-              <div className="flex items-center gap-3 min-w-0">
+            {/* Header bar (with Bell & 3-dot Menu; right-click opens 3-dot menu) */}
+            <div
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMessageActionId(null);
+                setSidebarContextMenu(null);
+                setThreeDotAnchor(null);
+                setShowThreeDotMenu(true);
+              }}
+              className="relative h-14 w-full min-w-0 shrink-0 bg-white dark:bg-[#0f0f0f] border-b border-slate-200 dark:border-[#222] px-3 sm:px-4 flex items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-3 min-w-0 flex-1">
                 {/* Back button on mobile */}
                 <button
                   onClick={() => {
@@ -1742,10 +2571,14 @@ export const ChatPage: React.FC = () => {
 
                 <div
                   onClick={() => {
-                    if (selectedUser.isGroup) void openGroupInfoModal();
+                    if (selectedUser.isGroup) {
+                      void openGroupInfoModal();
+                    } else {
+                      setShowChatInfoModal(true);
+                    }
                   }}
-                  className={`flex items-center gap-3 min-w-0 flex-1 ${selectedUser.isGroup ? 'cursor-pointer group/hdr' : ''}`}
-                  title={selectedUser.isGroup ? (isHindi ? 'ग्रुप जानकारी देखें' : 'Tap for group info') : undefined}
+                  className="flex items-center gap-3 min-w-0 flex-1 cursor-pointer group/hdr"
+                  title={selectedUser.isGroup ? (isHindi ? 'ग्रुप जानकारी देखें' : 'Tap for channel/group info') : (isHindi ? 'चैट जानकारी देखें' : 'Tap for chat info')}
                 >
                   {selectedUser.isGroup || selectedUser.isPocket ? (
                     selectedUser.isGroup && selectedUser.photoURL ? (
@@ -1790,23 +2623,50 @@ export const ChatPage: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1 text-xs font-black text-slate-900 dark:text-white group-hover/hdr:text-blue-600 dark:group-hover/hdr:text-blue-400 transition-colors">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-1 text-xs font-black text-slate-900 dark:text-white group-hover/hdr:text-orange-500 transition-colors">
                       <span className="truncate">{selectedUser.displayName}</span>
-                      {selectedUser.isVerified && (
-                        <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white" title="Verified account" aria-label="Verified account">
-                          <Check className="h-2.5 w-2.5 stroke-[4]" />
-                        </span>
+                      {(() => {
+                        const livePresence = presenceMap[selectedUser.userId];
+                        const isSelectedVerified = isOfficialCommunity
+                          ? true
+                          : selectedUser.isGroup || selectedUser.isPocket
+                          ? Boolean(selectedUser.isVerified)
+                          : livePresence?.isVerified !== undefined
+                          ? livePresence.isVerified
+                          : Boolean(
+                              selectedUser.isVerified ||
+                                isUserVerified(selectedUser) ||
+                                isUserVerified(userService.getCachedUserProfile(selectedUser.userId))
+                            );
+                        return isSelectedVerified ? (
+                          <span
+                            className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white"
+                            title={isOfficialCommunity ? 'Official Community' : 'Verified account'}
+                            aria-label={isOfficialCommunity ? 'Official Community' : 'Verified account'}
+                          >
+                            <Check className="h-2.5 w-2.5 stroke-[4]" />
+                          </span>
+                        ) : null;
+                      })()}
+                      {isChatPinned && (
+                        <Pin className="w-3 h-3 text-orange-500 shrink-0" aria-label="Pinned" />
                       )}
                     </p>
                     {selectedUser.isPocket ? (
                       <p className="text-[10px] text-slate-500 truncate">
                         {isHindi ? 'आपकी निजी जगह' : 'Only you can see these messages'}
                       </p>
+                    ) : isOfficialCommunity ? (
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate font-semibold">
+                        {isHindi
+                          ? 'ऑफिशियल कम्युनिटी · केवल @socialindia एडमिन संदेश भेज सकते हैं'
+                          : 'Official Community · Only @socialindia admin can send'}
+                      </p>
                     ) : selectedUser.isGroup ? (
                       <p className="text-[10px] text-slate-500 truncate">
                         {`${selectedUser.participantIds?.length || 0} ${isHindi ? 'सदस्य' : 'members'}`}
-                        {selectedUser.description ? ` · ${selectedUser.description}` : ` · ${isHindi ? 'ग्रुप जानकारी के लिए टैप करें' : 'Tap for group info'}`}
+                        {selectedUser.description ? ` · ${selectedUser.description.replace(/\s+/g, ' ').trim()}` : ` · ${isHindi ? 'ग्रुप जानकारी के लिए टैप करें' : 'Tap for info'}`}
                       </p>
                     ) : isOfficialSocialIndiaAccount(selectedUser) ? (
                       <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate font-semibold">
@@ -1834,31 +2694,159 @@ export const ChatPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center gap-1">
-                {selectedUser.isGroup ? (
-                  <button
-                    type="button"
-                    onClick={() => void openGroupInfoModal()}
-                    className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-[#1c1c20] hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/40 dark:hover:text-blue-400 transition-colors cursor-pointer"
-                    title={isHindi ? 'ग्रुप जानकारी और एडमिन सेटिंग्स' : 'Group Info & Settings'}
-                  >
-                    <Info className="h-4 w-4" />
-                    <span className="hidden sm:inline">{isHindi ? 'ग्रुप जानकारी' : 'Group Info'}</span>
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => void handleDeleteConversation()}
-                    className="rounded-xl p-2 text-rose-500 transition-colors hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                    title={t('chat_delete_history', 'Delete Conversation History')}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
+              {/* Header Right: Bell (Mute) + 3-Dot Menu (matching Image 3) */}
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleToggleMuteChat()}
+                  className={`p-2 rounded-full transition-colors cursor-pointer ${
+                    isChatMuted
+                      ? 'text-orange-500 bg-orange-500/10 hover:bg-orange-500/20'
+                      : 'text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1e1e1e]'
+                  }`}
+                  title={isChatMuted ? (isHindi ? 'म्यूट हटाएं' : 'Unmute notifications') : (isHindi ? 'म्यूट करें' : 'Mute notifications')}
+                  aria-label={isChatMuted ? 'Unmute' : 'Mute'}
+                >
+                  {isChatMuted ? <BellOff className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
+                </button>
+
+                <button
+                  ref={threeDotButtonRef}
+                  type="button"
+                  onClick={() => {
+                    setThreeDotAnchor(null);
+                    setShowThreeDotMenu(prev => !prev);
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setMessageActionId(null);
+                    setSidebarContextMenu(null);
+                    setThreeDotAnchor(null);
+                    setShowThreeDotMenu(prev => !prev);
+                  }}
+                  className={`p-2 rounded-full transition-all duration-150 active:scale-90 cursor-pointer ${
+                    showThreeDotMenu
+                      ? 'bg-slate-100 dark:bg-[#232326] text-orange-500'
+                      : 'text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1e1e1e]'
+                  }`}
+                  title={isHindi ? 'चैट विकल्प (दायाँ-क्लिक भी करें)' : 'More options (or right-click)'}
+                  aria-label={isHindi ? 'चैट विकल्प' : 'More options'}
+                >
+                  <MoreVertical className="w-4 h-4" />
+                </button>
               </div>
+
+              <ChatThreeDotMenu
+                isOpen={showThreeDotMenu}
+                onClose={() => {
+                  setShowThreeDotMenu(false);
+                  setThreeDotAnchor(null);
+                }}
+                toggleButtonRef={threeDotButtonRef}
+                contextAnchor={threeDotAnchor}
+                isGroup={isGroup}
+                isOfficialCommunity={isOfficialCommunity}
+                isPocket={isPocket}
+                isPinned={isChatPinned}
+                isMuted={isChatMuted}
+                hasShortcut={hasChatShortcut}
+                isHindi={isHindi}
+                onSearch={() => {
+                  setShowChatSearch(true);
+                  setTimeout(() => chatSearchInputRef.current?.focus(), 40);
+                }}
+                onOpenInfo={() => {
+                  if (selectedUser.isGroup) {
+                    void openGroupInfoModal();
+                  } else {
+                    setShowChatInfoModal(true);
+                  }
+                }}
+                onCopyLink={() => void handleCopyChatLink()}
+                onShare={() => void handleShareChat()}
+                onTogglePin={() => handleTogglePinChat()}
+                onToggleMute={() => handleToggleMuteChat()}
+                onOpenBackground={() => setShowBgModal(true)}
+                onToggleShortcut={() => handleToggleShortcutChat()}
+                onClearHistory={!isGroup ? () => void handleDeleteConversation() : undefined}
+              />
             </div>
 
+            {/* In-Chat Search Bar (activated from 3-dot -> Search) */}
+            {showChatSearch && (
+              <div className="shrink-0 bg-white dark:bg-[#151619] border-b border-slate-200 dark:border-[#26282d] px-3 py-2 flex items-center gap-2 wa-reply-slide">
+                <Search className="w-4 h-4 text-slate-400 shrink-0" />
+                <input
+                  ref={chatSearchInputRef}
+                  type="text"
+                  value={chatSearchQuery}
+                  onChange={(e) => setChatSearchQuery(e.target.value)}
+                  placeholder={isHindi ? 'इस चैट में संदेश खोजें...' : 'Search messages in this chat...'}
+                  className="flex-1 min-w-0 bg-slate-100 dark:bg-[#202226] rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-orange-500"
+                />
+                {chatSearchQuery.trim() && (
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                    {chatSearchMatches.length > 0
+                      ? `${Math.min(chatSearchMatchIdx + 1, chatSearchMatches.length)} / ${chatSearchMatches.length}`
+                      : '0 / 0'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={chatSearchMatches.length === 0}
+                  onClick={() =>
+                    setChatSearchMatchIdx(i => (i - 1 + chatSearchMatches.length) % chatSearchMatches.length)
+                  }
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-[#24262b] disabled:opacity-40 cursor-pointer"
+                  aria-label="Previous match"
+                >
+                  <ChevronUp className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={chatSearchMatches.length === 0}
+                  onClick={() =>
+                    setChatSearchMatchIdx(i => (i + 1) % chatSearchMatches.length)
+                  }
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-[#24262b] disabled:opacity-40 cursor-pointer"
+                  aria-label="Next match"
+                >
+                  <ChevronDown className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowChatSearch(false);
+                    setChatSearchQuery('');
+                  }}
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-[#24262b] cursor-pointer"
+                  aria-label="Close search"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
             {/* Scrollable messages bubble board */}
-            <div className="dm-message-board flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-4 scrollbar-none bg-[#efeae2] dark:bg-[#0b141a]">
+            {(() => {
+              const boardBg = resolveChatBoardBackground(activeChatBg);
+              return (
+                <div
+                  onContextMenu={(e) => {
+                    const target = e.target as HTMLElement | null;
+                    if (target?.closest('[data-msg-bubble="true"], input, textarea, a, button, video')) {
+                      return;
+                    }
+                    e.preventDefault();
+                    setMessageActionId(null);
+                    setSidebarContextMenu(null);
+                    setThreeDotAnchor({ x: e.clientX, y: e.clientY });
+                    setShowThreeDotMenu(true);
+                  }}
+                  className={`dm-message-board flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-4 scrollbar-none ${boardBg.className}`}
+                  style={boardBg.style}
+                >
               {loadingMessages && messages.length === 0 ? (
                 <div className="dm-loading-state max-w-sm mx-auto space-y-3 py-8" aria-label="Loading messages">
                   <div className="h-12 w-3/4 rounded-xl bg-white/70 dark:bg-white/10 animate-pulse" />
@@ -1878,16 +2866,17 @@ export const ChatPage: React.FC = () => {
               ) : (() => {
                 const hiddenCount = Math.max(0, messages.length - visibleMessageLimit);
                 const displayedMessages = hiddenCount > 0 ? messages.slice(-visibleMessageLimit) : messages;
+                const activeMatchId = chatSearchMatches[chatSearchMatchIdx];
                 return (
                   <>
                     {hiddenCount > 0 && (
                       <div className="flex justify-center pb-2">
                         <button
                           type="button"
-                          onClick={() => setVisibleMessageLimit(prev => prev + 80)}
+                          onClick={() => setVisibleMessageLimit(prev => prev + 60)}
                           className="px-3.5 py-1.5 rounded-full bg-white/90 dark:bg-[#202c33] text-[11px] font-bold text-blue-600 dark:text-blue-400 shadow-xs border border-slate-200/80 dark:border-[#2a3942] hover:bg-white dark:hover:bg-[#2a3942] transition-colors cursor-pointer"
                         >
-                          {isHindi ? `पुराने ${Math.min(80, hiddenCount)} संदेश लोड करें` : `Load earlier messages (${hiddenCount})`}
+                          {isHindi ? `पुराने ${Math.min(60, hiddenCount)} संदेश लोड करें` : `Load earlier messages (${hiddenCount})`}
                         </button>
                       </div>
                     )}
@@ -1897,6 +2886,10 @@ export const ChatPage: React.FC = () => {
                   const uploadProgressValue = Math.min(100, Math.max(0, m.uploadProgress || 0));
                   const isVideoMessage = Boolean(m.mediaUrl && m.mediaType === 'video');
                   const isStandaloneVideo = isVideoMessage && !m.text && !m.replyTo;
+                  const isStickerMessage = Boolean(m.mediaUrl && m.mediaType === 'sticker');
+                  const isGifMessage = Boolean(m.mediaUrl && m.mediaType === 'gif');
+                  const isSearchActiveMatch = showChatSearch && activeMatchId === m.id;
+                  const isSearchHit = showChatSearch && chatSearchMatches.includes(m.id);
                   return (
                     <React.Fragment key={m.id}>
                       {dayLabel && (
@@ -1925,15 +2918,28 @@ export const ChatPage: React.FC = () => {
                           className={`w-7 h-7 ${isMine ? 'order-2' : 'order-1'}`}
                         />
 
-                        <div className={`dm-message-enter relative space-y-1 max-w-[85%] sm:max-w-[70%] ${isMine ? 'order-1' : 'order-2'}`}>
+                        <div data-msg-id={m.id} className={`relative min-w-0 space-y-1 max-w-[85%] sm:max-w-[70%] ${isMine ? 'order-1 dm-message-mine' : 'order-2 dm-message-theirs'}`}>
                           {selectedUser.isGroup && (
-                            <p className={`px-1 text-[9px] font-black text-slate-600 dark:text-slate-300 ${isMine ? 'text-right' : 'text-left'}`}>
-                              {isMine ? (isHindi ? 'आप' : 'You') : (m.senderDisplayName || (isHindi ? 'ग्रुप सदस्य' : 'Group member'))}
+                            <p className={`px-1 text-[9px] font-black text-slate-600 dark:text-slate-300 flex items-center gap-1.5 ${isMine ? 'justify-end' : 'justify-start'}`}>
+                              <span>
+                                {isMine
+                                  ? (isHindi ? 'आप' : 'You')
+                                  : (m.senderDisplayName || (isOfficialCommunity ? 'SocialIndia' : (isHindi ? 'ग्रुप सदस्य' : 'Group member')))}
+                              </span>
+                              {isOfficialCommunity && (
+                                <span className="px-1.5 py-0.2 rounded bg-orange-500/15 text-orange-600 dark:text-orange-400 text-[8px] font-black uppercase">
+                                  {isHindi ? 'एडमिन' : 'Admin'}
+                                </span>
+                              )}
                             </p>
                           )}
                           <div
+                            data-msg-bubble="true"
                             onContextMenu={(event) => {
                               event.preventDefault();
+                              event.stopPropagation();
+                              setShowThreeDotMenu(false);
+                              setSidebarContextMenu(null);
                               if (!m.id.startsWith('temp_')) setMessageActionId(m.id);
                             }}
                             onTouchStart={() => {
@@ -1942,14 +2948,29 @@ export const ChatPage: React.FC = () => {
                             onTouchEnd={cancelMessageLongPress}
                             onTouchCancel={cancelMessageLongPress}
                             onTouchMove={cancelMessageLongPress}
-                            className={
-                              isStandaloneVideo
+                            className={`transition-transform duration-150 active:scale-[0.985] ${
+                              isStickerMessage
+                                ? 'p-1 bg-transparent shadow-none'
+                                : isGifMessage
+                                ? `p-1 overflow-hidden rounded-2xl shadow-sm ${
+                                    isMine
+                                      ? 'bg-[#d9fdd3] dark:bg-[#005c4b] rounded-tr-lg'
+                                      : 'bg-white dark:bg-[#202c33] border border-[#e9edef] dark:border-[#263238] rounded-tl-lg'
+                                  }`
+                                : isStandaloneVideo
                                 ? `p-0 overflow-hidden rounded-2xl bg-black shadow-sm ${isMine ? 'rounded-tr-lg' : 'rounded-tl-lg'}`
                                 : `${isVideoMessage ? 'p-1' : 'p-3'} rounded-2xl text-xs font-semibold leading-relaxed shadow-xs ${
                                     isMine
                                       ? 'bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-white rounded-tr-lg'
                                       : 'bg-white dark:bg-[#202c33] text-slate-900 dark:text-slate-100 border border-[#e9edef] dark:border-[#263238] rounded-tl-lg'
                                   }`
+                            }`}
+                            style={
+                              isSearchActiveMatch
+                                ? { outline: '2px solid #f97316', outlineOffset: '2px' }
+                                : isSearchHit
+                                ? { outline: '1.5px solid rgba(249,115,22,0.55)', outlineOffset: '1px' }
+                                : undefined
                             }
                           >
                             {m.replyTo && (
@@ -1960,8 +2981,27 @@ export const ChatPage: React.FC = () => {
                                     : selectedUser.displayName}
                                 </p>
                                 <p className="truncate text-[10px] opacity-75 emoji-font">
-                                  <EmojiText text={m.replyTo.text || (m.replyTo.mediaType === 'image' ? '📷 Photo' : m.replyTo.mediaType === 'video' ? '🎥 Video' : '')} />
+                                  <EmojiText text={m.replyTo.text || (m.replyTo.mediaType === 'image' ? '📷 Photo' : m.replyTo.mediaType === 'video' ? '🎥 Video' : m.replyTo.mediaType === 'audio' ? '🎤 Voice message' : m.replyTo.mediaType === 'sticker' ? '🌟 Sticker' : m.replyTo.mediaType === 'gif' ? '🎞️ GIF' : '')} />
                                 </p>
+                              </div>
+                            )}
+                            {/* Media content: Voice Message */}
+                            {m.mediaType === 'audio' && m.mediaUrl && (
+                              <VoiceMessageBubble message={m} isMine={isMine} />
+                            )}
+                            {/* Media content: Sticker */}
+                            {isStickerMessage && m.mediaUrl && (
+                              <div className="relative inline-block">
+                                <StickerGraphic mediaUrl={m.mediaUrl} className="w-28 h-28 sm:w-32 sm:h-32" />
+                              </div>
+                            )}
+                            {/* Media content: GIF */}
+                            {isGifMessage && m.mediaUrl && (
+                              <div className="relative overflow-hidden rounded-xl">
+                                <GifGraphic mediaUrl={m.mediaUrl} className="w-56 sm:w-64 h-36 sm:h-40" />
+                                <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/65 text-[9px] font-black text-white">
+                                  GIF
+                                </span>
                               </div>
                             )}
                             {/* Media content: Image */}
@@ -1973,7 +3013,7 @@ export const ChatPage: React.FC = () => {
                                   loading="lazy"
                                   referrerPolicy="no-referrer"
                                   onClick={() => m.deliveryStatus !== 'uploading' && setActiveMediaMessageId(m.id)}
-                                  className="max-h-72 w-full object-cover rounded-xl cursor-pointer transition-transform group-hover:scale-102"
+                                  className="max-h-80 w-auto max-w-full mx-auto block object-contain rounded-xl cursor-pointer transition-transform group-hover:scale-102"
                                 />
                                 {m.deliveryStatus !== 'uploading' && (
                                   <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -2050,7 +3090,7 @@ export const ChatPage: React.FC = () => {
                                       </span>
                                     )}
                                     <span className="font-semibold drop-shadow-xs">{formatMsgTime(m.createdAt)}</span>
-                                    {isMine && (
+                                    {isMine && !isOfficialCommunity && (
                                       m.deliveryStatus ? (
                                         <Loader2 className="inline h-2.5 w-2.5 animate-spin" />
                                       ) : (
@@ -2119,9 +3159,11 @@ export const ChatPage: React.FC = () => {
                             {/* WhatsApp-style bottom-right bubble metadata: Edited label + Time + Ticks */}
                             {!isStandaloneVideo && (
                               <div className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] leading-none select-none ${
-                                isVideoMessage ? 'px-2 pb-1' : ''
+                                isVideoMessage || isGifMessage ? 'px-2 pb-1' : ''
                               } ${
-                                isMine
+                                isStickerMessage
+                                  ? 'px-2 py-1 rounded-full bg-black/45 text-white w-fit ml-auto backdrop-blur-xs'
+                                  : isMine
                                   ? 'text-[#55666e] dark:text-[#a6c8bf]'
                                   : 'text-slate-400 dark:text-slate-400'
                               }`}>
@@ -2137,11 +3179,11 @@ export const ChatPage: React.FC = () => {
                                 {isMine && (
                                   m.deliveryStatus ? (
                                     <Loader2 className="inline h-2.5 w-2.5 animate-spin" />
-                                  ) : (
+                                  ) : !isOfficialCommunity ? (
                                     <span className={m.read && !isGroup && !isPocket ? 'text-[#2563eb] dark:text-[#53bdeb] font-extrabold' : 'font-bold'}>
                                       {m.read && !isGroup && !isPocket ? '✓✓' : '✓'}
                                     </span>
-                                  )
+                                  ) : null
                                 )}
                               </div>
                             )}
@@ -2150,9 +3192,15 @@ export const ChatPage: React.FC = () => {
                           {!m.id.startsWith('temp_') && (
                             <div className={`flex items-center ${isMine ? 'justify-end' : 'justify-start'}`}>
                               <button
+                                data-msg-action-trigger="true"
                                 type="button"
                                 onClick={() => setMessageActionId(current => current === m.id ? null : m.id)}
-                                className="inline-flex h-5 w-6 items-center justify-center rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+                                onContextMenu={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setMessageActionId(m.id);
+                                }}
+                                className="inline-flex h-5 w-6 items-center justify-center rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer"
                                 aria-label={isHindi ? 'संदेश विकल्प' : 'Message options'}
                               >
                                 <MoreHorizontal className="h-3.5 w-3.5" />
@@ -2160,15 +3208,22 @@ export const ChatPage: React.FC = () => {
                             </div>
                           )}
                           {messageActionId === m.id && (
-                            <div className={`absolute bottom-full z-30 mb-1 flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-[#202c33] ${isMine ? 'right-0' : 'left-0'}`}>
-                              <button
-                                type="button"
-                                onClick={() => handleReplyToMessage(m)}
-                                className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold hover:bg-slate-100 dark:hover:bg-white/10"
-                              >
-                                <Reply className="h-3.5 w-3.5" /> {isHindi ? 'जवाब' : 'Reply'}
-                              </button>
-                              {isMine && m.text && (
+                            <div
+                              data-msg-action-bar="true"
+                              className={`absolute bottom-full z-30 mb-1 flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-[#202c33] wa-popover-pop ${
+                                isMine ? 'right-0 origin-bottom-right' : 'left-0 origin-bottom-left'
+                              }`}
+                            >
+                              {canSendToActiveChat && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleReplyToMessage(m)}
+                                  className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold hover:bg-slate-100 dark:hover:bg-white/10"
+                                >
+                                  <Reply className="h-3.5 w-3.5" /> {isHindi ? 'जवाब' : 'Reply'}
+                                </button>
+                              )}
+                              {canSendToActiveChat && isMine && m.text && (
                                 <button
                                   type="button"
                                   onClick={() => handleEditMessage(m)}
@@ -2177,7 +3232,7 @@ export const ChatPage: React.FC = () => {
                                   <Edit2 className="h-3.5 w-3.5" /> {isHindi ? 'बदलें' : 'Edit'}
                                 </button>
                               )}
-                              {isMine && (
+                              {canSendToActiveChat && isMine && (
                                 <button
                                   type="button"
                                   onClick={() => void handleDeleteMessage(m)}
@@ -2214,19 +3269,95 @@ export const ChatPage: React.FC = () => {
               })()}
               <div ref={messagesEndRef} />
             </div>
+              );
+            })()}
 
-            {/* Input message form bar */}
-            <div className="p-3 sm:p-4 bg-white dark:bg-[#0f0f0f] border-t border-slate-200 dark:border-[#222] shrink-0 relative">
-              
-              {/* Emoji Picker Popover */}
-              {showEmojiPicker && (
-                <Suspense fallback={null}>
-                  <EmojiPicker
-                    onSelectEmoji={handleInsertEmoji}
-                    onClose={() => setShowEmojiPicker(false)}
-                    toggleButtonRef={emojiButtonRef}
-                  />
-                </Suspense>
+            {/* Input message form bar (hidden for non-admin users in Official Creator Community) */}
+            {canSendToActiveChat && (
+            <div className="px-2.5 py-2 sm:px-4 sm:py-3 bg-white dark:bg-[#0f0f0f] border-t border-slate-200 dark:border-[#222] shrink-0 relative">
+
+              {/* Attachment Tools Popover (triggered by Paperclip inside pill) */}
+              {showAttachMenu && (
+                <div
+                  ref={attachMenuRef}
+                  className="absolute bottom-full right-14 mb-2 z-50 w-56 rounded-2xl bg-white dark:bg-[#1e1f23] border border-slate-200 dark:border-[#32343a] shadow-2xl p-2 grid grid-cols-2 gap-1.5 wa-attach-pop"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="flex flex-col items-center gap-1.5 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                  >
+                    <div className="w-9 h-9 rounded-full bg-indigo-500/15 text-indigo-500 flex items-center justify-center">
+                      <ImageIcon className="w-4 h-4" />
+                    </div>
+                    <span className="text-[11px] font-bold">{isHindi ? 'फ़ोटो/वीडियो' : 'Gallery'}</span>
+                  </button>
+
+                  {isAndroidApp && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAttachMenu(false);
+                        cameraInputRef.current?.click();
+                      }}
+                      className="flex flex-col items-center gap-1.5 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                    >
+                      <div className="w-9 h-9 rounded-full bg-rose-500/15 text-rose-500 flex items-center justify-center">
+                        <Camera className="w-4 h-4" />
+                      </div>
+                      <span className="text-[11px] font-bold">{isHindi ? 'कैमरा' : 'Camera'}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      setShowLinkInput(prev => !prev);
+                      setShowTray(false);
+                      setChatLinkError(null);
+                    }}
+                    className="flex flex-col items-center gap-1.5 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                  >
+                    <div className="w-9 h-9 rounded-full bg-sky-500/15 text-sky-500 flex items-center justify-center">
+                      <Link2 className="w-4 h-4" />
+                    </div>
+                    <span className="text-[11px] font-bold">{isHindi ? 'लिंक' : 'Add Link'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      setTrayTab('sticker');
+                      setShowTray(true);
+                    }}
+                    className="flex flex-col items-center gap-1.5 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                  >
+                    <div className="w-9 h-9 rounded-full bg-orange-500/15 text-orange-500 flex items-center justify-center">
+                      <StickerIcon className="w-4 h-4" />
+                    </div>
+                    <span className="text-[11px] font-bold">{isHindi ? 'स्टिकर्स' : 'Stickers'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      setTrayTab('gif');
+                      setShowTray(true);
+                    }}
+                    className={`${isAndroidApp ? 'col-span-2 flex items-center justify-center gap-2 py-2 px-3' : 'flex flex-col items-center gap-1.5 p-2.5'} rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors`}
+                  >
+                    <div className={isAndroidApp ? '' : 'w-9 h-9 rounded-full bg-emerald-500/15 text-emerald-500 flex items-center justify-center'}>
+                      <Film className={`w-4 h-4 ${isAndroidApp ? 'text-emerald-500' : ''}`} />
+                    </div>
+                    <span className="text-[11px] font-bold">{isHindi ? 'GIF भेजें' : 'Send GIF'}</span>
+                  </button>
+                </div>
               )}
 
               {/* Media Attachment Preview Bar */}
@@ -2275,9 +3406,9 @@ export const ChatPage: React.FC = () => {
               )}
 
               {(replyTo || editingMessageId) && (
-                <div className="mb-2 flex items-center justify-between gap-3 rounded-xl border-l-2 border-blue-600 bg-blue-50 px-3 py-2 dark:bg-blue-950/30">
+                <div className="mb-2 flex items-center justify-between gap-3 rounded-xl border-l-2 border-orange-500 bg-orange-50 px-3 py-2 dark:bg-orange-950/25 wa-reply-slide">
                   <div className="min-w-0">
-                    <p className="text-[10px] font-black text-blue-700 dark:text-blue-300">
+                    <p className="text-[10px] font-black text-orange-700 dark:text-orange-300">
                       {editingMessageId
                         ? (isHindi ? 'संदेश बदल रहे हैं' : 'Editing message')
                         : `${isHindi ? 'जवाब' : 'Replying to'} ${replyTo?.senderId === activeUid ? (isHindi ? 'आप' : 'yourself') : selectedUser.displayName}`}
@@ -2286,7 +3417,7 @@ export const ChatPage: React.FC = () => {
                       <EmojiText
                         text={editingMessageId
                           ? messageText
-                          : (replyTo?.text || (replyTo?.mediaType === 'image' ? '📷 Photo' : replyTo?.mediaType === 'video' ? '🎥 Video' : ''))}
+                          : (replyTo?.text || (replyTo?.mediaType === 'image' ? '📷 Photo' : replyTo?.mediaType === 'video' ? '🎥 Video' : replyTo?.mediaType === 'audio' ? '🎤 Voice message' : replyTo?.mediaType === 'sticker' ? '🌟 Sticker' : replyTo?.mediaType === 'gif' ? '🎞️ GIF' : ''))}
                       />
                     </p>
                   </div>
@@ -2297,7 +3428,7 @@ export const ChatPage: React.FC = () => {
                       setEditingMessageId(null);
                       setMessageText('');
                     }}
-                    className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-blue-100 dark:hover:bg-blue-900/40"
+                    className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-orange-100 dark:hover:bg-orange-900/40"
                     aria-label={isHindi ? 'बंद करें' : 'Cancel'}
                   >
                     <X className="h-4 w-4" />
@@ -2305,7 +3436,7 @@ export const ChatPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Add Link Quick Bar (WhatsApp style) */}
+              {/* Add Link Quick Bar */}
               {showLinkInput && (
                 <div className="mb-2.5 p-2.5 bg-slate-50 dark:bg-[#1a1a1e] rounded-2xl border border-slate-200 dark:border-[#2a2a2e] space-y-1.5">
                   <div className="flex items-center gap-2">
@@ -2324,13 +3455,13 @@ export const ChatPage: React.FC = () => {
                         }
                       }}
                       placeholder={isHindi ? 'https://example.com या कोई भी लिंक पेस्ट करें' : 'Paste or type a URL (e.g. https://example.com)'}
-                      className="flex-1 min-w-0 bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#2f3136] rounded-xl px-3 py-1.5 text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      className="flex-1 min-w-0 bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#2f3136] rounded-xl px-3 py-1.5 text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-orange-500"
                       autoFocus
                     />
                     <button
                       type="button"
                       onClick={handleInsertChatLink}
-                      className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                      className="px-3 py-1.5 rounded-xl bg-[#e85d04] hover:bg-[#d94e00] text-white text-[11px] font-bold cursor-pointer shrink-0"
                     >
                       {isHindi ? 'जोड़ें' : 'Add'}
                     </button>
@@ -2353,86 +3484,201 @@ export const ChatPage: React.FC = () => {
                 </div>
               )}
 
-              <form onSubmit={handleSendMessage} className="flex items-center gap-1.5 sm:gap-2">
-                {/* Media Button */}
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`p-2.5 rounded-xl cursor-pointer transition-colors ${
-                    selectedMediaFile
-                      ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 border border-blue-200 dark:border-blue-900'
-                      : 'hover:bg-slate-100 dark:hover:bg-[#1e1e1e] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                  }`}
-                  title={isHindi ? 'फ़ोटो या वीडियो जोड़ें' : 'Attach Photo or Video'}
-                  aria-label={isHindi ? 'फ़ोटो या वीडियो जोड़ें' : 'Attach Photo or Video'}
-                >
-                  <Paperclip className="w-4 h-4" />
-                </button>
+              {/* Web Microphone Off / Blocked Alert Banner */}
+              {micNotice && (
+                <div className="mb-2.5 rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/35 px-3 py-2.5 flex items-start gap-2.5 wa-reply-slide">
+                  <div className="w-7 h-7 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0 mt-0.5">
+                    <MicOff className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-black text-rose-700 dark:text-rose-300">
+                      {micNotice.title}
+                    </p>
+                    <p className="text-[11px] font-medium text-rose-600/90 dark:text-rose-300/85 mt-0.5 leading-snug">
+                      {micNotice.detail}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleMicButtonClick()}
+                      className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black cursor-pointer transition-colors"
+                    >
+                      {isHindi ? 'फिर जांचें' : 'Retry'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMicNotice(null)}
+                      className="p-1 rounded-lg text-rose-500 hover:bg-rose-200/60 dark:hover:bg-rose-900/40 cursor-pointer"
+                      aria-label={isHindi ? 'बंद करें' : 'Dismiss'}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
 
-                {/* Add Link Button */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowLinkInput(prev => !prev);
-                    setShowEmojiPicker(false);
-                    setChatLinkError(null);
+              {/* Composer Bar OR WhatsApp-style Voice Note Recorder */}
+              {isVoiceRecording ? (
+                <VoiceRecorderBar
+                  isHindi={isHindi}
+                  onCancel={() => setIsVoiceRecording(false)}
+                  onSendVoiceNote={handleSendVoiceNote}
+                  onError={(msg) => {
+                    addToast(msg, 'error');
+                    void inspectWebMicAvailability().then((status) => {
+                      setWebMicStatus(status);
+                      setMicNotice(
+                        buildMicNotice(
+                          status === 'ready' ? 'denied' : status,
+                          msg
+                        )
+                      );
+                    });
                   }}
-                  className={`p-2.5 rounded-xl cursor-pointer transition-colors ${
-                    showLinkInput
-                      ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 border border-blue-200 dark:border-blue-900'
-                      : 'hover:bg-slate-100 dark:hover:bg-[#1e1e1e] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                  }`}
-                  title={isHindi ? 'लिंक जोड़ें' : 'Add Link'}
-                  aria-label={isHindi ? 'लिंक जोड़ें' : 'Add Link'}
-                >
-                  <Link2 className="w-4 h-4" />
-                </button>
-
-                {/* Emoji Button */}
-                <button
-                  ref={emojiButtonRef}
-                  type="button"
-                  onClick={() => {
-                    setShowEmojiPicker(prev => !prev);
-                    setShowLinkInput(false);
-                  }}
-                  className={`p-2.5 rounded-xl cursor-pointer transition-colors ${
-                    showEmojiPicker
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'hover:bg-slate-100 dark:hover:bg-[#1e1e1e] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                  }`}
-                  title={isHindi ? 'इमोजी' : 'Emojis'}
-                  aria-label={isHindi ? 'इमोजी' : 'Emojis'}
-                >
-                  <Smile className="w-4 h-4" />
-                </button>
-
-                {/* Text Message Input */}
-                <input
-                  ref={textInputRef}
-                  type="text"
-                  placeholder={editingMessageId
-                    ? (isHindi ? 'संदेश बदलें...' : 'Edit message...')
-                    : selectedMediaFile
-                      ? (isHindi ? 'कैप्शन जोड़ें...' : 'Add a caption...')
-                      : (isHindi ? 'संदेश लिखें...' : 'Write a message...')}
-                  value={messageText}
-                  onChange={(e) => setMessageText(e.target.value)}
-                  onPaste={handlePaste}
-                  className="flex-1 min-w-0 px-4 py-3 bg-[#efefef] dark:bg-[#202124] border-0 rounded-full text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder-slate-500 dark:placeholder-slate-400 emoji-font"
                 />
+              ) : (
+                <form onSubmit={handleSendMessage} className="flex items-center gap-2">
+                  <div className="flex-1 min-w-0 flex items-center gap-1 rounded-full bg-[#efefef] dark:bg-[#232326] border border-slate-200/80 dark:border-[#32343a] px-2 py-1 focus-within:ring-2 focus-within:ring-orange-500/35">
+                    {/* Left: Emoji <-> Keyboard Toggle */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAttachMenu(false);
+                        setShowLinkInput(false);
+                        if (showTray) {
+                          setShowTray(false);
+                          setTimeout(() => textInputRef.current?.focus(), 20);
+                        } else {
+                          setShowTray(true);
+                        }
+                      }}
+                      className={`p-2 rounded-full cursor-pointer transition-colors shrink-0 ${
+                        showTray
+                          ? 'text-orange-500 bg-orange-500/10'
+                          : 'text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white'
+                      }`}
+                      title={showTray ? (isHindi ? 'कीबोर्ड' : 'Keyboard') : (isHindi ? 'इमोजी, स्टिकर और GIF' : 'Emojis, Stickers & GIFs')}
+                      aria-label={showTray ? 'Keyboard' : 'Emojis, Stickers & GIFs'}
+                    >
+                      {showTray ? <Keyboard className="w-5 h-5" /> : <Smile className="w-5 h-5" />}
+                    </button>
 
-                {messageText.trim() || selectedMediaFile ? (
-                  <button type="submit" disabled={isSending || isUploadingMedia} className="p-3 bg-blue-600 hover:bg-blue-700 text-white rounded-full disabled:opacity-50 shrink-0" aria-label="Send Message">
-                    {isSending || isUploadingMedia ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  </button>
-                ) : (
-                  <button type="button" onClick={toggleVoiceRecording} className={`p-3 rounded-full cursor-pointer ${isVoiceRecording ? 'bg-rose-600 text-white animate-pulse' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-[#252525]'}`} aria-label="Voice typing">
-                    <Mic className="w-4 h-4" />
-                  </button>
-                )}
-              </form>
+                    {/* Center: Message / Broadcast Input */}
+                    <input
+                      ref={textInputRef}
+                      type="text"
+                      placeholder={
+                        editingMessageId
+                          ? (isHindi ? 'संदेश बदलें...' : 'Edit message...')
+                          : selectedMediaFile
+                            ? (isHindi ? 'कैप्शन जोड़ें...' : 'Add a caption...')
+                            : isGroup
+                              ? (isHindi ? 'ब्रॉडकास्ट / संदेश...' : 'Broadcast')
+                              : (isHindi ? 'संदेश लिखें...' : 'Message')
+                      }
+                      value={messageText}
+                      onChange={(e) => setMessageText(e.target.value)}
+                      onPaste={handlePaste}
+                      className="flex-1 min-w-0 px-1.5 py-2 bg-transparent border-0 text-[13px] font-medium text-slate-900 dark:text-white focus:outline-none placeholder-slate-500 dark:placeholder-slate-400 emoji-font"
+                    />
+
+                    {/* Right Inside Pill: Paperclip Attachment Menu */}
+                    <button
+                      ref={attachBtnRef}
+                      type="button"
+                      onClick={() => setShowAttachMenu(prev => !prev)}
+                      className={`p-2 rounded-full cursor-pointer transition-colors shrink-0 ${
+                        showAttachMenu || selectedMediaFile
+                          ? 'text-orange-500 bg-orange-500/10'
+                          : 'text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white'
+                      }`}
+                      title={isHindi ? 'अटैचमेंट टूल्स' : 'Attach media, link, or stickers'}
+                      aria-label={isHindi ? 'अटैचमेंट टूल्स' : 'Attach'}
+                    >
+                      <Paperclip className="w-5 h-5" />
+                    </button>
+
+                    {/* Right Inside Pill: Camera Capture (Android APK only — removed on Web) */}
+                    {isAndroidApp && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAttachMenu(false);
+                          cameraInputRef.current?.click();
+                        }}
+                        className="p-2 rounded-full text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white cursor-pointer transition-colors shrink-0"
+                        title={isHindi ? 'कैमरा फ़ोटो / वीडियो' : 'Camera photo or video'}
+                        aria-label={isHindi ? 'कैमरा' : 'Camera'}
+                      >
+                        <Camera className="w-5 h-5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Right Outside Pill: Circular Orange Mic / Send Action Button */}
+                  {messageText.trim() || selectedMediaFile ? (
+                    <button
+                      key="send-action-btn"
+                      type="submit"
+                      disabled={isSending || isUploadingMedia}
+                      className="w-11 h-11 rounded-full bg-[#e85d04] hover:bg-[#d94e00] text-white shadow-md flex items-center justify-center disabled:opacity-50 shrink-0 cursor-pointer transition-all active:scale-90 wa-send-pop"
+                      aria-label="Send Message"
+                    >
+                      {isSending || isUploadingMedia ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
+                    </button>
+                  ) : (
+                    <button
+                      key="mic-action-btn"
+                      type="button"
+                      onClick={() => void handleMicButtonClick()}
+                      className={`w-11 h-11 rounded-full text-white shadow-md flex items-center justify-center shrink-0 cursor-pointer transition-all active:scale-90 wa-send-pop ${
+                        !isAndroidApp && webMicStatus !== 'ready'
+                          ? 'bg-rose-600 hover:bg-rose-700 ring-2 ring-rose-300 dark:ring-rose-800'
+                          : 'bg-[#e85d04] hover:bg-[#d94e00]'
+                      }`}
+                      title={
+                        !isAndroidApp && webMicStatus !== 'ready'
+                          ? isHindi
+                            ? 'माइक्रोफ़ोन बंद है — जानकारी के लिए दबाएं'
+                            : 'Microphone is off or blocked — click for details'
+                          : isHindi
+                            ? 'वॉइस मैसेज रिकॉर्ड करें'
+                            : 'Record voice message'
+                      }
+                      aria-label={
+                        !isAndroidApp && webMicStatus !== 'ready'
+                          ? 'Microphone is off'
+                          : 'Record voice message'
+                      }
+                    >
+                      {!isAndroidApp && webMicStatus !== 'ready' ? (
+                        <MicOff className="w-5 h-5" />
+                      ) : (
+                        <Mic className="w-5 h-5" />
+                      )}
+                    </button>
+                  )}
+                </form>
+              )}
             </div>
+            )}
+
+            {/* Docked Emoji / Sticker / GIF Tray (matches Image 2) */}
+            {canSendToActiveChat && showTray && (
+              <ChatTray
+                activeUid={activeUid}
+                activeTab={trayTab}
+                onTabChange={setTrayTab}
+                onSelectEmoji={handleInsertEmoji}
+                onSelectSticker={(url) => void handleSendStickerOrGif(url, 'sticker')}
+                onSelectGif={(url) => void handleSendStickerOrGif(url, 'gif')}
+                onUploadGifFile={(file) => void handleUploadGifFile(file)}
+                onClose={() => setShowTray(false)}
+                isHindi={isHindi}
+                onToast={addToast}
+              />
+            )}
           </>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400 select-none">
@@ -2651,7 +3897,9 @@ export const ChatPage: React.FC = () => {
               <div className="flex items-center gap-2.5">
                 <UsersRound className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                 <h2 id="group-info-modal-title" className="text-sm font-black text-slate-900 dark:text-white">
-                  {isHindi ? 'ग्रुप जानकारी' : 'Group Info'}
+                  {isOfficialCommunity
+                    ? (isHindi ? 'कम्युनिटी जानकारी' : 'Community Info')
+                    : (isHindi ? 'ग्रुप जानकारी' : 'Group Info')}
                 </h2>
               </div>
               <button
@@ -2726,10 +3974,19 @@ export const ChatPage: React.FC = () => {
 
                 {!editingGroupInfo ? (
                   <div className="w-full space-y-1.5">
-                    <div className="flex items-center justify-center gap-2">
+                    <div className="flex items-center justify-center gap-1.5">
                       <h3 className="text-base font-black text-slate-900 dark:text-white break-words">
                         {selectedUser.displayName}
                       </h3>
+                      {(isOfficialCommunity || selectedUser.isVerified) && (
+                        <span
+                          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white"
+                          title={isOfficialCommunity ? 'Official Community' : 'Verified account'}
+                          aria-label={isOfficialCommunity ? 'Official Community' : 'Verified account'}
+                        >
+                          <Check className="h-2.5 w-2.5 stroke-[4]" />
+                        </span>
+                      )}
                       {isCurrentUserGroupAdmin && (
                         <button
                           type="button"
@@ -2745,7 +4002,9 @@ export const ChatPage: React.FC = () => {
                         </button>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 break-words max-w-sm mx-auto">
+                    <p className={`text-xs text-slate-500 dark:text-slate-400 break-words max-w-sm mx-auto ${
+                      isOfficialCommunity ? 'whitespace-pre-line text-left rounded-xl bg-white/80 dark:bg-[#15191e] p-3 border border-slate-200/70 dark:border-slate-800 leading-relaxed' : ''
+                    }`}>
                       {selectedUser.description
                         ? selectedUser.description
                         : (isCurrentUserGroupAdmin
@@ -2753,14 +4012,33 @@ export const ChatPage: React.FC = () => {
                             : (isHindi ? 'कोई ग्रुप विवरण नहीं' : 'No group description'))}
                     </p>
                     <p className="text-[11px] font-bold text-blue-600 dark:text-blue-400">
-                      {isHindi ? 'ग्रुप' : 'Group'} · {groupMembersDetails.length || selectedUser.participantIds?.length || 0} {isHindi ? 'सदस्य' : 'members'}
+                      {isOfficialCommunity
+                        ? isOfficialCommunityAdmin
+                          ? `${isHindi ? 'ऑफिशियल कम्युनिटी' : 'Official Community'} · ${groupMembersDetails.length || selectedUser.participantIds?.length || 0} ${isHindi ? 'सदस्य (सभी यूज़र्स)' : 'members (all platform users)'}`
+                          : (isHindi ? 'ऑफिशियल कम्युनिटी · SocialIndia Creators' : 'Official Community · SocialIndia Creators')
+                        : `${isHindi ? 'ग्रुप' : 'Group'} · ${groupMembersDetails.length || selectedUser.participantIds?.length || 0} ${isHindi ? 'सदस्य' : 'members'}`}
                     </p>
+                    {isOfficialCommunity && (
+                      <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowGroupInfoModal(false);
+                            navigate('@socialindia');
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-orange-500/10 hover:bg-orange-500/20 px-3 py-1.5 text-[11px] font-black text-orange-600 dark:text-orange-400 cursor-pointer transition-colors"
+                        >
+                          <span>{isHindi ? 'एडमिन: @socialindia' : 'Admin: @socialindia'}</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <form onSubmit={e => void handleSaveGroupDetails(e)} className="w-full space-y-2.5 text-left">
                     <div>
                       <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1">
-                        {isHindi ? 'ग्रुप का नाम' : 'Group Name'}
+                        {isOfficialCommunity ? (isHindi ? 'कम्युनिटी का नाम' : 'Community Name') : (isHindi ? 'ग्रुप का नाम' : 'Group Name')}
                       </label>
                       <input
                         value={editGroupNameInput}
@@ -2772,14 +4050,14 @@ export const ChatPage: React.FC = () => {
                     </div>
                     <div>
                       <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1">
-                        {isHindi ? 'ग्रुप विवरण' : 'Group Description'}
+                        {isOfficialCommunity ? (isHindi ? 'कम्युनिटी विवरण' : 'Community Description') : (isHindi ? 'ग्रुप विवरण' : 'Group Description')}
                       </label>
                       <textarea
                         value={editGroupDescInput}
                         onChange={e => setEditGroupDescInput(e.target.value)}
-                        maxLength={300}
-                        rows={2}
-                        placeholder={isHindi ? 'ग्रुप के बारे में लिखें...' : 'Write about this group...'}
+                        maxLength={isOfficialCommunity ? 600 : 300}
+                        rows={isOfficialCommunity ? 5 : 2}
+                        placeholder={isHindi ? 'विवरण लिखें...' : 'Write description...'}
                         className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#15191e] px-3 py-2 text-xs font-medium text-slate-900 dark:text-white outline-none focus:border-blue-500 resize-none"
                       />
                     </div>
@@ -2804,13 +4082,18 @@ export const ChatPage: React.FC = () => {
                 )}
               </div>
 
-              {/* Members Header + Add Members button for Admins */}
+              {/* Members Header + Add Members button for Admins (hidden for non-admin users in Official Creator Community) */}
+              {(!isOfficialCommunity || isOfficialCommunityAdmin) && (
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     {groupMembersDetails.length || selectedUser.participantIds?.length || 0} {isHindi ? 'सदस्य' : 'Participants'}
                   </h4>
-                  {isCurrentUserGroupAdmin && (
+                  {isOfficialCommunity ? (
+                    <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">
+                      {isHindi ? 'सभी यूज़र्स स्वतः शामिल हैं' : 'All users auto-included'}
+                    </span>
+                  ) : isCurrentUserGroupAdmin && (
                     <button
                       type="button"
                       onClick={() => void handleOpenAddMembers()}
@@ -2965,7 +4248,7 @@ export const ChatPage: React.FC = () => {
                             </div>
                           </div>
 
-                          {isCurrentUserGroupAdmin && !isSelf && (
+                          {!isOfficialCommunity && isCurrentUserGroupAdmin && !isSelf && (
                             <div className="flex items-center gap-1.5 flex-wrap shrink-0 pl-12 sm:pl-0">
                               {isBusy ? (
                                 <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
@@ -3008,8 +4291,10 @@ export const ChatPage: React.FC = () => {
                   )}
                 </div>
               </div>
+              )}
 
-              {/* WhatsApp-style Leave Group Action */}
+              {/* WhatsApp-style Leave Group Action (disabled for Official Creator Community) */}
+              {!isOfficialCommunity && (
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                 {!confirmLeaveGroup ? (
                   <button
@@ -3049,9 +4334,126 @@ export const ChatPage: React.FC = () => {
                   </div>
                 )}
               </div>
+              )}
             </div>
           </section>
         </div>
+      )}
+
+      {/* Sidebar Chat Row Right-Click Context Menu (WhatsApp style) */}
+      {sidebarContextMenu && (() => {
+        const ctxSession = sidebarContextMenu.session;
+        const ctxPinned = chatPrefs.pinnedIds.includes(ctxSession.userId);
+        const ctxMuted = chatPrefs.mutedIds.includes(ctxSession.userId);
+        const ctxShortcut = chatPrefs.shortcutIds.includes(ctxSession.userId);
+        const left = typeof window !== 'undefined'
+          ? Math.max(8, Math.min(sidebarContextMenu.x, window.innerWidth - 224))
+          : sidebarContextMenu.x;
+        const top = typeof window !== 'undefined'
+          ? Math.max(8, Math.min(sidebarContextMenu.y, window.innerHeight - 230))
+          : sidebarContextMenu.y;
+        return (
+          <div
+            data-sidebar-context-menu="true"
+            role="menu"
+            style={{ position: 'fixed', left, top }}
+            className="z-[110] w-52 rounded-2xl bg-white dark:bg-[#1f2023] border border-slate-200 dark:border-[#32343a] shadow-2xl py-1.5 text-slate-900 dark:text-white wa-context-pop"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setSidebarContextMenu(null);
+                handleTogglePinChat(ctxSession.userId);
+              }}
+              className="w-full px-3.5 py-2 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-white/10 active:scale-[0.98] transition-all cursor-pointer"
+            >
+              {ctxPinned ? <PinOff className="w-4 h-4 text-orange-500" /> : <Pin className="w-4 h-4 opacity-70" />}
+              <span>{ctxPinned ? (isHindi ? 'चैट अनपिन करें' : 'Unpin chat') : (isHindi ? 'चैट पिन करें' : 'Pin chat')}</span>
+            </button>
+
+            {!ctxSession.isPocket && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setSidebarContextMenu(null);
+                  handleToggleMuteChat(ctxSession.userId);
+                }}
+                className="w-full px-3.5 py-2 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-white/10 active:scale-[0.98] transition-all cursor-pointer"
+              >
+                {ctxMuted ? <BellOff className="w-4 h-4 text-orange-500" /> : <Bell className="w-4 h-4 opacity-70" />}
+                <span>{ctxMuted ? (isHindi ? 'म्यूट हटाएं' : 'Unmute notifications') : (isHindi ? 'म्यूट करें' : 'Mute notifications')}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setSidebarContextMenu(null);
+                setSelectedUserId(ctxSession.userId);
+                setSelectedUser(ctxSession);
+                setShowBgModal(true);
+              }}
+              className="w-full px-3.5 py-2 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-white/10 active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <Palette className="w-4 h-4 opacity-70" />
+              <span>{isHindi ? 'चैट बैकग्राउंड' : 'Chat background'}</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setSidebarContextMenu(null);
+                handleToggleShortcutChat(ctxSession.userId);
+              }}
+              className="w-full px-3.5 py-2 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-white/10 active:scale-[0.98] transition-all cursor-pointer"
+            >
+              <BookmarkPlus className={`w-4 h-4 ${ctxShortcut ? 'text-orange-500' : 'opacity-70'}`} />
+              <span>{ctxShortcut ? (isHindi ? 'शॉर्टकट हटाएं' : 'Remove shortcut') : (isHindi ? 'शॉर्टकट जोड़ें' : 'Add shortcut')}</span>
+            </button>
+          </div>
+        );
+      })()}
+
+      {/* Chat Background / Wallpaper Modal */}
+      <ChatBackgroundModal
+        isOpen={showBgModal}
+        onClose={() => setShowBgModal(false)}
+        currentBg={activeChatBg}
+        onSelectBg={handleSelectChatBg}
+        isHindi={isHindi}
+      />
+
+      {/* Direct Chat / Pocket Info Modal */}
+      {selectedUser && (
+        <ChatInfoModal
+          isOpen={showChatInfoModal}
+          onClose={() => setShowChatInfoModal(false)}
+          session={{
+            ...selectedUser,
+            isVerified: isOfficialCommunity
+              ? true
+              : presenceMap[selectedUser.userId]?.isVerified !== undefined
+              ? presenceMap[selectedUser.userId]?.isVerified
+              : Boolean(
+                  selectedUser.isVerified ||
+                    isUserVerified(selectedUser) ||
+                    isUserVerified(userService.getCachedUserProfile(selectedUser.userId))
+                )
+          }}
+          messages={messages}
+          isMuted={isChatMuted}
+          isPinned={isChatPinned}
+          isHindi={isHindi}
+          onToggleMute={() => handleToggleMuteChat()}
+          onTogglePin={() => handleTogglePinChat()}
+          onOpenBackground={() => setShowBgModal(true)}
+          onClearHistory={() => void handleDeleteConversation()}
+          onViewProfile={(username) => navigate(`@${username}`)}
+        />
       )}
 
       {/* WhatsApp-style Fullscreen Image Viewer & Custom Video Player */}

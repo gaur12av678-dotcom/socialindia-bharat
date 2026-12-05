@@ -322,14 +322,15 @@ html:not(.dark) :is(button,a,[role="button"],[role="tab"]):is(:hover,:focus-visi
   color: #1d4ed8 !important;
 }
 
-/* Selected tabs and tool buttons use a soft blue selection instead of black. */
-html:not(.dark) :is(button,a,[role="button"],[role="tab"]):is([aria-selected="true"],[aria-pressed="true"]) {
+/* Selected tabs and tool buttons use a soft blue selection instead of black,
+   while preserving explicit high-contrast filter chips and saturated tabs. */
+html:not(.dark) :is(button,a,[role="button"],[role="tab"]):is([aria-selected="true"],[aria-pressed="true"]):not(.si-chip-active):not([class*="bg-blue-"]):not([class*="bg-emerald-"]):not([class*="bg-green-"]):not([class*="bg-indigo-"]):not([class*="bg-orange-"]):not([class*="bg-social-blue"]) {
   background-color: #dbeafe !important;
   border-color: #93c5fd !important;
   color: #1e40af !important;
 }
 
-html:not(.dark) :is(button,a,[role="button"],[role="tab"]):is([aria-selected="true"],[aria-pressed="true"]) :is(span,svg,i) {
+html:not(.dark) :is(button,a,[role="button"],[role="tab"]):is([aria-selected="true"],[aria-pressed="true"]):not(.si-chip-active):not([class*="bg-blue-"]):not([class*="bg-emerald-"]):not([class*="bg-green-"]):not([class*="bg-indigo-"]):not([class*="bg-orange-"]):not([class*="bg-social-blue"]) :is(span,svg,i) {
   color: #1e40af !important;
 }
 
@@ -548,6 +549,29 @@ button.si-upload-select-btn :is(span, svg, i) {
   visibility: visible !important;
 }
 
+/* Custom sticker "+ Create" button: guaranteed visible solid surface & white icon/label on Web */
+button.si-create-sticker-btn,
+html.light button.si-create-sticker-btn,
+html.dark button.si-create-sticker-btn,
+html:not(.dark) button.si-create-sticker-btn {
+  background-color: #8a340b !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
+button.si-create-sticker-btn:hover,
+button.si-create-sticker-btn:focus-visible {
+  background-color: #9a3412 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
+button.si-create-sticker-btn :is(span, svg) {
+  color: #ffffff !important;
+  stroke: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
 /* High-contrast video duration labels */
 .duration-badge {
   position: absolute;
@@ -595,23 +619,23 @@ button.si-upload-select-btn :is(span, svg, i) {
   color: #e5eaf2;
 }
 
-.admin-workspace [class*="text-white"],
-.admin-workspace [style*="color: #ffffff"],
-.admin-workspace [style*="color: rgb(255, 255, 255)"] {
+.admin-palette-scope [class*="text-white"],
+.admin-palette-scope [style*="color: #ffffff"],
+.admin-palette-scope [style*="color: rgb(255, 255, 255)"] {
   color: #f5d0fe !important;
   -webkit-text-fill-color: #f5d0fe !important;
 }
 
-.admin-workspace button[class*="text-white"] {
+.admin-palette-scope button[class*="text-white"] {
   background-color: #6b21a8 !important;
   background-image: none !important;
 }
 
-.admin-workspace button[class*="text-white"]:hover {
+.admin-palette-scope button[class*="text-white"]:hover {
   background-color: #581c87 !important;
 }
 
-.admin-workspace [class*="bg-linear-to-r"][class*="text-white"] {
+.admin-palette-scope [class*="bg-linear-to-r"][class*="text-white"] {
   background-image: linear-gradient(to right, #6b21a8, #9d174d) !important;
 }
 
@@ -680,28 +704,224 @@ button.si-upload-select-btn :is(span, svg, i) {
 @media (prefers-reduced-motion: reduce) {
   .dm-loading-state > div,
   .dm-message-enter,
-  .dm-message-board {
-    animation: none;
-    transition: none;
+  .dm-message-mine,
+  .dm-message-theirs,
+  .dm-message-board,
+  .wa-menu-pop,
+  .wa-context-pop,
+  .wa-submenu-slide,
+  .wa-popover-pop,
+  .wa-attach-pop,
+  .wa-tray-slide-up,
+  .wa-tab-fade,
+  .wa-modal-pop,
+  .wa-backdrop-fade,
+  .wa-reply-slide,
+  .wa-send-pop {
+    animation: none !important;
+    transition: none !important;
   }
 }
 
 .dm-message-board {
-  transition: background-position 180ms ease-out;
+  transition: background-position 180ms ease-out, background-color 220ms ease;
 }
 
 .dm-message-enter {
-  animation: dm-message-arrive 180ms ease-out both;
+  animation: dm-message-arrive 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dm-message-mine {
+  transform-origin: bottom right;
+  animation: wa-bubble-mine 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dm-message-theirs {
+  transform-origin: bottom left;
+  animation: wa-bubble-theirs 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wa-menu-pop {
+  transform-origin: top right;
+  animation: wa-menu-pop 185ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wa-context-pop {
+  transform-origin: top left;
+  animation: wa-menu-pop 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wa-submenu-slide {
+  animation: wa-submenu-slide 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wa-popover-pop {
+  animation: wa-popover-pop 165ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wa-attach-pop {
+  transform-origin: bottom right;
+  animation: wa-attach-pop 185ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wa-tray-slide-up {
+  animation: wa-tray-slide-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wa-tab-fade {
+  animation: wa-tab-fade 160ms ease-out both;
+}
+
+.wa-modal-pop {
+  animation: wa-modal-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wa-backdrop-fade {
+  animation: wa-backdrop-fade 160ms ease-out both;
+}
+
+.wa-reply-slide {
+  animation: wa-reply-slide 175ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wa-send-pop {
+  animation: wa-send-pop 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes dm-message-arrive {
   from {
     opacity: 0;
-    transform: translateY(7px) scale(0.985);
+    transform: translate3d(0, 8px, 0) scale(0.97);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wa-bubble-mine {
+  from {
+    opacity: 0;
+    transform: translate3d(10px, 7px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wa-bubble-theirs {
+  from {
+    opacity: 0;
+    transform: translate3d(-10px, 7px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wa-menu-pop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wa-submenu-slide {
+  from {
+    opacity: 0;
+    transform: translate3d(10px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes wa-popover-pop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wa-attach-pop {
+  from {
+    opacity: 0;
+    transform: translate3d(6px, 10px, 0) scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wa-tray-slide-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes wa-tab-fade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes wa-modal-pop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wa-backdrop-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes wa-reply-slide {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes wa-send-pop {
+  from {
+    opacity: 0.7;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 

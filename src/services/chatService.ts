@@ -5,6 +5,7 @@ import {
   where, 
   orderBy, 
   limit,
+  documentId,
   onSnapshot, 
   getDocs, 
   deleteDoc,
@@ -18,7 +19,15 @@ import {
 import { db, auth } from '../firebase';
 import { ChatMessage, ChatSession, User } from '../types';
 import { userService } from './userService';
-import { isUserVerified } from '../utils/userUtils';
+import {
+  OFFICIAL_SOCIALINDIA_UID,
+  OFFICIAL_CREATOR_COMMUNITY_ID,
+  OFFICIAL_CREATOR_COMMUNITY_NAME,
+  OFFICIAL_CREATOR_COMMUNITY_DESCRIPTION,
+  isOfficialSocialIndiaAccount,
+  isOfficialCreatorCommunity,
+  isUserVerified,
+} from '../utils/userUtils';
 import { getCloudinaryConfigAsync, videoService } from './videoService';
 
 const getChatCacheKey = (userA: string, userB: string) => {
@@ -37,7 +46,23 @@ const isPermissionDeniedError = (err: unknown): boolean => {
 
 const partnerProfileCache = new Map<string, { profile: User | null; expiresAt: number }>();
 const partnerProfileRequests = new Map<string, Promise<User | null>>();
+const partnerFreshRefreshAt = new Map<string, number>();
 const PARTNER_CACHE_TTL_MS = 300_000; // 5 minutes
+
+const memorySessionsCache = new Map<string, ChatSession[]>();
+const memoryMessagesCache = new Map<string, ChatMessage[]>();
+const warmedChatUids = new Set<string>();
+const warmedChatPromises = new Map<string, Promise<void>>();
+const legacyDiscoveryCompletedUids = new Set<string>();
+
+const unreadCacheByUser = new Map<string, { bySender: Record<string, number>; total: number }>();
+const sharedUnreadSubscriptions = new Map<
+  string,
+  {
+    listeners: Set<(countsBySender: Record<string, number>, totalUnread: number) => void>;
+    unsubscribeFirestore: () => void;
+  }
+>();
 
 const getCachedChatPartnerProfile = (uid: string): User | null => {
   const cached = partnerProfileCache.get(uid);
@@ -73,44 +98,637 @@ const getChatPartnerProfile = (uid: string): Promise<User | null> => {
   return request;
 };
 
+const batchFetchChatPartnerProfiles = async (
+  uids: string[],
+  forceRefresh = false
+): Promise<Map<string, User>> => {
+  const uniqueUids = [...new Set(uids.filter((id): id is string => Boolean(id && id.trim())))];
+  const result = new Map<string, User>();
+  const toFetch: string[] = [];
+
+  for (const uid of uniqueUids) {
+    if (!forceRefresh) {
+      const mem = partnerProfileCache.get(uid);
+      if (mem && mem.profile && mem.expiresAt > Date.now()) {
+        result.set(uid, mem.profile);
+        continue;
+      }
+      const local = userService.getCachedUserProfile(uid);
+      if (local) {
+        partnerProfileCache.set(uid, { profile: local, expiresAt: Date.now() + PARTNER_CACHE_TTL_MS });
+        result.set(uid, local);
+        continue;
+      }
+    }
+    toFetch.push(uid);
+  }
+
+  if (toFetch.length === 0) return result;
+
+  const chunks: string[][] = [];
+  for (let i = 0; i < toFetch.length; i += 30) {
+    chunks.push(toFetch.slice(i, i + 30));
+  }
+
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      try {
+        const snap = await getDocs(
+          query(collection(db, 'users'), where(documentId(), 'in', chunk))
+        );
+        const foundIds = new Set<string>();
+        snap.docs.forEach((docSnap) => {
+          const raw = docSnap.data() as User;
+          const profile: User = { ...raw, uid: raw.uid || docSnap.id };
+          foundIds.add(profile.uid);
+          partnerProfileCache.set(profile.uid, {
+            profile,
+            expiresAt: Date.now() + PARTNER_CACHE_TTL_MS,
+          });
+          userService.cacheUserProfile(profile);
+          result.set(profile.uid, profile);
+        });
+        for (const id of chunk) {
+          if (!foundIds.has(id)) {
+            partnerProfileCache.set(id, {
+              profile: null,
+              expiresAt: Date.now() + 60_000,
+            });
+          }
+        }
+      } catch {
+        const fallback = await Promise.all(
+          chunk.map(uid => userService.getUserProfile(uid, forceRefresh).catch(() => null))
+        );
+        fallback.forEach((profile) => {
+          if (profile) {
+            partnerProfileCache.set(profile.uid, {
+              profile,
+              expiresAt: Date.now() + PARTNER_CACHE_TTL_MS,
+            });
+            result.set(profile.uid, profile);
+          }
+        });
+      }
+    })
+  );
+
+  return result;
+};
+
+interface OfficialCommunityMeta {
+  uid: string;
+  photoURL: string;
+  displayName: string;
+  account: User | null;
+}
+
+const OFFICIAL_META_STORAGE_KEY = 'si_official_socialindia_meta';
+
+const readStoredOfficialMeta = (): OfficialCommunityMeta | null => {
+  try {
+    const raw = localStorage.getItem(OFFICIAL_META_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as OfficialCommunityMeta;
+    if (parsed && parsed.uid) return parsed;
+  } catch {}
+  return null;
+};
+
+let cachedOfficialCommunityMeta: { value: OfficialCommunityMeta; expiresAt: number } | null = (() => {
+  const stored = typeof window !== 'undefined' ? readStoredOfficialMeta() : null;
+  return stored ? { value: stored, expiresAt: Date.now() + 300_000 } : null;
+})();
+let pendingOfficialCommunityMeta: Promise<OfficialCommunityMeta> | null = null;
+
+async function resolveOfficialSocialIndiaMeta(): Promise<OfficialCommunityMeta> {
+  if (cachedOfficialCommunityMeta && cachedOfficialCommunityMeta.expiresAt > Date.now()) {
+    return cachedOfficialCommunityMeta.value;
+  }
+  if (pendingOfficialCommunityMeta) return pendingOfficialCommunityMeta;
+
+  pendingOfficialCommunityMeta = userService
+    .getOfficialSocialIndiaAccount()
+    .then((account) => {
+      const meta: OfficialCommunityMeta = {
+        uid: account?.uid || OFFICIAL_SOCIALINDIA_UID,
+        photoURL: account?.photoURL || '',
+        displayName: account?.displayName || 'SocialIndia',
+        account,
+      };
+      cachedOfficialCommunityMeta = {
+        value: meta,
+        expiresAt: Date.now() + 600_000,
+      };
+      try {
+        localStorage.setItem(OFFICIAL_META_STORAGE_KEY, JSON.stringify(meta));
+      } catch {}
+      return meta;
+    })
+    .catch(() => ({
+      uid: OFFICIAL_SOCIALINDIA_UID,
+      photoURL: '',
+      displayName: 'SocialIndia',
+      account: null,
+    }))
+    .finally(() => {
+      pendingOfficialCommunityMeta = null;
+    });
+
+  return pendingOfficialCommunityMeta;
+}
+
+function buildOfficialCommunitySession(
+  meta: OfficialCommunityMeta,
+  data?: Record<string, any>
+): ChatSession {
+  const createdBy = (typeof data?.createdBy === 'string' && data.createdBy.trim())
+    ? data.createdBy.trim()
+    : meta.uid;
+  const adminIds = Array.isArray(data?.adminIds) && data.adminIds.length > 0
+    ? [...new Set([...data.adminIds, meta.uid, OFFICIAL_SOCIALINDIA_UID])]
+    : [...new Set([meta.uid, OFFICIAL_SOCIALINDIA_UID])];
+  const lastMessageTime = data?.lastMessageAt?.toDate
+    ? data.lastMessageAt.toDate().toISOString()
+    : undefined;
+  const participants = Array.isArray(data?.participants) && data.participants.length > 0
+    ? data.participants
+    : [meta.uid];
+  const resolvedPhoto =
+    (typeof data?.photoURL === 'string' && data.photoURL.trim()) ||
+    meta.photoURL ||
+    undefined;
+
+  return {
+    userId: OFFICIAL_CREATOR_COMMUNITY_ID,
+    displayName:
+      (typeof data?.name === 'string' && data.name.trim()) ||
+      OFFICIAL_CREATOR_COMMUNITY_NAME,
+    username: 'community',
+    photoURL: resolvedPhoto,
+    description:
+      (typeof data?.description === 'string' && data.description.trim()) ||
+      OFFICIAL_CREATOR_COMMUNITY_DESCRIPTION,
+    createdBy,
+    adminIds,
+    isGroup: true,
+    isOfficialCommunity: true,
+    adminOnlyMessaging: true,
+    isVerified: true,
+    participantIds: participants,
+    lastMessage: data?.lastMessage || undefined,
+    lastMessageTime,
+    unreadCount: 0,
+  };
+}
+
+let officialCommunityEnsurePromise: Promise<void> | null = null;
+
+async function ensureOfficialCreatorCommunityDoc(): Promise<void> {
+  if (officialCommunityEnsurePromise) return officialCommunityEnsurePromise;
+  officialCommunityEnsurePromise = (async () => {
+    try {
+      const ref = doc(db, 'conversations', OFFICIAL_CREATOR_COMMUNITY_ID);
+      const snap = await getDoc(ref);
+      if (snap.exists()) return;
+      const meta = await resolveOfficialSocialIndiaMeta();
+      await setDoc(
+        ref,
+        {
+          isGroup: true,
+          isOfficialCommunity: true,
+          adminOnlyMessaging: true,
+          name: OFFICIAL_CREATOR_COMMUNITY_NAME,
+          description: OFFICIAL_CREATOR_COMMUNITY_DESCRIPTION,
+          photoURL: meta.photoURL || '',
+          createdBy: meta.uid,
+          adminIds: [...new Set([meta.uid, OFFICIAL_SOCIALINDIA_UID])],
+          participants: [meta.uid],
+          lastMessage: '',
+          lastMessageAt: null,
+          createdAt: Timestamp.now(),
+          updatedAt: Timestamp.now(),
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      console.warn('Official Creator Community bootstrap notice:', err);
+    } finally {
+      officialCommunityEnsurePromise = null;
+    }
+  })();
+  return officialCommunityEnsurePromise;
+}
+
+async function isActorOfficialCommunityAdmin(
+  actorUid: string,
+  groupData?: Record<string, any> | null
+): Promise<boolean> {
+  if (!actorUid) return false;
+  if (actorUid === OFFICIAL_SOCIALINDIA_UID) return true;
+  if (groupData?.createdBy === actorUid) return true;
+  if (Array.isArray(groupData?.adminIds) && groupData.adminIds.includes(actorUid)) {
+    return true;
+  }
+  const meta = await resolveOfficialSocialIndiaMeta();
+  if (meta.uid === actorUid) return true;
+  const profile = await getChatPartnerProfile(actorUid).catch(() => null);
+  return isOfficialSocialIndiaAccount(profile);
+}
+
+function isLegacyCreatorClubTitle(name?: unknown): boolean {
+  if (typeof name !== 'string') return false;
+  return name.trim().toLowerCase().startsWith('socialindia creator club');
+}
+
+let cachedLegacyCreatorClubDoc: { id: string; data: Record<string, any> } | null | undefined = undefined;
+let legacyCreatorClubMigrationDone = false;
+
+async function findLegacyCreatorClubDoc(): Promise<{ id: string; data: Record<string, any> } | null> {
+  if (cachedLegacyCreatorClubDoc !== undefined) return cachedLegacyCreatorClubDoc;
+  try {
+    for (const candidateName of [OFFICIAL_CREATOR_COMMUNITY_NAME, 'SocialIndia Creator Club']) {
+      const snap = await getDocs(
+        query(collection(db, 'conversations'), where('name', '==', candidateName), limit(5))
+      );
+      const match = snap.docs.find((d) => {
+        const data = d.data() || {};
+        return d.id !== OFFICIAL_CREATOR_COMMUNITY_ID && (data.isGroup === true || d.id.startsWith('grp_'));
+      });
+      if (match) {
+        cachedLegacyCreatorClubDoc = { id: match.id, data: match.data() || {} };
+        return cachedLegacyCreatorClubDoc;
+      }
+    }
+  } catch (err) {
+    console.warn('Legacy creator club lookup notice:', err);
+  }
+  cachedLegacyCreatorClubDoc = null;
+  return null;
+}
+
+async function migrateLegacyCreatorClubMessagesIfAdmin(
+  actorUid: string,
+  legacyIdHint?: string
+): Promise<void> {
+  if (legacyCreatorClubMigrationDone || !actorUid) return;
+  try {
+    const isAdmin = await isActorOfficialCommunityAdmin(actorUid);
+    if (!isAdmin) return;
+    legacyCreatorClubMigrationDone = true;
+
+    await ensureOfficialCreatorCommunityDoc();
+    const canonicalRef = doc(db, 'conversations', OFFICIAL_CREATOR_COMMUNITY_ID);
+    const existingMsgs = await getDocs(
+      query(collection(db, 'conversations', OFFICIAL_CREATOR_COMMUNITY_ID, 'messages'), limit(1))
+    );
+    if (!existingMsgs.empty) return;
+
+    const legacy = legacyIdHint
+      ? { id: legacyIdHint, data: (await getDoc(doc(db, 'conversations', legacyIdHint))).data() || {} }
+      : await findLegacyCreatorClubDoc();
+    if (!legacy || legacy.id === OFFICIAL_CREATOR_COMMUNITY_ID) return;
+
+    const legacyMsgsSnap = await getDocs(
+      query(
+        collection(db, 'conversations', legacy.id, 'messages'),
+        orderBy('createdAt', 'asc'),
+        limit(150)
+      )
+    );
+    if (legacyMsgsSnap.empty) return;
+
+    for (const msgDoc of legacyMsgsSnap.docs) {
+      const msgData = msgDoc.data();
+      await setDoc(
+        doc(db, 'conversations', OFFICIAL_CREATOR_COMMUNITY_ID, 'messages', msgDoc.id),
+        msgData
+      );
+    }
+
+    const patch: Record<string, unknown> = { updatedAt: Timestamp.now() };
+    if (typeof legacy.data?.photoURL === 'string' && legacy.data.photoURL.trim()) {
+      patch.photoURL = legacy.data.photoURL.trim();
+    }
+    if (typeof legacy.data?.lastMessage === 'string' && legacy.data.lastMessage.trim()) {
+      patch.lastMessage = legacy.data.lastMessage.trim();
+    }
+    if (legacy.data?.lastMessageAt) {
+      patch.lastMessageAt = legacy.data.lastMessageAt;
+    }
+    await updateDoc(canonicalRef, patch).catch(() => {});
+  } catch (err) {
+    legacyCreatorClubMigrationDone = false;
+    console.warn('Legacy creator club migration notice:', err);
+  }
+}
+
 export const chatService = {
-  // Local storage cache helpers for instant zero-latency loading
+  // In-memory + localStorage cache helpers for instant zero-latency WhatsApp-style loading
   getCachedSessions(currentUserId: string): ChatSession[] {
+    if (!currentUserId) return [];
+    const mem = memorySessionsCache.get(currentUserId);
+    if (mem) return mem;
     try {
       const saved = localStorage.getItem(`socialindia_chat_sessions_${currentUserId}`);
-      return saved ? JSON.parse(saved) : [];
+      const parsed: ChatSession[] = saved ? JSON.parse(saved) : [];
+      memorySessionsCache.set(currentUserId, parsed);
+      return parsed;
     } catch {
       return [];
     }
   },
 
   setCachedSessions(currentUserId: string, sessions: ChatSession[]): void {
+    if (!currentUserId) return;
+    memorySessionsCache.set(currentUserId, sessions);
+    const compactForStorage = sessions.map((s) =>
+      s.photoURL && s.photoURL.startsWith('data:') && s.photoURL.length > 2048
+        ? { ...s, photoURL: undefined }
+        : s
+    );
+    const storageKey = `socialindia_chat_sessions_${currentUserId}`;
     try {
-      localStorage.setItem(`socialindia_chat_sessions_${currentUserId}`, JSON.stringify(sessions));
-    } catch (e) {
-      console.warn('Error saving chat sessions to cache:', e);
+      localStorage.setItem(storageKey, JSON.stringify(compactForStorage));
+    } catch {
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('socialindia_chat_msgs_')) {
+            localStorage.removeItem(k);
+          }
+        }
+        localStorage.setItem(storageKey, JSON.stringify(compactForStorage));
+      } catch (e) {
+        console.warn('Error saving chat sessions to cache:', e);
+      }
     }
   },
 
   getCachedMessages(userA: string, userB: string): ChatMessage[] {
+    if (!userA || !userB) return [];
+    const key = getChatCacheKey(userA, userB);
+    const mem = memoryMessagesCache.get(key);
+    if (mem) return mem;
     try {
-      const key = getChatCacheKey(userA, userB);
       const saved = localStorage.getItem(key);
-      return saved ? JSON.parse(saved) : [];
+      const parsed: ChatMessage[] = saved ? JSON.parse(saved) : [];
+      memoryMessagesCache.set(key, parsed);
+      return parsed;
     } catch {
       return [];
     }
   },
 
   setCachedMessages(userA: string, userB: string, messages: ChatMessage[]): void {
+    if (!userA || !userB) return;
+    const key = getChatCacheKey(userA, userB);
+    // Keep up to 200 most recent messages in fast RAM cache and up to 80 in localStorage
+    const trimmedMemory = messages.slice(-200);
+    memoryMessagesCache.set(key, trimmedMemory);
+    const trimmedStorage = trimmedMemory.slice(-80);
     try {
-      const key = getChatCacheKey(userA, userB);
-      // Keep up to 200 most recent messages in cache to keep localStorage light & snappy
-      const trimmed = messages.slice(-200);
-      localStorage.setItem(key, JSON.stringify(trimmed));
-    } catch (e) {
-      console.warn('Error saving messages to cache:', e);
+      localStorage.setItem(key, JSON.stringify(trimmedStorage));
+    } catch {
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i);
+          if (k && k !== key && k.startsWith('socialindia_chat_msgs_')) {
+            localStorage.removeItem(k);
+          }
+        }
+        localStorage.setItem(key, JSON.stringify(trimmedStorage.slice(-30)));
+      } catch {
+        // Ignore storage quota limits; memory cache still serves instant navigation
+      }
     }
+  },
+
+  getCachedUnreadBySender(currentUserId: string): { bySender: Record<string, number>; total: number } {
+    if (!currentUserId) return { bySender: {}, total: 0 };
+    const mem = unreadCacheByUser.get(currentUserId);
+    if (mem) return mem;
+    try {
+      const raw = localStorage.getItem(`socialindia_unread_map_${currentUserId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { bySender?: Record<string, number>; total?: number };
+        const value = {
+          bySender: parsed?.bySender || {},
+          total: Number(parsed?.total || 0),
+        };
+        unreadCacheByUser.set(currentUserId, value);
+        return value;
+      }
+    } catch {}
+    return { bySender: {}, total: 0 };
+  },
+
+  async warmUserChats(currentUserId: string): Promise<void> {
+    if (!currentUserId) return;
+    const inflight = warmedChatPromises.get(currentUserId);
+    if (inflight) return inflight;
+    if (warmedChatUids.has(currentUserId)) return;
+    warmedChatUids.add(currentUserId);
+
+    // Pre-hydrate localStorage caches into memory immediately
+    const cachedSessions = this.getCachedSessions(currentUserId);
+    for (const s of cachedSessions.slice(0, 6)) {
+      this.getCachedMessages(currentUserId, s.userId);
+    }
+
+    const sessionSyncKey = `si_legacy_chat_sync_${currentUserId}`;
+    const needLegacyWarm = !legacyDiscoveryCompletedUids.has(currentUserId) && (() => {
+      try {
+        return sessionStorage.getItem(sessionSyncKey) !== '1';
+      } catch {
+        return true;
+      }
+    })();
+
+    const runWarm = async () => {
+      try {
+        const [convSnap, groupSnap, officialMeta, legacySessions] = await Promise.all([
+          getDocs(
+            query(
+              collection(db, 'conversations'),
+              where('participants', 'array-contains', currentUserId)
+            )
+          ),
+          getDocs(
+            query(
+              collection(db, 'groupChats'),
+              where('participants', 'array-contains', currentUserId)
+            )
+          ).catch(() => null),
+          resolveOfficialSocialIndiaMeta(),
+          needLegacyWarm
+            ? this.getChatSessions(currentUserId, false)
+                .then((res) => {
+                  legacyDiscoveryCompletedUids.add(currentUserId);
+                  try {
+                    sessionStorage.setItem(sessionSyncKey, '1');
+                  } catch {}
+                  return res;
+                })
+                .catch(() => [] as ChatSession[])
+            : Promise.resolve([] as ChatSession[]),
+        ]);
+
+        const directSessions: ChatSession[] = [];
+        const groupSessions: ChatSession[] = [];
+        const missingPartnerItems: Array<{
+          partnerId: string;
+          lastMessage?: string;
+          lastMessageTime?: string;
+        }> = [];
+
+        for (const docSnap of convSnap.docs) {
+          const data = docSnap.data();
+          const lastMessageTime = data.lastMessageAt?.toDate
+            ? data.lastMessageAt.toDate().toISOString()
+            : undefined;
+
+          if (data.isGroup === true || docSnap.id.startsWith('grp_')) {
+            if (isOfficialCreatorCommunity(docSnap.id) || isLegacyCreatorClubTitle(data.name)) {
+              continue;
+            }
+            const participants = Array.isArray(data.participants) ? data.participants : [];
+            const createdBy = typeof data.createdBy === 'string' ? data.createdBy : '';
+            const adminIds = Array.isArray(data.adminIds) && data.adminIds.length > 0
+              ? data.adminIds
+              : (createdBy ? [createdBy] : (participants[0] ? [participants[0]] : []));
+            groupSessions.push({
+              userId: docSnap.id,
+              displayName: data.name || 'Group',
+              username: 'group',
+              photoURL: data.photoURL || undefined,
+              description: data.description || '',
+              createdBy,
+              adminIds,
+              isGroup: true,
+              participantIds: participants,
+              lastMessage: data.lastMessage || undefined,
+              lastMessageTime,
+              unreadCount: 0,
+            });
+            continue;
+          }
+
+          const partnerId = (data.participants || []).find((uid: string) => uid !== currentUserId);
+          if (!partnerId) continue;
+
+          const cachedProfile = getCachedChatPartnerProfile(partnerId);
+          if (cachedProfile) {
+            directSessions.push({
+              userId: partnerId,
+              displayName: cachedProfile.displayName || cachedProfile.username || 'User',
+              username: cachedProfile.username || 'user',
+              photoURL: cachedProfile.photoURL,
+              isVerified: isUserVerified(cachedProfile),
+              isOnline: cachedProfile.isOnline,
+              lastSeen: cachedProfile.lastSeen,
+              lastMessage: data.lastMessage || undefined,
+              lastMessageTime,
+              unreadCount: 0,
+            });
+          } else {
+            missingPartnerItems.push({
+              partnerId,
+              lastMessage: data.lastMessage || undefined,
+              lastMessageTime,
+            });
+          }
+        }
+
+        if (groupSnap) {
+          for (const groupDoc of groupSnap.docs) {
+            const data = groupDoc.data();
+            const lastMessageTime = data.lastMessageAt?.toDate
+              ? data.lastMessageAt.toDate().toISOString()
+              : undefined;
+            const participants = Array.isArray(data.participants) ? data.participants : [];
+            const createdBy = typeof data.createdBy === 'string' ? data.createdBy : '';
+            const adminIds = Array.isArray(data.adminIds) && data.adminIds.length > 0
+              ? data.adminIds
+              : (createdBy ? [createdBy] : (participants[0] ? [participants[0]] : []));
+            groupSessions.push({
+              userId: groupDoc.id,
+              displayName: data.name || 'Group',
+              username: 'group',
+              photoURL: data.photoURL || undefined,
+              description: data.description || '',
+              createdBy,
+              adminIds,
+              isGroup: true,
+              participantIds: participants,
+              lastMessage: data.lastMessage || undefined,
+              lastMessageTime,
+              unreadCount: 0,
+            });
+          }
+        }
+
+        if (missingPartnerItems.length > 0) {
+          const fetchedMap = await batchFetchChatPartnerProfiles(
+            missingPartnerItems.map(item => item.partnerId)
+          );
+          missingPartnerItems.forEach((item) => {
+            const profile = fetchedMap.get(item.partnerId);
+            if (!profile) return;
+            directSessions.push({
+              userId: item.partnerId,
+              displayName: profile.displayName || profile.username || 'User',
+              username: profile.username || 'user',
+              photoURL: profile.photoURL,
+              isVerified: isUserVerified(profile),
+              isOnline: profile.isOnline,
+              lastSeen: profile.lastSeen,
+              lastMessage: item.lastMessage,
+              lastMessageTime: item.lastMessageTime,
+              unreadCount: 0,
+            });
+          });
+        }
+
+        if (directSessions.length > 0 || legacySessions.length > 0 || groupSessions.length > 0) {
+          const existingCached = this.getCachedSessions(currentUserId) as ChatSession[];
+          const prevMap = new Map<string, ChatSession>(
+            existingCached.map((s): [string, ChatSession] => [s.userId, s])
+          );
+          legacySessions.forEach((s) => prevMap.set(s.userId, s));
+          directSessions.forEach((s) => {
+            const prev = prevMap.get(s.userId);
+            prevMap.set(s.userId, {
+              ...prev,
+              ...s,
+              lastMessage: s.lastMessage || prev?.lastMessage,
+              lastMessageTime: s.lastMessageTime || prev?.lastMessageTime,
+            });
+          });
+          groupSessions.forEach((s) => prevMap.set(s.userId, s));
+          if (!prevMap.has(OFFICIAL_CREATOR_COMMUNITY_ID)) {
+            prevMap.set(OFFICIAL_CREATOR_COMMUNITY_ID, buildOfficialCommunitySession(officialMeta));
+          }
+          const merged = [...prevMap.values()].sort((a, b) => {
+            if (a.lastMessageTime && b.lastMessageTime) {
+              return new Date(b.lastMessageTime).getTime() - new Date(a.lastMessageTime).getTime();
+            }
+            if (a.lastMessageTime) return -1;
+            if (b.lastMessageTime) return 1;
+            return a.displayName.localeCompare(b.displayName);
+          });
+          this.setCachedSessions(currentUserId, merged);
+        }
+      } catch {
+        // Background warm-up never surfaces errors
+      } finally {
+        warmedChatPromises.delete(currentUserId);
+      }
+    };
+
+    const promise = runWarm();
+    warmedChatPromises.set(currentUserId, promise);
+    return promise;
   },
 
   // Upload chat media (image or video) with Cloudinary and resilient client-side fallback
@@ -177,6 +795,46 @@ export const chatService = {
     );
   },
 
+  async uploadChatAudio(blob: Blob): Promise<string> {
+    const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
+    const file = new File([blob], `voice_${Date.now()}.${ext}`, {
+      type: blob.type || 'audio/webm',
+    });
+
+    try {
+      const { cloudName, preset } = await getCloudinaryConfigAsync();
+      if (cloudName && preset) {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('upload_preset', preset);
+        formData.append('folder', 'socialindia_chats');
+
+        const uploadUrl = `https://api.cloudinary.com/v1_1/${cloudName}/video/upload`;
+        const res = await fetch(uploadUrl, { method: 'POST', body: formData });
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.secure_url) return json.secure_url as string;
+        }
+      }
+    } catch {
+      // Fall back to compact Base64 Data URI
+    }
+
+    if (blob.size <= 750 * 1024) {
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') resolve(reader.result);
+          else reject(new Error('Could not encode audio'));
+        };
+        reader.onerror = () => reject(new Error('Could not read audio blob'));
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    throw new Error('Voice note too long without media CDN.');
+  },
+
   // Create an empty conversation when a user opens a chat.
   async ensureConversation(userA: string, userB: string): Promise<void> {
     if (!userA || !userB || userA === userB) return;
@@ -209,7 +867,18 @@ export const chatService = {
     const cachedDirect = this.getCachedSessions(currentUserId).filter(s => !s.isGroup && !s.isPocket);
     const cachedByUid = new Map<string, ChatSession>(cachedDirect.map(s => [s.userId, s]));
     let directSessions: ChatSession[] = cachedDirect;
-    let legacyDirectSessions: ChatSession[] = [];
+    // Seed legacyDirectSessions from cachedDirect so cached/legacy chats never vanish
+    // while conversations snapshot, batched partner fetches, or legacy discovery resolve.
+    let legacyDirectSessions: ChatSession[] = cachedDirect;
+    const seenConvPartnerIds = new Set<string>();
+    const defaultMeta: OfficialCommunityMeta = cachedOfficialCommunityMeta?.value || {
+      uid: OFFICIAL_SOCIALINDIA_UID,
+      photoURL: '',
+      displayName: 'SocialIndia',
+      account: null,
+    };
+    let officialMeta: OfficialCommunityMeta = defaultMeta;
+    let officialCommunitySession: ChatSession = buildOfficialCommunitySession(defaultMeta);
     let convGroupSessions: ChatSession[] = [];
     let dedicatedGroupSessions: ChatSession[] = [];
     let legacyDiscoveryStarted = false;
@@ -224,7 +893,7 @@ export const chatService = {
       displayName: profile.displayName || profile.username || 'User',
       username: profile.username || 'user',
       photoURL: profile.photoURL,
-      isVerified: 'isVerified' in profile ? profile.isVerified : isUserVerified(profile),
+      isVerified: isUserVerified(profile),
       isOnline: profile.isOnline,
       lastSeen: profile.lastSeen,
       lastMessage: lastMessage || undefined,
@@ -252,9 +921,30 @@ export const chatService = {
       });
 
       const groupMap = new Map<string, ChatSession>();
+      let legacyCreatorClubMatch: ChatSession | null = null;
       [...dedicatedGroupSessions, ...convGroupSessions].forEach(g => {
-        if (g?.userId) groupMap.set(g.userId, g);
+        if (!g?.userId || isOfficialCreatorCommunity(g)) return;
+        if (isLegacyCreatorClubTitle(g.displayName)) {
+          if (!legacyCreatorClubMatch) legacyCreatorClubMatch = g;
+          return;
+        }
+        groupMap.set(g.userId, g);
       });
+      // Always include the Official Creator Community for every existing & new user on the platform
+      const mergedOfficialCommunity: ChatSession = legacyCreatorClubMatch
+        ? {
+            ...officialCommunitySession,
+            photoURL: officialCommunitySession.photoURL || legacyCreatorClubMatch.photoURL,
+            lastMessage: officialCommunitySession.lastMessage || legacyCreatorClubMatch.lastMessage,
+            lastMessageTime: officialCommunitySession.lastMessageTime || legacyCreatorClubMatch.lastMessageTime,
+          }
+        : officialCommunitySession;
+      groupMap.set(OFFICIAL_CREATOR_COMMUNITY_ID, mergedOfficialCommunity);
+
+      if (legacyCreatorClubMatch) {
+        void migrateLegacyCreatorClubMessagesIfAdmin(currentUserId, legacyCreatorClubMatch.userId);
+      }
+
       const merged = [...directMap.values(), ...groupMap.values()].sort((a, b) => {
         if (a.lastMessageTime && b.lastMessageTime) {
           return new Date(b.lastMessageTime).getTime() -
@@ -268,20 +958,77 @@ export const chatService = {
       callback(merged);
     };
 
+    // Publish immediately so every existing & new user sees cached chats + Official Creator Community without delay
+    Promise.resolve().then(() => {
+      publishSessions();
+    });
+
     const runLegacyDiscoveryOnce = () => {
       if (legacyDiscoveryStarted || unsubscribed) return;
       legacyDiscoveryStarted = true;
-      // Run legacy message-based discovery in background without blocking initial UI render
+
+      const inflightWarm = warmedChatPromises.get(currentUserId);
+      if (inflightWarm) {
+        inflightWarm.then(() => {
+          if (unsubscribed) return;
+          const warmedDirect = this.getCachedSessions(currentUserId).filter(s => !s.isGroup && !s.isPocket);
+          if (warmedDirect.length > 0) {
+            legacyDirectSessions = warmedDirect;
+            publishSessions();
+          }
+        }).catch(() => {});
+        return;
+      }
+
+      const sessionSyncKey = `si_legacy_chat_sync_${currentUserId}`;
+      const alreadySyncedSession =
+        legacyDiscoveryCompletedUids.has(currentUserId) ||
+        (() => {
+          try {
+            return sessionStorage.getItem(sessionSyncKey) === '1';
+          } catch {
+            return false;
+          }
+        })();
+      if (alreadySyncedSession && directSessions.length > 0) return;
+
+      // Run legacy discovery in background without blocking or wiping cached chats
       window.setTimeout(() => {
         if (unsubscribed) return;
-        this.getChatSessions(currentUserId)
+        this.getChatSessions(currentUserId, false)
           .then(legacy => {
-            if (unsubscribed || legacy.length === 0) return;
+            legacyDiscoveryCompletedUids.add(currentUserId);
+            try {
+              sessionStorage.setItem(sessionSyncKey, '1');
+            } catch {}
+            if (unsubscribed) return;
             legacyDirectSessions = legacy;
             publishSessions();
+
+            // Quietly backfill missing conversations summary docs so future opens are 100% instant
+            const missingConvs = legacy
+              .filter(item => item.userId && !seenConvPartnerIds.has(item.userId))
+              .slice(0, 15);
+            missingConvs.forEach(item => {
+              seenConvPartnerIds.add(item.userId);
+              const participants = [currentUserId, item.userId].sort();
+              const convRef = doc(db, 'conversations', getConversationId(currentUserId, item.userId));
+              void setDoc(
+                convRef,
+                {
+                  participants,
+                  lastMessage: item.lastMessage || '',
+                  lastMessageAt: item.lastMessageTime
+                    ? Timestamp.fromDate(new Date(item.lastMessageTime))
+                    : Timestamp.now(),
+                  updatedAt: Timestamp.now(),
+                },
+                { merge: true }
+              ).catch(() => {});
+            });
           })
           .catch(() => {});
-      }, 250);
+      }, 20);
     };
 
     const conversationsQuery = query(
@@ -296,6 +1043,11 @@ export const chatService = {
           const nextConvGroups: ChatSession[] = [];
           const nextDirectSessions: ChatSession[] = [];
           const missingPartners: Array<{
+            partnerId: string;
+            lastMessage?: string;
+            lastMessageTime?: string;
+          }> = [];
+          const refreshPartners: Array<{
             partnerId: string;
             lastMessage?: string;
             lastMessageTime?: string;
@@ -334,8 +1086,10 @@ export const chatService = {
               (uid: string) => uid !== currentUserId
             );
             if (!partnerId) continue;
+            seenConvPartnerIds.add(partnerId);
 
-            const cachedProfile = getCachedChatPartnerProfile(partnerId) || cachedByUid.get(partnerId);
+            const cachedUser = getCachedChatPartnerProfile(partnerId);
+            const cachedProfile = cachedUser || cachedByUid.get(partnerId);
             if (cachedProfile) {
               const session = toChatSessionFromProfile(
                 partnerId,
@@ -345,6 +1099,18 @@ export const chatService = {
               );
               cachedByUid.set(partnerId, session);
               nextDirectSessions.push(session);
+
+              // Refresh stale cached partner profiles at most once per TTL window so verification/Pro updates appear without hammering Firestore
+              const lastFreshAt = partnerFreshRefreshAt.get(partnerId) || 0;
+              const isStale = Date.now() - lastFreshAt > PARTNER_CACHE_TTL_MS;
+              if (isStale && (!cachedUser || !session.isVerified)) {
+                partnerFreshRefreshAt.set(partnerId, Date.now());
+                refreshPartners.push({
+                  partnerId,
+                  lastMessage: data.lastMessage || undefined,
+                  lastMessageTime
+                });
+              }
             } else {
               missingPartners.push({
                 partnerId,
@@ -359,12 +1125,17 @@ export const chatService = {
           // Publish immediately with cached/known profiles so UI never stalls
           publishSessions();
 
-          // Fetch only uncached partner profiles in parallel
+          // Fetch uncached & stale partner profiles via single batched 'in' query (~100ms total)
           if (missingPartners.length > 0) {
-            Promise.all(
-              missingPartners.map(async item => {
-                const profile = await getChatPartnerProfile(item.partnerId).catch(() => null);
-                if (!profile) return null;
+            batchFetchChatPartnerProfiles(
+              missingPartners.map(item => item.partnerId),
+              false
+            ).then(fetchedMap => {
+              if (unsubscribed) return;
+              const resolved: ChatSession[] = [];
+              missingPartners.forEach(item => {
+                const profile = fetchedMap.get(item.partnerId);
+                if (!profile) return;
                 const session = toChatSessionFromProfile(
                   item.partnerId,
                   profile,
@@ -372,14 +1143,39 @@ export const chatService = {
                   item.lastMessageTime
                 );
                 cachedByUid.set(item.partnerId, session);
-                return session;
-              })
-            ).then(resolved => {
-              if (unsubscribed) return;
-              const valid = resolved.filter((s): s is ChatSession => s !== null);
-              if (valid.length > 0) {
+                resolved.push(session);
+              });
+              if (resolved.length > 0) {
                 const map = new Map(directSessions.map(s => [s.userId, s]));
-                valid.forEach(s => map.set(s.userId, s));
+                resolved.forEach(s => map.set(s.userId, s));
+                directSessions = [...map.values()];
+                publishSessions();
+              }
+            }).catch(() => {});
+          }
+
+          if (refreshPartners.length > 0) {
+            batchFetchChatPartnerProfiles(
+              refreshPartners.map(item => item.partnerId),
+              true
+            ).then(fetchedMap => {
+              if (unsubscribed) return;
+              const resolved: ChatSession[] = [];
+              refreshPartners.forEach(item => {
+                const profile = fetchedMap.get(item.partnerId);
+                if (!profile) return;
+                const session = toChatSessionFromProfile(
+                  item.partnerId,
+                  profile,
+                  item.lastMessage,
+                  item.lastMessageTime
+                );
+                cachedByUid.set(item.partnerId, session);
+                resolved.push(session);
+              });
+              if (resolved.length > 0) {
+                const map = new Map(directSessions.map(s => [s.userId, s]));
+                resolved.forEach(s => map.set(s.userId, s));
                 directSessions = [...map.values()];
                 publishSessions();
               }
@@ -444,10 +1240,46 @@ export const chatService = {
       }
     );
 
+    // Resolve SocialIndia main account metadata & subscribe directly to Official Creator Community doc
+    void resolveOfficialSocialIndiaMeta().then((meta) => {
+      if (unsubscribed) return;
+      officialMeta = meta;
+      officialCommunitySession = buildOfficialCommunitySession(meta, {
+        name: officialCommunitySession.displayName,
+        description: officialCommunitySession.description,
+        photoURL: officialCommunitySession.photoURL || meta.photoURL,
+        lastMessage: officialCommunitySession.lastMessage,
+      });
+      publishSessions();
+    });
+
+    let lastCommunityData: Record<string, any> | undefined;
+    const officialCommunityRef = doc(db, 'conversations', OFFICIAL_CREATOR_COMMUNITY_ID);
+    const unsubscribeOfficialCommunity = onSnapshot(
+      officialCommunityRef,
+      snapshot => {
+        if (unsubscribed) return;
+        if (!snapshot.exists()) {
+          void ensureOfficialCreatorCommunityDoc();
+          officialCommunitySession = buildOfficialCommunitySession(officialMeta);
+          publishSessions();
+          return;
+        }
+        lastCommunityData = snapshot.data() || {};
+        officialCommunitySession = buildOfficialCommunitySession(officialMeta, lastCommunityData);
+        publishSessions();
+      },
+      err => {
+        console.warn('Official Creator Community listener notice:', err);
+        publishSessions();
+      }
+    );
+
     return () => {
       unsubscribed = true;
       unsubscribeConversations();
       unsubscribeGroups();
+      unsubscribeOfficialCommunity();
     };
   },
 
@@ -563,10 +1395,69 @@ export const chatService = {
     });
   },
 
-  async getGroupDetails(groupId: string): Promise<{
+  async getGroupDetails(groupId: string, actorUid?: string): Promise<{
     group: ChatSession;
     members: User[];
   }> {
+    if (isOfficialCreatorCommunity(groupId)) {
+      const meta = await resolveOfficialSocialIndiaMeta();
+      await ensureOfficialCreatorCommunityDoc();
+      let docData: Record<string, any> = {};
+      try {
+        const snap = await getDoc(doc(db, 'conversations', OFFICIAL_CREATOR_COMMUNITY_ID));
+        if (snap.exists()) docData = snap.data() || {};
+      } catch {}
+
+      const viewerUid = actorUid || auth.currentUser?.uid || '';
+      const viewerIsAdmin = viewerUid
+        ? await isActorOfficialCommunityAdmin(viewerUid, docData)
+        : false;
+
+      const memberMap = new Map<string, User>();
+
+      const officialProfile: User = meta.account || {
+        uid: meta.uid,
+        username: 'socialindia',
+        displayName: meta.displayName || 'SocialIndia',
+        photoURL: meta.photoURL || '',
+        followersCount: 0,
+        followingCount: 0,
+        videosCount: 0,
+        role: 'admin',
+        status: 'active',
+        createdAt: '',
+        updatedAt: '',
+      };
+      memberMap.set(officialProfile.uid, officialProfile);
+
+      if (viewerIsAdmin) {
+        const allUsers = await userService.getAllUsers().catch(() => [] as User[]);
+        for (const u of allUsers) {
+          if (u?.uid && !memberMap.has(u.uid)) {
+            memberMap.set(u.uid, u);
+          }
+        }
+
+        if (viewerUid && !memberMap.has(viewerUid)) {
+          const selfProfile = await getChatPartnerProfile(viewerUid).catch(() => null);
+          if (selfProfile) {
+            memberMap.set(selfProfile.uid, selfProfile);
+          }
+        }
+      }
+
+      const members = viewerIsAdmin ? [...memberMap.values()] : [];
+      const session = buildOfficialCommunitySession(meta, {
+        ...docData,
+        participants: viewerIsAdmin ? members.map((m) => m.uid) : [officialProfile.uid],
+      });
+
+      return {
+        group: session,
+        members,
+      };
+    }
+
     const { data } = await this.resolveGroupDoc(groupId);
     const participantIds: string[] = Array.isArray(data.participants) ? data.participants : [];
     const createdBy = typeof data.createdBy === 'string' ? data.createdBy : '';
@@ -621,6 +1512,9 @@ export const chatService = {
     actorUid: string,
     updates: { name?: string; description?: string; photoURL?: string }
   ): Promise<Partial<ChatSession>> {
+    if (isOfficialCreatorCommunity(groupId)) {
+      await ensureOfficialCreatorCommunityDoc();
+    }
     const { ref, data } = await this.resolveGroupDoc(groupId);
     const participants: string[] = Array.isArray(data.participants) ? data.participants : [];
     const createdBy = typeof data.createdBy === 'string' ? data.createdBy : '';
@@ -628,7 +1522,12 @@ export const chatService = {
       ? data.adminIds
       : (createdBy ? [createdBy] : (participants[0] ? [participants[0]] : []));
 
-    if (!adminIds.includes(actorUid) && createdBy !== actorUid) {
+    if (isOfficialCreatorCommunity(groupId)) {
+      const allowed = await isActorOfficialCommunityAdmin(actorUid, data);
+      if (!allowed) {
+        throw new Error('Only SocialIndia admin can edit this community.');
+      }
+    } else if (!adminIds.includes(actorUid) && createdBy !== actorUid) {
       throw new Error('Only group admins can edit group details.');
     }
 
@@ -641,7 +1540,8 @@ export const chatService = {
       sessionPatch.displayName = cleanName;
     }
     if (typeof updates.description === 'string') {
-      const cleanDesc = updates.description.trim().slice(0, 300);
+      const maxDescLen = isOfficialCreatorCommunity(groupId) ? 600 : 300;
+      const cleanDesc = updates.description.trim().slice(0, maxDescLen);
       patch.description = cleanDesc;
       sessionPatch.description = cleanDesc;
     }
@@ -660,6 +1560,9 @@ export const chatService = {
   },
 
   async addGroupMembers(groupId: string, actorUid: string, newMemberIds: string[]): Promise<string[]> {
+    if (isOfficialCreatorCommunity(groupId)) {
+      throw new Error('All SocialIndia users are automatically included in this community.');
+    }
     const { ref, data } = await this.resolveGroupDoc(groupId);
     const participants: string[] = Array.isArray(data.participants) ? data.participants : [];
     const createdBy = typeof data.createdBy === 'string' ? data.createdBy : '';
@@ -689,6 +1592,9 @@ export const chatService = {
     actorUid: string,
     targetUid: string
   ): Promise<{ participantIds: string[]; adminIds: string[] }> {
+    if (isOfficialCreatorCommunity(groupId)) {
+      throw new Error('Members cannot be manually removed from the Official Creator Community.');
+    }
     const { ref, data } = await this.resolveGroupDoc(groupId);
     const participants: string[] = Array.isArray(data.participants) ? data.participants : [];
     const createdBy = typeof data.createdBy === 'string' ? data.createdBy : '';
@@ -720,6 +1626,9 @@ export const chatService = {
     targetUid: string,
     makeAdmin: boolean
   ): Promise<string[]> {
+    if (isOfficialCreatorCommunity(groupId)) {
+      throw new Error('Official Creator Community admin is fixed to @socialindia.');
+    }
     const { ref, data } = await this.resolveGroupDoc(groupId);
     const participants: string[] = Array.isArray(data.participants) ? data.participants : [];
     const createdBy = typeof data.createdBy === 'string' ? data.createdBy : '';
@@ -754,6 +1663,9 @@ export const chatService = {
     actorUid: string,
     targetUid: string
   ): Promise<string[]> {
+    if (isOfficialCreatorCommunity(groupId)) {
+      throw new Error('Official Creator Community admin cannot be transferred.');
+    }
     const { ref, data } = await this.resolveGroupDoc(groupId);
     const participants: string[] = Array.isArray(data.participants) ? data.participants : [];
     const createdBy = typeof data.createdBy === 'string' ? data.createdBy : '';
@@ -781,6 +1693,9 @@ export const chatService = {
   },
 
   async leaveGroup(groupId: string, actorUid: string): Promise<void> {
+    if (isOfficialCreatorCommunity(groupId)) {
+      throw new Error('Official Creator Community includes all platform users.');
+    }
     const { ref, data } = await this.resolveGroupDoc(groupId);
     const participants: string[] = Array.isArray(data.participants) ? data.participants : [];
     const createdBy = typeof data.createdBy === 'string' ? data.createdBy : '';
@@ -817,6 +1732,8 @@ export const chatService = {
           text: data.text || '',
           mediaUrl: data.mediaUrl || undefined,
           mediaType: data.mediaType || undefined,
+          ...(typeof data.mediaDuration === 'number' ? { mediaDuration: data.mediaDuration } : {}),
+          ...(Array.isArray(data.waveform) ? { waveform: data.waveform } : {}),
           replyTo: data.replyTo || undefined,
           ...(data.clientTempId ? { clientTempId: String(data.clientTempId) } : {}),
           createdAt: data.createdAt?.toDate
@@ -829,6 +1746,8 @@ export const chatService = {
         } as ChatMessage;
       });
 
+    let checkedLegacyFallback = false;
+
     const attachCollectionListener = (colName: 'conversations' | 'groupChats') => {
       if (unsubscribed) return;
       const messagesQuery = query(
@@ -840,6 +1759,26 @@ export const chatService = {
         messagesQuery,
         snapshot => {
           const mapped = mapSnapshot(snapshot).reverse();
+          if (mapped.length === 0 && isOfficialCreatorCommunity(groupId) && !checkedLegacyFallback) {
+            checkedLegacyFallback = true;
+            void findLegacyCreatorClubDoc().then(async (legacy) => {
+              if (unsubscribed || !legacy) return;
+              void migrateLegacyCreatorClubMessagesIfAdmin(cacheOwnerId, legacy.id);
+              try {
+                const legacySnap = await getDocs(
+                  query(
+                    collection(db, 'conversations', legacy.id, 'messages'),
+                    orderBy('createdAt', 'desc'),
+                    limit(150)
+                  )
+                );
+                if (unsubscribed || legacySnap.empty) return;
+                const legacyMsgs = mapSnapshot(legacySnap).reverse();
+                this.setCachedMessages(cacheOwnerId, groupId, legacyMsgs);
+                callback(legacyMsgs);
+              } catch {}
+            });
+          }
           this.setCachedMessages(cacheOwnerId, groupId, mapped);
           callback(mapped);
         },
@@ -869,12 +1808,22 @@ export const chatService = {
     senderDisplayName: string,
     text: string,
     mediaUrl?: string,
-    mediaType?: 'image' | 'video',
+    mediaType?: 'image' | 'video' | 'sticker' | 'gif' | 'audio',
     replyTo?: ChatMessage['replyTo'],
-    clientTempId?: string
+    clientTempId?: string,
+    audioMeta?: { duration: number; waveform: number[] }
   ): Promise<string> {
     const trimmedText = text.trim();
     if (!trimmedText && !mediaUrl) return '';
+
+    if (isOfficialCreatorCommunity(groupId)) {
+      await ensureOfficialCreatorCommunityDoc();
+      const allowed = await isActorOfficialCommunityAdmin(senderId);
+      if (!allowed) {
+        throw new Error('Only SocialIndia admin can send messages in this community.');
+      }
+    }
+
     const payload: Record<string, unknown> = {
       senderId,
       senderDisplayName,
@@ -883,6 +1832,10 @@ export const chatService = {
     };
     if (mediaUrl) payload.mediaUrl = mediaUrl;
     if (mediaType) payload.mediaType = mediaType;
+    if (audioMeta) {
+      payload.mediaDuration = audioMeta.duration;
+      payload.waveform = audioMeta.waveform;
+    }
     if (replyTo) payload.replyTo = replyTo;
     if (clientTempId) payload.clientTempId = clientTempId;
 
@@ -890,8 +1843,15 @@ export const chatService = {
       const messagesRef = collection(db, colName, groupId, 'messages');
       const messageRef = await addDoc(messagesRef, payload);
       try {
+        const mediaLabel =
+          mediaType === 'image' ? '📷 Photo'
+          : mediaType === 'video' ? '🎥 Video'
+          : mediaType === 'audio' ? '🎤 Voice message'
+          : mediaType === 'sticker' ? '🌟 Sticker'
+          : mediaType === 'gif' ? '🎞️ GIF'
+          : 'Attachment';
         await updateDoc(doc(db, colName, groupId), {
-          lastMessage: trimmedText || (mediaType === 'image' ? '📷 Photo' : '🎥 Video'),
+          lastMessage: trimmedText || mediaLabel,
           lastMessageAt: Timestamp.now(),
           updatedAt: Timestamp.now()
         });
@@ -927,6 +1887,8 @@ export const chatService = {
       text: raw?.text || '',
       mediaUrl: raw?.mediaUrl || undefined,
       mediaType: raw?.mediaType || undefined,
+      ...(typeof raw?.mediaDuration === 'number' ? { mediaDuration: raw.mediaDuration } : {}),
+      ...(Array.isArray(raw?.waveform) ? { waveform: raw.waveform } : {}),
       replyTo: raw?.replyTo || undefined,
       createdAt: raw?.createdAt?.toDate
         ? raw.createdAt.toDate().toISOString()
@@ -1017,9 +1979,10 @@ export const chatService = {
     userId: string,
     text: string,
     mediaUrl?: string,
-    mediaType?: 'image' | 'video',
+    mediaType?: 'image' | 'video' | 'sticker' | 'gif' | 'audio',
     replyTo?: ChatMessage['replyTo'],
-    clientTempId?: string
+    clientTempId?: string,
+    audioMeta?: { duration: number; waveform: number[] }
   ): Promise<string> {
     const trimmedText = text.trim();
     if (!trimmedText && !mediaUrl) return '';
@@ -1043,6 +2006,10 @@ export const chatService = {
     };
     if (mediaUrl) payload.mediaUrl = mediaUrl;
     if (mediaType) payload.mediaType = mediaType;
+    if (audioMeta) {
+      payload.mediaDuration = audioMeta.duration;
+      payload.waveform = audioMeta.waveform;
+    }
     if (cleanReplyTo) payload.replyTo = cleanReplyTo;
     if (clientTempId) payload.clientTempId = clientTempId;
 
@@ -1054,6 +2021,7 @@ export const chatService = {
       text: trimmedText,
       ...(mediaUrl ? { mediaUrl } : {}),
       ...(mediaType ? { mediaType } : {}),
+      ...(audioMeta ? { mediaDuration: audioMeta.duration, waveform: audioMeta.waveform } : {}),
       ...(cleanReplyTo ? { replyTo: cleanReplyTo } : {}),
       ...(clientTempId ? { clientTempId } : {}),
       createdAt: nowIso,
@@ -1102,6 +2070,10 @@ export const chatService = {
   async editGroupMessage(groupId: string, messageId: string, senderId: string, text: string): Promise<string> {
     const trimmedText = text.trim();
     if (!trimmedText) throw new Error('Message text cannot be empty.');
+    if (isOfficialCreatorCommunity(groupId)) {
+      const allowed = await isActorOfficialCommunityAdmin(senderId);
+      if (!allowed) throw new Error('Only SocialIndia admin can edit messages in this community.');
+    }
     const colName = groupId.startsWith('grp_') ? 'conversations' : 'groupChats';
     const tryEdit = async (targetCol: 'conversations' | 'groupChats') => {
       const messageRef = doc(db, targetCol, groupId, 'messages', messageId);
@@ -1124,6 +2096,10 @@ export const chatService = {
   },
 
   async deleteGroupMessage(groupId: string, messageId: string, senderId: string): Promise<void> {
+    if (isOfficialCreatorCommunity(groupId)) {
+      const allowed = await isActorOfficialCommunityAdmin(senderId);
+      if (!allowed) throw new Error('Only SocialIndia admin can delete messages in this community.');
+    }
     const colName = groupId.startsWith('grp_') ? 'conversations' : 'groupChats';
     const tryDelete = async (targetCol: 'conversations' | 'groupChats') => {
       const messageRef = doc(db, targetCol, groupId, 'messages', messageId);
@@ -1229,9 +2205,10 @@ export const chatService = {
     receiverId: string, 
     text: string,
     mediaUrl?: string,
-    mediaType?: 'image' | 'video',
+    mediaType?: 'image' | 'video' | 'sticker' | 'gif' | 'audio',
     replyTo?: ChatMessage['replyTo'],
-    clientTempId?: string
+    clientTempId?: string,
+    audioMeta?: { duration: number; waveform: number[] }
   ): Promise<string> {
     const trimmedText = text.trim();
     if (!trimmedText && !mediaUrl) return '';
@@ -1243,6 +2220,7 @@ export const chatService = {
       text: trimmedText,
       mediaUrl: mediaUrl || undefined,
       mediaType: mediaType || undefined,
+      ...(audioMeta ? { mediaDuration: audioMeta.duration, waveform: audioMeta.waveform } : {}),
       replyTo: replyTo || undefined,
       ...(clientTempId ? { clientTempId } : {}),
       createdAt: new Date().toISOString(),
@@ -1260,6 +2238,10 @@ export const chatService = {
 
     if (mediaUrl) docPayload.mediaUrl = mediaUrl;
     if (mediaType) docPayload.mediaType = mediaType;
+    if (audioMeta) {
+      docPayload.mediaDuration = audioMeta.duration;
+      docPayload.waveform = audioMeta.waveform;
+    }
     if (replyTo) docPayload.replyTo = replyTo;
     if (clientTempId) docPayload.clientTempId = clientTempId;
 
@@ -1276,7 +2258,10 @@ export const chatService = {
             participants,
             lastMessage: trimmedText || (
               mediaType === 'image' ? '📷 Photo' :
-              mediaType === 'video' ? '🎥 Video' : 'Attachment'
+              mediaType === 'video' ? '🎥 Video' :
+              mediaType === 'audio' ? '🎤 Voice message' :
+              mediaType === 'sticker' ? '🌟 Sticker' :
+              mediaType === 'gif' ? '🎞️ GIF' : 'Attachment'
             ),
             lastMessageAt: Timestamp.now(),
             updatedAt: Timestamp.now()
@@ -1361,6 +2346,8 @@ export const chatService = {
               text: data.text || '',
               mediaUrl: data.mediaUrl || undefined,
               mediaType: data.mediaType || undefined,
+              ...(typeof data.mediaDuration === 'number' ? { mediaDuration: data.mediaDuration } : {}),
+              ...(Array.isArray(data.waveform) ? { waveform: data.waveform } : {}),
               replyTo: data.replyTo || undefined,
               ...(data.clientTempId ? { clientTempId: String(data.clientTempId) } : {}),
               createdAt,
@@ -1405,7 +2392,7 @@ export const chatService = {
   },
 
   // Retrieve list of chat sessions (users whom the current user has chatted with, or can chat with)
-  async getChatSessions(currentUserId: string): Promise<ChatSession[]> {
+  async getChatSessions(currentUserId: string, persistCache = true): Promise<ChatSession[]> {
     // 1. Conversation partners are discovered from this user's messages.
     // 2. Fetch only messages involving the current user.
     let allMsgs: any[] = [];
@@ -1443,37 +2430,50 @@ export const chatService = {
       if (cached.length > 0) return cached;
     }
 
-    // 3. Fetch profiles only for users who have exchanged messages.
-    const partnerIds = [...new Set(
-      allMsgs
-        .map(m => m.senderId === currentUserId ? m.receiverId : m.senderId)
-        .filter((uid): uid is string => Boolean(uid) && uid !== currentUserId)
-    )];
+    // 3. Single-pass O(M) aggregation per partner + single batched profile lookup
+    const partnerSummary = new Map<string, { lastMsg: any; unread: number }>();
+    for (const m of allMsgs) {
+      const partnerId = m.senderId === currentUserId ? m.receiverId : m.senderId;
+      if (!partnerId || partnerId === currentUserId) continue;
+      let entry = partnerSummary.get(partnerId);
+      if (!entry) {
+        entry = { lastMsg: m, unread: 0 };
+        partnerSummary.set(partnerId, entry);
+      }
+      if (m.senderId === partnerId && !m.read) {
+        entry.unread += 1;
+      }
+    }
 
-    const profileResults = await Promise.all(
-      partnerIds.map(uid => getChatPartnerProfile(uid))
-    );
+    const partnerIds = [...partnerSummary.keys()];
+    const profileMap = await batchFetchChatPartnerProfiles(partnerIds);
+    const otherUsers: User[] = partnerIds
+      .map(uid => profileMap.get(uid))
+      .filter((user): user is User => Boolean(user));
 
-    const otherUsers: User[] = profileResults.filter(
-      (user): user is User => user !== null
+    const cachedSessions = this.getCachedSessions(currentUserId);
+    const cachedByUid = new Map<string, ChatSession>(
+      cachedSessions.map(cs => [cs.userId, cs])
     );
 
     const sessions: ChatSession[] = [];
 
     for (const user of otherUsers) {
-      // Find messages between currentUser and this user
-      const userMsgs = allMsgs.filter(m => 
-        (m.senderId === currentUserId && m.receiverId === user.uid) ||
-        (m.senderId === user.uid && m.receiverId === currentUserId)
-      );
-
-      const lastMsg = userMsgs[0]; // Since messages are ordered desc, the first is the latest
-      const unread = userMsgs.filter(m => m.senderId === user.uid && !m.read).length;
+      const summary = partnerSummary.get(user.uid);
+      const lastMsg = summary?.lastMsg;
+      const unread = summary?.unread || 0;
 
       const lastPreview = lastMsg
-        ? (lastMsg.text || (lastMsg.mediaType === 'image' ? '📷 Photo' : lastMsg.mediaType === 'video' ? '🎥 Video' : 'Attachment'))
+        ? (lastMsg.text || (
+          lastMsg.mediaType === 'image' ? '📷 Photo' :
+          lastMsg.mediaType === 'video' ? '🎥 Video' :
+          lastMsg.mediaType === 'audio' ? '🎤 Voice message' :
+          lastMsg.mediaType === 'sticker' ? '🌟 Sticker' :
+          lastMsg.mediaType === 'gif' ? '🎞️ GIF' : 'Attachment'
+        ))
         : undefined;
 
+      const cachedMatch = cachedByUid.get(user.uid);
       sessions.push({
         userId: user.uid,
         displayName: user.displayName,
@@ -1482,25 +2482,15 @@ export const chatService = {
         isVerified: isUserVerified(user),
         isOnline: user.isOnline,
         lastSeen: user.lastSeen,
-        lastMessage: lastPreview,
-        lastMessageTime: lastMsg ? lastMsg.createdAt : undefined,
+        lastMessage: lastPreview || cachedMatch?.lastMessage,
+        lastMessageTime: lastMsg ? lastMsg.createdAt : cachedMatch?.lastMessageTime,
         unreadCount: unread
       });
     }
 
-    // If Firestore message list was empty, check if we have cached sessions with messages
-    const cachedSessions = this.getCachedSessions(currentUserId);
+    // If Firestore message list was empty, preserve cached direct sessions
     if (sessions.length === 0 && cachedSessions.length > 0) {
       return cachedSessions;
-    }
-
-    // Merge cached conversation previews if available
-    for (const s of sessions) {
-      const cachedMatch = cachedSessions.find(cs => cs.userId === s.userId);
-      if (cachedMatch && !s.lastMessage && cachedMatch.lastMessage) {
-        s.lastMessage = cachedMatch.lastMessage;
-        s.lastMessageTime = cachedMatch.lastMessageTime;
-      }
     }
 
     // Sort active conversations to the top
@@ -1513,7 +2503,21 @@ export const chatService = {
       return a.displayName.localeCompare(b.displayName);
     });
 
-    this.setCachedSessions(currentUserId, sorted);
+    if (persistCache) {
+      // Preserve existing group/community sessions instead of overwriting them
+      const mergedMap = new Map<string, ChatSession>(
+        cachedSessions.filter(s => s.isGroup || s.isPocket).map(s => [s.userId, s])
+      );
+      sorted.forEach(s => mergedMap.set(s.userId, s));
+      this.setCachedSessions(currentUserId, [...mergedMap.values()].sort((a, b) => {
+        if (a.lastMessageTime && b.lastMessageTime) {
+          return new Date(b.lastMessageTime).getTime() - new Date(a.lastMessageTime).getTime();
+        }
+        if (a.lastMessageTime) return -1;
+        if (b.lastMessageTime) return 1;
+        return a.displayName.localeCompare(b.displayName);
+      }));
+    }
     return sorted;
   },
 
@@ -1570,7 +2574,7 @@ export const chatService = {
     this.setCachedMessages(userA, userB, []);
   },
 
-  // Listen to unread incoming direct message counts grouped by senderId and total
+  // Listen to unread incoming direct message counts grouped by senderId and total (multiplexed per user)
   listenToUnreadBySender(
     currentUserId: string,
     callback: (countsBySender: Record<string, number>, totalUnread: number) => void
@@ -1580,62 +2584,92 @@ export const chatService = {
       return () => {};
     }
 
-    let unsubscribed = false;
-    let activeUnsub: (() => void) | null = null;
+    // Immediately emit cached counts synchronously for 0ms UI badges
+    const cached = this.getCachedUnreadBySender(currentUserId);
+    callback(cached.bySender, cached.total);
 
-    const handleSnapshot = (snapshot: any) => {
-      const countsBySender: Record<string, number> = {};
-      let totalUnread = 0;
+    let entry = sharedUnreadSubscriptions.get(currentUserId);
+    if (!entry) {
+      const listeners = new Set<(countsBySender: Record<string, number>, totalUnread: number) => void>();
+      let unsubscribed = false;
+      let activeUnsub: (() => void) | null = null;
 
-      for (const docSnap of snapshot.docs) {
-        const data = docSnap.data();
-        const senderId = typeof data.senderId === 'string' ? data.senderId : '';
-        if (data.read !== true && senderId && senderId !== currentUserId) {
-          countsBySender[senderId] = (countsBySender[senderId] || 0) + 1;
-          totalUnread += 1;
+      const handleSnapshot = (snapshot: any) => {
+        const countsBySender: Record<string, number> = {};
+        let totalUnread = 0;
+
+        for (const docSnap of snapshot.docs) {
+          const data = docSnap.data();
+          const senderId = typeof data.senderId === 'string' ? data.senderId : '';
+          if (data.read !== true && senderId && senderId !== currentUserId) {
+            countsBySender[senderId] = (countsBySender[senderId] || 0) + 1;
+            totalUnread += 1;
+          }
         }
-      }
 
-      callback(countsBySender, totalUnread);
-    };
+        const nextCache = { bySender: countsBySender, total: totalUnread };
+        unreadCacheByUser.set(currentUserId, nextCache);
+        try {
+          localStorage.setItem(`socialindia_unread_map_${currentUserId}`, JSON.stringify(nextCache));
+        } catch {}
 
-    const attachFallbackListener = () => {
-      if (unsubscribed) return;
-      const fallbackQ = query(
+        listeners.forEach(fn => fn(countsBySender, totalUnread));
+      };
+
+      const attachFallbackListener = () => {
+        if (unsubscribed) return;
+        const fallbackQ = query(
+          collection(db, 'chats'),
+          where('receiverId', '==', currentUserId)
+        );
+        activeUnsub = onSnapshot(
+          fallbackQ,
+          handleSnapshot,
+          err => {
+            console.warn('Unread chat count listener failed:', err);
+          }
+        );
+      };
+
+      const unreadOnlyQ = query(
         collection(db, 'chats'),
-        where('receiverId', '==', currentUserId)
+        where('receiverId', '==', currentUserId),
+        where('read', '==', false)
       );
+
       activeUnsub = onSnapshot(
-        fallbackQ,
+        unreadOnlyQ,
         handleSnapshot,
         err => {
+          if ((err as any)?.code === 'failed-precondition') {
+            if (activeUnsub) activeUnsub();
+            attachFallbackListener();
+            return;
+          }
           console.warn('Unread chat count listener failed:', err);
         }
       );
-    };
 
-    const unreadOnlyQ = query(
-      collection(db, 'chats'),
-      where('receiverId', '==', currentUserId),
-      where('read', '==', false)
-    );
-
-    activeUnsub = onSnapshot(
-      unreadOnlyQ,
-      handleSnapshot,
-      err => {
-        if ((err as any)?.code === 'failed-precondition') {
+      entry = {
+        listeners,
+        unsubscribeFirestore: () => {
+          unsubscribed = true;
           if (activeUnsub) activeUnsub();
-          attachFallbackListener();
-          return;
-        }
-        console.warn('Unread chat count listener failed:', err);
-      }
-    );
+        },
+      };
+      sharedUnreadSubscriptions.set(currentUserId, entry);
+    }
+
+    entry.listeners.add(callback);
 
     return () => {
-      unsubscribed = true;
-      if (activeUnsub) activeUnsub();
+      const current = sharedUnreadSubscriptions.get(currentUserId);
+      if (!current) return;
+      current.listeners.delete(callback);
+      if (current.listeners.size === 0) {
+        current.unsubscribeFirestore();
+        sharedUnreadSubscriptions.delete(currentUserId);
+      }
     };
   },
 

@@ -13,8 +13,9 @@ import {
   applySeoMetadata,
 } from './utils/seo';
 
-// Eager Home for 0ms YouTube-style initial boot
+// Eager Home and Downloads for 0ms YouTube-style initial boot & guaranteed offline access
 import { Home } from './pages/Home';
+import { Downloads } from './pages/Downloads';
 
 const CHUNK_RELOAD_GUARD_KEY = 'socialindia_chunk_reload_at';
 
@@ -86,7 +87,6 @@ const Settings = lazyWithRetry(() => import('./pages/Settings').then(m => ({ def
 const AdminPanel = lazyWithRetry(() => import('./pages/Admin').then(m => ({ default: m.AdminPanel })));
 const HelpPage = lazyWithRetry(() => import('./pages/Help').then(m => ({ default: m.HelpPage })));
 const FeedbackPage = lazyWithRetry(() => import('./pages/Feedback').then(m => ({ default: m.FeedbackPage })));
-const Downloads = lazyWithRetry(() => import('./pages/Downloads').then(m => ({ default: m.Downloads })));
 const AboutPage = lazyWithRetry(() => import('./pages/About').then(m => ({ default: m.AboutPage })));
 const UploadPage = lazyWithRetry(() => import('./pages/Upload').then(m => ({ default: m.UploadPage })));
 const AdvertisingPage = lazyWithRetry(() => import('./pages/Advertising').then(m => ({ default: m.AdvertisingPage })));
@@ -220,6 +220,32 @@ const RouteFallback: React.FC<{ path?: string }> = ({ path }) => {
 
 function MainAppContent() {
   const { route, navigate } = useRouter();
+
+  // YouTube-style offline launch: open Downloads directly when starting the app offline on Home
+  useEffect(() => {
+    if (typeof window !== 'undefined' && !navigator.onLine && route.path === 'home') {
+      try {
+        window.history.replaceState(null, '', '/downloads');
+        window.dispatchEvent(new Event('socialindia:routechange'));
+      } catch {
+        navigate('downloads');
+      }
+    }
+    // Only evaluate on initial launch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Warm Watch, Shorts, Chat, and MobileMenu chunks while online so transitions & offline playback never stall
+  useEffect(() => {
+    if (typeof window === 'undefined' || !navigator.onLine) return;
+    const timer = window.setTimeout(() => {
+      void import('./pages/Watch').catch(() => {});
+      void import('./pages/Shorts').catch(() => {});
+      void import('./pages/Chat').catch(() => {});
+      void import('./pages/MobileMenu').catch(() => {});
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Scroll to top on route change, EXCEPT when returning to Home (preserves Home scroll position like YouTube)
   useEffect(() => {
