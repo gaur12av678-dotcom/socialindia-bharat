@@ -169,11 +169,11 @@ const ShortSearchCard: React.FC<{ video: Video }> = ({ video }) => {
 
   return (
     <a 
-      href={`/shorts/${encodeURIComponent(video.videoId)}`}
+      href={`/clips/${encodeURIComponent(video.videoId)}`}
       onClick={(e) => {
         if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
           e.preventDefault();
-          navigate('shorts', video.videoId);
+          navigate('clips', video.videoId);
         }
       }}
       className="group relative flex flex-col cursor-pointer transition-transform hover:-translate-y-1"

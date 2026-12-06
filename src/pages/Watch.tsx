@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useRouter } from '../hooks/useRouter';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { useRouter, buildRoutePath } from '../hooks/useRouter';
 import { useApp } from '../context/AppContext';
 import { videoService } from '../services/videoService';
 import { userService } from '../services/userService';
@@ -249,6 +249,7 @@ export const Watch: React.FC = () => {
   const [isDownloaded, setIsDownloaded] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
+  const [saveModalVideo, setSaveModalVideo] = useState<Video | null>(null);
   const [isTheaterMode, setIsTheaterMode] = useState(false);
   const isPlaylistPlayback = Boolean(route.searchParams?.list);
   const [seekToTime, setSeekToTime] = useState<number | undefined>(() => {
@@ -359,8 +360,41 @@ export const Watch: React.FC = () => {
     }
   }, [currentUser?.uid]);
 
-  // Active Playlist Queue State (YouTube Style) with 0ms instant cache display
+  // Active Playlist Queue State (YouTube Style) with 0ms instant cache display & real Fisher-Yates Shuffle
   const playlistId = route.searchParams?.list;
+  const playlistShuffleParam = route.searchParams?.shuffle === '1' || route.searchParams?.shuffle === 'true';
+
+  const readStoredShuffleIds = (plId?: string): string[] => {
+    if (!plId || typeof window === 'undefined') return [];
+    try {
+      const raw = sessionStorage.getItem(`si_playlist_shuffle_${plId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.filter((id): id is string => typeof id === 'string');
+      }
+    } catch {}
+    return [];
+  };
+
+  const writeStoredShuffleIds = (plId: string, ids: string[]) => {
+    if (!plId || typeof window === 'undefined') return;
+    try {
+      sessionStorage.setItem(`si_playlist_shuffle_${plId}`, JSON.stringify(ids));
+    } catch {}
+  };
+
+  const buildFisherYatesOrder = (ids: string[], keepFirstId?: string): string[] => {
+    const unique = Array.from(new Set(ids.filter(Boolean)));
+    const rest = keepFirstId && unique.includes(keepFirstId)
+      ? unique.filter(id => id !== keepFirstId)
+      : unique;
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    return keepFirstId && unique.includes(keepFirstId) ? [keepFirstId, ...rest] : rest;
+  };
+
   const [activePlaylist, setActivePlaylist] = useState<Playlist | null>(() => {
     return playlistId ? playlistService.getCachedPlaylist(playlistId) : null;
   });
@@ -373,8 +407,26 @@ export const Watch: React.FC = () => {
       .filter((v): v is Video => v !== null && v !== undefined);
   });
   const [isPlaylistLoop, setIsPlaylistLoop] = useState(false);
-  const [isPlaylistShuffle, setIsPlaylistShuffle] = useState(false);
+  const [isPlaylistShuffle, setIsPlaylistShuffle] = useState<boolean>(() => Boolean(playlistShuffleParam));
+  const [shuffledOrderIds, setShuffledOrderIds] = useState<string[]>(() =>
+    playlistId && playlistShuffleParam ? readStoredShuffleIds(playlistId) : []
+  );
   const [isPlaylistPanelOpen, setIsPlaylistPanelOpen] = useState(true);
+
+  useEffect(() => {
+    if (!playlistId) {
+      setIsPlaylistShuffle(false);
+      setShuffledOrderIds([]);
+      return;
+    }
+    if (playlistShuffleParam) {
+      setIsPlaylistShuffle(true);
+      const stored = readStoredShuffleIds(playlistId);
+      if (stored.length > 0) {
+        setShuffledOrderIds(stored);
+      }
+    }
+  }, [playlistId, playlistShuffleParam]);
 
   // Load Playlist details & videos if playlistId is present (parallel non-blocking)
   useEffect(() => {
@@ -399,7 +451,7 @@ export const Watch: React.FC = () => {
       }
     }
 
-    playlistService.getPlaylistWithVideos(playlistId).then(({ playlist, videos }) => {
+    playlistService.getPlaylistWithVideos(playlistId, true).then(({ playlist, videos }) => {
       if (isMounted) {
         if (playlist) {
           setActivePlaylist(playlist);
@@ -430,30 +482,109 @@ export const Watch: React.FC = () => {
     return () => { isMounted = false; };
   }, [playlistId]);
 
-  // Current Playlist Navigation Logic
-  const currentPlaylistIndex = playlistVideos.findIndex(v => v.videoId === videoId);
-  const hasNextPlaylistVideo = playlistVideos.length > 1 && (
-    (currentPlaylistIndex >= 0 && currentPlaylistIndex < playlistVideos.length - 1) || isPlaylistLoop
+  // Keep shuffled order reconciled whenever playlistVideos load while Shuffle is active
+  useEffect(() => {
+    if (!playlistId || !isPlaylistShuffle || playlistVideos.length === 0) return;
+    const allIds = playlistVideos.map(v => v.videoId);
+    const allSet = new Set(allIds);
+    const stored = shuffledOrderIds.length > 0 ? shuffledOrderIds : readStoredShuffleIds(playlistId);
+    const validExisting = stored.filter(id => allSet.has(id));
+    const missingIds = allIds.filter(id => !validExisting.includes(id));
+
+    let nextOrder: string[];
+    if (validExisting.length === 0) {
+      nextOrder = buildFisherYatesOrder(allIds, videoId);
+    } else if (missingIds.length > 0) {
+      nextOrder = [...validExisting, ...buildFisherYatesOrder(missingIds)];
+    } else {
+      nextOrder = validExisting;
+    }
+
+    const changed =
+      nextOrder.length !== shuffledOrderIds.length ||
+      nextOrder.some((id, idx) => shuffledOrderIds[idx] !== id);
+    if (changed) {
+      setShuffledOrderIds(nextOrder);
+      writeStoredShuffleIds(playlistId, nextOrder);
+    }
+  }, [playlistId, isPlaylistShuffle, playlistVideos, videoId]);
+
+  const orderedPlaylistVideos = useMemo(() => {
+    if (!isPlaylistShuffle || playlistVideos.length <= 1 || shuffledOrderIds.length === 0) {
+      return playlistVideos;
+    }
+    const videoById = new Map(playlistVideos.map(v => [v.videoId, v]));
+    const ordered: Video[] = [];
+    const seen = new Set<string>();
+    for (const id of shuffledOrderIds) {
+      const vid = videoById.get(id);
+      if (vid && !seen.has(id)) {
+        ordered.push(vid);
+        seen.add(id);
+      }
+    }
+    for (const vid of playlistVideos) {
+      if (!seen.has(vid.videoId)) {
+        ordered.push(vid);
+      }
+    }
+    return ordered;
+  }, [isPlaylistShuffle, playlistVideos, shuffledOrderIds]);
+
+  const handleTogglePlaylistShuffle = () => {
+    if (!playlistId) return;
+    const nextShuffle = !isPlaylistShuffle;
+    if (nextShuffle) {
+      const nextOrder = buildFisherYatesOrder(
+        playlistVideos.map(v => v.videoId),
+        videoId
+      );
+      setShuffledOrderIds(nextOrder);
+      writeStoredShuffleIds(playlistId, nextOrder);
+      setIsPlaylistShuffle(true);
+      try {
+        window.history.replaceState(null, '', buildRoutePath('watch', videoId, { list: playlistId, shuffle: '1' }));
+      } catch {}
+    } else {
+      try {
+        sessionStorage.removeItem(`si_playlist_shuffle_${playlistId}`);
+      } catch {}
+      setShuffledOrderIds([]);
+      setIsPlaylistShuffle(false);
+      try {
+        window.history.replaceState(null, '', buildRoutePath('watch', videoId, { list: playlistId }));
+      } catch {}
+    }
+  };
+
+  const playlistNavParams = playlistId
+    ? (isPlaylistShuffle ? { list: playlistId, shuffle: '1' } : { list: playlistId })
+    : undefined;
+
+  // Current Playlist Navigation Logic (uses shuffled order when Shuffle is ON)
+  const currentPlaylistIndex = orderedPlaylistVideos.findIndex(v => v.videoId === videoId);
+  const hasNextPlaylistVideo = orderedPlaylistVideos.length > 1 && (
+    (currentPlaylistIndex >= 0 && currentPlaylistIndex < orderedPlaylistVideos.length - 1) || isPlaylistLoop
   );
   const nextPlaylistVideo = currentPlaylistIndex >= 0
-    ? (currentPlaylistIndex < playlistVideos.length - 1
-        ? playlistVideos[currentPlaylistIndex + 1]
-        : (isPlaylistLoop ? playlistVideos[0] : null))
-    : (playlistVideos.length > 0 ? playlistVideos[0] : null);
+    ? (currentPlaylistIndex < orderedPlaylistVideos.length - 1
+        ? orderedPlaylistVideos[currentPlaylistIndex + 1]
+        : (isPlaylistLoop ? orderedPlaylistVideos[0] : null))
+    : (orderedPlaylistVideos.length > 0 ? orderedPlaylistVideos[0] : null);
 
   const handlePlayNextInPlaylist = () => {
     if (nextPlaylistVideo) {
-      navigate('watch', nextPlaylistVideo.videoId, playlistId ? { list: playlistId } : undefined);
+      navigate('watch', nextPlaylistVideo.videoId, playlistNavParams);
     }
   };
 
   const previousPlaylistVideo = currentPlaylistIndex > 0
-    ? playlistVideos[currentPlaylistIndex - 1]
-    : (isPlaylistLoop && playlistVideos.length > 0 ? playlistVideos[playlistVideos.length - 1] : null);
+    ? orderedPlaylistVideos[currentPlaylistIndex - 1]
+    : (isPlaylistLoop && orderedPlaylistVideos.length > 0 ? orderedPlaylistVideos[orderedPlaylistVideos.length - 1] : null);
 
   const handlePlayPreviousInPlaylist = () => {
     if (previousPlaylistVideo) {
-      navigate('watch', previousPlaylistVideo.videoId, playlistId ? { list: playlistId } : undefined);
+      navigate('watch', previousPlaylistVideo.videoId, playlistNavParams);
     }
   };
 
@@ -808,7 +939,9 @@ export const Watch: React.FC = () => {
 
     // Synchronous instant state from local cache before async revalidation (prevents Follow reset flash on reload)
     setLiked(likeService.hasLikedSync(videoId, activeUid));
-    setSaved(savedVideoService.isSavedSync(activeUid, videoId));
+    const cachedPlaylists = playlistService.getCachedUserPlaylists(activeUid);
+    const inCachedPlaylist = cachedPlaylists.some(p => (p.videoIds || []).includes(videoId));
+    setSaved(savedVideoService.isSavedSync(activeUid, videoId) || inCachedPlaylist);
     if (video?.creatorId) {
       setSubscribed(subscriptionService.isSubscribedSync(activeUid, video.creatorId, video.creatorUsername));
     }
@@ -840,7 +973,14 @@ export const Watch: React.FC = () => {
           if (isMounted && likeSyncVersionRef.current === likeSyncVersion) setLiked(isL);
         })
         .catch(console.error);
-      savedVideoService.isSaved(currentUser.uid, videoId).then(isS => isMounted && setSaved(isS)).catch(console.error);
+      Promise.all([
+        savedVideoService.isSaved(currentUser.uid, videoId).catch(() => false),
+        playlistService.getUserPlaylists(currentUser.uid, currentUserProfile?.username, currentUserProfile?.displayName).catch(() => [])
+      ]).then(([isWatchLaterSaved, userPlaylists]) => {
+        if (!isMounted) return;
+        const inAnyPlaylist = userPlaylists.some(p => (p.videoIds || []).includes(videoId));
+        setSaved(Boolean(isWatchLaterSaved || inAnyPlaylist));
+      }).catch(console.error);
       if (video?.creatorId) {
         subscriptionService.isSubscribed(currentUser.uid, video.creatorId, video.creatorUsername)
           .then(isSub => {
@@ -1150,9 +1290,27 @@ export const Watch: React.FC = () => {
 
     try {
       if (nextSaved) {
-        await savedVideoService.saveVideo(currentUser.uid, targetVideo);
+        await Promise.all([
+          savedVideoService.saveVideo(currentUser.uid, targetVideo),
+          playlistService.syncVideoInSavedPlaylist(
+            currentUser.uid,
+            targetVideo,
+            true,
+            currentUserProfile?.username,
+            currentUserProfile?.displayName
+          )
+        ]);
       } else {
-        await savedVideoService.unsaveVideo(currentUser.uid, targetVideo.videoId);
+        await Promise.all([
+          savedVideoService.unsaveVideo(currentUser.uid, targetVideo.videoId),
+          playlistService.syncVideoInSavedPlaylist(
+            currentUser.uid,
+            targetVideo,
+            false,
+            currentUserProfile?.username,
+            currentUserProfile?.displayName
+          )
+        ]);
       }
     } catch (err) {
       console.warn('Watch later sync warning:', err);
@@ -1721,7 +1879,7 @@ export const Watch: React.FC = () => {
           <div className="block lg:hidden px-3.5 sm:px-0">
             <div 
               onClick={() => setIsPlaylistPanelOpen(!isPlaylistPanelOpen)}
-              className="bg-white dark:bg-[#111827] text-slate-900 dark:text-white p-3 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between cursor-pointer shadow-sm"
+              className="bg-white dark:bg-[#111827] text-slate-900 dark:text-white p-3 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 cursor-pointer shadow-sm"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <ListVideo className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
@@ -1730,11 +1888,42 @@ export const Watch: React.FC = () => {
                     Playlist: {activePlaylist.title}
                   </p>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-                    Video {currentPlaylistIndex >= 0 ? currentPlaylistIndex + 1 : 1} of {playlistVideos.length} • @{activePlaylist.creatorUsername}
+                    Video {currentPlaylistIndex >= 0 ? currentPlaylistIndex + 1 : 1} of {orderedPlaylistVideos.length} • @{activePlaylist.creatorUsername}
+                    {isPlaylistShuffle ? (isHindi ? ' • शफ़ल चालू' : ' • Shuffled') : ''}
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsPlaylistLoop(!isPlaylistLoop);
+                  }}
+                  className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                    isPlaylistLoop
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                  title={isPlaylistLoop ? 'Loop Playlist (On)' : 'Loop Playlist (Off)'}
+                >
+                  <Repeat className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleTogglePlaylistShuffle();
+                  }}
+                  className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                    isPlaylistShuffle
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                  title={isPlaylistShuffle ? 'Shuffle (On)' : 'Shuffle (Off)'}
+                >
+                  <Shuffle className="w-3.5 h-3.5" />
+                </button>
                 {hasNextPlaylistVideo && (
                   <button
                     onClick={(e) => {
@@ -1753,12 +1942,12 @@ export const Watch: React.FC = () => {
 
             {isPlaylistPanelOpen && (
               <div className="mt-2 bg-white dark:bg-[#111827] text-slate-900 dark:text-white p-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 max-h-64 overflow-y-auto space-y-1.5 scrollbar-thin">
-                {playlistVideos.map((pVid, pIdx) => {
+                {orderedPlaylistVideos.map((pVid, pIdx) => {
                   const isCurrent = pVid.videoId === videoId;
                   return (
                     <div
                       key={pVid.videoId}
-                      onClick={() => navigate('watch', pVid.videoId, { list: activePlaylist.playlistId })}
+                      onClick={() => navigate('watch', pVid.videoId, playlistNavParams)}
                       className={`flex items-center gap-2.5 p-2 rounded-xl transition-all cursor-pointer ${
                         isCurrent
                           ? 'bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/80 font-bold'
@@ -1915,7 +2104,10 @@ export const Watch: React.FC = () => {
 
                 {/* Save Pill */}
                 <button
-                  onClick={() => setPlaylistModalOpen(true)}
+                  onClick={() => {
+                    setSaveModalVideo(video);
+                    setPlaylistModalOpen(true);
+                  }}
                   className={`rounded-full px-2.5 sm:px-4 py-1.5 sm:py-2 flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer shadow-xs shrink-0 ${
                     saved
                       ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
@@ -1987,6 +2179,7 @@ export const Watch: React.FC = () => {
                     {/* 3. Save to Playlist */}
                     <button
                       onClick={() => {
+                        setSaveModalVideo(video);
                         setPlaylistModalOpen(true);
                         setShowMoreActions(false);
                       }}
@@ -2658,7 +2851,8 @@ export const Watch: React.FC = () => {
                   {activePlaylist.title}
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5 truncate">
-                  @{activePlaylist.creatorUsername} • {currentPlaylistIndex >= 0 ? currentPlaylistIndex + 1 : 1} / {playlistVideos.length}
+                  @{activePlaylist.creatorUsername} • {currentPlaylistIndex >= 0 ? currentPlaylistIndex + 1 : 1} / {orderedPlaylistVideos.length}
+                  {isPlaylistShuffle ? (isHindi ? ' • शफ़ल चालू' : ' • Shuffled') : ''}
                 </p>
               </div>
 
@@ -2676,7 +2870,7 @@ export const Watch: React.FC = () => {
                   <Repeat className="w-4 h-4" />
                 </button>
                 <button
-                  onClick={() => setIsPlaylistShuffle(!isPlaylistShuffle)}
+                  onClick={handleTogglePlaylistShuffle}
                   className={`p-1.5 rounded-xl transition-all cursor-pointer ${
                     isPlaylistShuffle 
                       ? 'bg-blue-600 text-white shadow-xs' 
@@ -2699,8 +2893,9 @@ export const Watch: React.FC = () => {
             {/* Scrollable Playlist Video Queue */}
             {isPlaylistPanelOpen && (
               <div className="max-h-96 overflow-y-auto p-2 space-y-1 scrollbar-thin">
-                {playlistVideos.map((pVid, pIdx) => {
+                {orderedPlaylistVideos.map((pVid, pIdx) => {
                   const isCurrent = pVid.videoId === videoId;
+                  const queueItemUrl = buildRoutePath('watch', pVid.videoId, playlistNavParams);
                   return (
                     <div
                       key={pVid.videoId}
@@ -2708,7 +2903,7 @@ export const Watch: React.FC = () => {
                         videoService.cacheVideo(pVid);
                         prewarmVideoPlayback(pVid.videoUrl, { fileSizeBytes: pVid.fileSizeBytes, duration: pVid.duration });
                       }}
-                      onClick={() => navigate('watch', pVid.videoId, { list: activePlaylist.playlistId })}
+                      onClick={() => navigate('watch', pVid.videoId, playlistNavParams)}
                       className={`flex items-center gap-2.5 p-2 rounded-2xl transition-all cursor-pointer ${
                         isCurrent
                           ? 'bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/80 shadow-xs'
@@ -2726,13 +2921,14 @@ export const Watch: React.FC = () => {
 
                       {/* Thumbnail (Draggable Link) */}
                       <a
-                        href={`/watch/${encodeURIComponent(pVid.videoId)}?list=${encodeURIComponent(activePlaylist.playlistId)}`}
+                        href={queueItemUrl}
                         draggable={true}
                         title={pVid.title}
                         onClick={(e) => {
                           if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
                           e.preventDefault();
-                          navigate('watch', pVid.videoId, { list: activePlaylist.playlistId });
+                          e.stopPropagation();
+                          navigate('watch', pVid.videoId, playlistNavParams);
                         }}
                         className="relative w-20 aspect-video rounded-lg overflow-hidden bg-slate-900 shrink-0 border border-slate-200 dark:border-slate-800 cursor-pointer block"
                       >
@@ -2752,13 +2948,14 @@ export const Watch: React.FC = () => {
                       {/* Info */}
                       <div className="min-w-0 flex-1">
                         <a
-                          href={`/watch/${encodeURIComponent(pVid.videoId)}?list=${encodeURIComponent(activePlaylist.playlistId)}`}
+                          href={queueItemUrl}
                           draggable={true}
                           title={pVid.title}
                           onClick={(e) => {
                             if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
                             e.preventDefault();
-                            navigate('watch', pVid.videoId, { list: activePlaylist.playlistId });
+                            e.stopPropagation();
+                            navigate('watch', pVid.videoId, playlistNavParams);
                           }}
                           className={`block text-xs line-clamp-2 leading-snug cursor-pointer ${
                             isCurrent 
@@ -2823,7 +3020,7 @@ export const Watch: React.FC = () => {
         </div>
         
         {/* Related Videos List with YouTube-style Dynamic Algorithm & Infinite Scroll */}
-        <div className="space-y-5 md:space-y-3">
+        <div className="space-y-5 md:space-y-2.5">
           {displayedSidebarVideos.length === 0 ? (
             <div className="py-8 px-4 text-center bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800">
               <p className="text-xs text-slate-500 font-medium">
@@ -2845,7 +3042,7 @@ export const Watch: React.FC = () => {
               return (
                 <div 
                   key={v.videoId}
-                  className={`flex flex-col md:flex-row md:items-start gap-2.5 md:gap-3 bg-transparent md:bg-white md:dark:bg-[#111827] border-0 md:border md:border-slate-200/70 md:dark:border-[#334155] p-0 md:p-2.5 rounded-xl md:rounded-2xl md:hover:shadow-md md:hover:border-blue-300 md:dark:hover:border-blue-700 transition-all group relative ${activeRelatedMenuId === v.videoId ? 'z-[60]' : 'z-0'}`}
+                  className={`flex flex-col md:flex-row md:items-start gap-2.5 bg-transparent border-0 p-0 rounded-xl transition-colors group relative ${activeRelatedMenuId === v.videoId ? 'z-[60]' : 'z-0'}`}
                 >
                   {/* 16:9 Thumbnail with Duration Badge (Link with draggable false on img) */}
                   <a
@@ -2862,7 +3059,7 @@ export const Watch: React.FC = () => {
                       navigate('watch', v.videoId);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    className="relative block w-full md:w-40 aspect-video bg-slate-900 shrink-0 rounded-xl overflow-hidden shadow-xs cursor-pointer"
+                    className="relative block w-full md:w-[168px] aspect-video bg-slate-900 shrink-0 rounded-xl md:rounded-lg overflow-hidden cursor-pointer"
                   >
                     <img 
                       src={v.thumbnailUrl || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=60'} 
@@ -3040,10 +3237,8 @@ export const Watch: React.FC = () => {
                             navigate('signin');
                             return;
                           }
-                          savedVideoService.saveVideo(currentUser.uid, v);
-                          setSavedWatchLaterMap(prev => ({ ...prev, [v.videoId]: true }));
-                          if (v.videoId === video.videoId) setSaved(true);
-                          addToast(isHindi ? 'सहेजे गए वीडियो में सहेजा गया!' : 'Saved to library!', 'success');
+                          setSaveModalVideo(v);
+                          setPlaylistModalOpen(true);
                           setActiveRelatedMenuId(null);
                         }}
                         className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
@@ -3165,10 +3360,20 @@ export const Watch: React.FC = () => {
 
       {/* Save to Playlist Modal */}
       <SaveToPlaylistModal
-        video={video}
+        video={saveModalVideo || video}
         isOpen={playlistModalOpen}
-        onClose={() => setPlaylistModalOpen(false)}
-        onSavedChange={setSaved}
+        onClose={() => {
+          setPlaylistModalOpen(false);
+          setSaveModalVideo(null);
+        }}
+        onSavedChange={(isNowSaved) => {
+          const target = saveModalVideo || video;
+          if (!target) return;
+          if (target.videoId === video.videoId) {
+            setSaved(isNowSaved);
+          }
+          setSavedWatchLaterMap(prev => ({ ...prev, [target.videoId]: isNowSaved }));
+        }}
       />
     </div>
   );

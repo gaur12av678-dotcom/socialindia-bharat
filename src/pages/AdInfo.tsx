@@ -4,19 +4,21 @@ import { useApp } from '../context/AppContext';
 import { adService } from '../services/adService';
 import { videoService } from '../services/videoService';
 import { AdCampaign, Video } from '../types';
+import { SITE_URL, applySeoMetadata } from '../utils/seo';
 import { 
   ArrowLeft, 
   ExternalLink, 
   Play, 
-  CheckCircle2, 
   ShieldCheck, 
-  Globe, 
   Share2, 
   Info, 
   Sparkles, 
   Loader2,
   Users,
-  Flag
+  Eye,
+  Lock,
+  Award,
+  Megaphone
 } from 'lucide-react';
 
 export const AdInfoPage: React.FC = () => {
@@ -26,11 +28,13 @@ export const AdInfoPage: React.FC = () => {
 
   const [ad, setAd] = useState<AdCampaign | null>(null);
   const [video, setVideo] = useState<Video | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(adId));
 
   useEffect(() => {
     const fetchAdData = async () => {
       if (!adId) {
+        setAd(null);
+        setVideo(null);
         setLoading(false);
         return;
       }
@@ -40,6 +44,14 @@ export const AdInfoPage: React.FC = () => {
         setAd(adData);
 
         if (adData) {
+          applySeoMetadata({
+            title: `${adData.headline || adData.title || 'Sponsored Promotion'} – Ad Transparency | SocialIndia`,
+            description:
+              adData.description?.trim() ||
+              `View verified advertiser details, targeting transparency, and campaign info for ${adData.sponsorName || 'this promotion'} on SocialIndia.`,
+            canonicalUrl: `${SITE_URL}/adinfo/${encodeURIComponent(adId)}`,
+            image: adData.bannerUrl || undefined,
+          });
           // Check if ad points to a video on platform
           let targetVidId = '';
           if (adData.ctaUrl && (adData.ctaUrl.includes('/watch/') || adData.ctaUrl.startsWith('video_'))) {
@@ -52,6 +64,13 @@ export const AdInfoPage: React.FC = () => {
             const vData = await videoService.getVideo(targetVidId);
             setVideo(vData);
           }
+        } else {
+          applySeoMetadata({
+            title: 'Campaign Not Found – SocialIndia Ad Transparency',
+            description: 'This sponsored promotion may have expired or reached its campaign limit.',
+            canonicalUrl: `${SITE_URL}/adinfo`,
+            noIndex: true,
+          });
         }
       } catch (err) {
         console.error('Failed to load ad info:', err);
@@ -62,6 +81,152 @@ export const AdInfoPage: React.FC = () => {
 
     fetchAdData();
   }, [adId]);
+
+  if (!adId) {
+    const structuredData = {
+      '@context': 'https://schema.org',
+      '@type': 'WebPage',
+      name: 'Ad Transparency Center – SocialIndia',
+      url: `${SITE_URL}/adinfo`,
+      description:
+        'Learn how ads work on SocialIndia, how sponsored content is labeled, how advertiser identity is verified, and how viewer privacy is respected.',
+      mainEntity: {
+        '@type': 'FAQPage',
+        mainEntity: [
+          {
+            '@type': 'Question',
+            name: 'How are ads and sponsored posts labeled on SocialIndia?',
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: 'Every promoted video, Clip, or banner on SocialIndia carries a visible Ad or Sponsored Promotion label and links directly to its Ad Transparency Card.',
+            },
+          },
+          {
+            '@type': 'Question',
+            name: 'Does SocialIndia sell personal viewer data to advertisers?',
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: 'No. SocialIndia never sells private user contact details or personal data to third-party advertisers. Campaigns are matched using broad region and category preferences.',
+            },
+          },
+          {
+            '@type': 'Question',
+            name: 'How do creators and viewers earn rewards with verified ads?',
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: 'Creators monetize eligible content and viewers can earn verified wallet rewards when engaging with approved promotions.',
+            },
+          },
+        ],
+      },
+    };
+
+    return (
+      <div className="min-h-screen bg-slate-100 dark:bg-[#0B0F17] text-slate-900 dark:text-white p-4 sm:p-6 md:p-8">
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }} />
+        <div className="max-w-4xl mx-auto space-y-6">
+          <div className="flex items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={() => navigate('home')}
+              className="px-4 py-2.5 bg-white dark:bg-[#1A1F2C] hover:bg-slate-200 dark:hover:bg-[#252C3D] text-slate-700 dark:text-slate-200 rounded-2xl transition-all cursor-pointer flex items-center gap-2 border border-slate-200/80 dark:border-slate-800 shadow-xs text-xs font-bold"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back to Home</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('advertising')}
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl transition-all cursor-pointer flex items-center gap-2 text-xs font-bold shadow-sm"
+            >
+              <Megaphone className="w-4 h-4" />
+              <span>Advertise on SocialIndia</span>
+            </button>
+          </div>
+
+          <div className="bg-white dark:bg-[#121824] border border-slate-200/80 dark:border-[#222D3D] rounded-3xl p-6 sm:p-8 shadow-sm space-y-4">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 text-[11px] font-black uppercase tracking-wider">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Ad Transparency Center</span>
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+              How Ads &amp; Sponsored Promotions Work on SocialIndia
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
+              SocialIndia is built for transparent digital advertising in India. Every promoted video, Clip, and banner on our platform clearly discloses who sponsored it, where it appears, and why you are seeing it — while keeping your personal identity private.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="bg-white dark:bg-[#121824] border border-slate-200/80 dark:border-[#222D3D] rounded-2xl p-5 space-y-2 shadow-xs">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                <Eye className="w-5 h-5" />
+              </div>
+              <h2 className="text-base font-black text-slate-900 dark:text-white">Clear Sponsored Labeling</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
+                Paid promotions always carry a visible Ad badge. Tapping an ad info link opens its public campaign transparency card showing the verified sponsor, format, and target region.
+              </p>
+            </div>
+
+            <div className="bg-white dark:bg-[#121824] border border-slate-200/80 dark:border-[#222D3D] rounded-2xl p-5 space-y-2 shadow-xs">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <Lock className="w-5 h-5" />
+              </div>
+              <h2 className="text-base font-black text-slate-900 dark:text-white">Privacy-First Delivery</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
+                We do not sell your phone number, email, or private chats to advertisers. Promotions are matched cleanly by public video categories, language, and broad regional preferences.
+              </p>
+            </div>
+
+            <div className="bg-white dark:bg-[#121824] border border-slate-200/80 dark:border-[#222D3D] rounded-2xl p-5 space-y-2 shadow-xs">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <h2 className="text-base font-black text-slate-900 dark:text-white">Verified Advertiser Review</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
+                Every promotion submitted on SocialIndia goes through policy and safety checks against misleading claims, harmful products, and deceptive links before going live.
+              </p>
+            </div>
+
+            <div className="bg-white dark:bg-[#121824] border border-slate-200/80 dark:border-[#222D3D] rounded-2xl p-5 space-y-2 shadow-xs">
+              <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                <Award className="w-5 h-5" />
+              </div>
+              <h2 className="text-base font-black text-slate-900 dark:text-white">Rewards &amp; Ad-Free Choice</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
+                Viewers can earn verified wallet rewards on eligible sponsored interactions, or upgrade to SocialIndia Pro anytime for an uninterrupted ad-free experience.
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-[#121824] border border-slate-200/80 dark:border-[#222D3D] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-0.5">
+              <h2 className="text-sm font-black text-slate-900 dark:text-white">Want to promote your brand or channel?</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                Review our Privacy Policy or launch a campaign in SocialIndia Advertising.
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => navigate('privacy')}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+              >
+                Privacy Policy
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('gopro')}
+                className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold hover:opacity-90 cursor-pointer transition-opacity"
+              >
+                Explore Pro
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (

@@ -29,7 +29,13 @@ export const ROUTE_SEO_META: Record<string, RouteSeoMeta> = {
     title: 'Explore Clips & Short Videos – SocialIndia',
     description:
       'Explore fast, entertaining Clips and short videos on SocialIndia. Watch Indian creators, like, comment, and share moments across Bharat.',
-    canonicalPath: 'shorts',
+    canonicalPath: 'clips',
+  },
+  clips: {
+    title: 'Explore Clips & Short Videos – SocialIndia',
+    description:
+      'Explore fast, entertaining Clips and short videos on SocialIndia. Watch Indian creators, like, comment, and share moments across Bharat.',
+    canonicalPath: 'clips',
   },
   community: {
     title: 'Community Posts, Photos & Polls – SocialIndia',

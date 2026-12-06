@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { ShortsLogo } from '../ShortsLogo';
 import { useTranslation } from '../../i18n';
+import { FIRST_VIDEO_TOTAL_POINTS } from '../../utils/creatorEncouragement';
 
 interface CreateActionSheetProps {
   isOpen: boolean;
@@ -13,6 +14,7 @@ interface CreateActionSheetProps {
   onCreateShort: () => void;
   onUploadVideo: () => void;
   onCreatePost: () => void;
+  isFirstTimeCreator?: boolean;
 }
 
 /**
@@ -26,6 +28,7 @@ export const CreateActionSheet: React.FC<CreateActionSheetProps> = ({
   onCreateShort,
   onUploadVideo,
   onCreatePost,
+  isFirstTimeCreator = false,
 }) => {
   const { isHindi } = useTranslation();
 
@@ -101,10 +104,15 @@ export const CreateActionSheet: React.FC<CreateActionSheetProps> = ({
             <div className="w-12 h-12 rounded-full bg-blue-50/80 dark:bg-blue-950/30 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform text-[#235DE5]">
               <ShortsLogo className="w-6 h-6" fill="#235DE5" />
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
               <span className="text-[15px] font-medium text-slate-900 dark:text-[#f1f1f1] block">
                 {isHindi ? 'क्लिप बनाएं' : 'Create a Clip'}
               </span>
+              {isFirstTimeCreator && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 text-[10px] font-extrabold shrink-0">
+                  +{FIRST_VIDEO_TOTAL_POINTS} {isHindi ? 'पॉइंट्स' : 'pts'}
+                </span>
+              )}
             </div>
           </button>
 
@@ -119,10 +127,15 @@ export const CreateActionSheet: React.FC<CreateActionSheetProps> = ({
             <div className="w-12 h-12 rounded-full bg-slate-100 dark:bg-[#2f2f2f] flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform text-slate-800 dark:text-slate-100">
               <Upload className="w-6 h-6 stroke-[1.9]" />
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
               <span className="text-[15px] font-medium text-slate-900 dark:text-[#f1f1f1] block">
                 {isHindi ? 'वीडियो अपलोड करें' : 'Upload a video'}
               </span>
+              {isFirstTimeCreator && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 text-[10px] font-extrabold shrink-0">
+                  +{FIRST_VIDEO_TOTAL_POINTS} {isHindi ? 'पॉइंट्स' : 'pts'}
+                </span>
+              )}
             </div>
           </button>
 

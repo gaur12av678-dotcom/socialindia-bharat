@@ -24,7 +24,8 @@ import {
   Share2,
   FileText,
   ChevronRight,
-  Tv
+  Tv,
+  Pencil
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { UserAvatar } from '../components/UserAvatar';
@@ -311,7 +312,7 @@ export const MobileMenu: React.FC = () => {
             </div>
           </div>
 
-          {/* Quick Profile Pills (View Channel & Switch Account) */}
+          {/* Quick Profile Pills (View Channel & Edit Channel) */}
           <div className="grid grid-cols-2 gap-2 pt-1">
             <button
               onClick={() => navigate('creator', currentUserProfile.username || activeUid)}
@@ -322,11 +323,11 @@ export const MobileMenu: React.FC = () => {
             </button>
 
             <button
-              onClick={openSwitchAccount}
+              onClick={() => navigate('settings', 'profile')}
               className="py-2.5 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-black text-xs rounded-2xl flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all"
             >
-              <RefreshCw className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-              <span className="truncate">{isHindi ? 'खाता बदलें' : 'Switch account'}</span>
+              <Pencil className="w-3.5 h-3.5 text-slate-700 dark:text-slate-300" />
+              <span className="truncate">{isHindi ? 'चैनल संपादित करें' : 'Edit channel'}</span>
             </button>
           </div>
         </div>

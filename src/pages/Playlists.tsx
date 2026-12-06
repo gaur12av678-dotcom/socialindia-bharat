@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { playlistService } from '../services/playlistService';
+import { savedVideoService } from '../services/savedVideoService';
 import { videoService } from '../services/videoService';
 import { Playlist, Video } from '../types';
 import { formatTimeAgo, formatViews, formatDuration } from '../utils/videoUtils';
@@ -134,13 +135,22 @@ export const PlaylistsPage: React.FC = () => {
           selectPlaylist(found);
         } else {
           // Try fetching playlist by ID from backend if not in user's list (e.g. shared playlist link)
-          playlistService.getPlaylistWithVideos(route.param).then(({ playlist, videos }) => {
+          playlistService.getPlaylistWithVideos(route.param, true).then(({ playlist, videos }) => {
             if (playlist) {
               setSelectedPlaylist(playlist);
               setPlaylistVideos(videos);
               persistentPlaylistVideosById.set(playlist.playlistId, videos);
             }
           }).catch(console.error);
+        }
+      } else if (selectedPlaylist) {
+        const refreshed = list.find(p => p.playlistId === selectedPlaylist.playlistId);
+        if (refreshed) {
+          setSelectedPlaylist(refreshed);
+          const { playlist: freshPl, videos } = await playlistService.getPlaylistWithVideos(refreshed.playlistId, true);
+          if (freshPl) setSelectedPlaylist(freshPl);
+          persistentPlaylistVideosById.set(refreshed.playlistId, videos);
+          setPlaylistVideos(videos);
         }
       }
     } catch (err) {
@@ -152,9 +162,46 @@ export const PlaylistsPage: React.FC = () => {
 
   useEffect(() => {
     loadPlaylists();
-  }, [activeUid, currentUser?.uid, appLoading]);
+  }, [activeUid, currentUser?.uid, appLoading, route.param]);
 
-  // Load videos for selected playlist (instant from cache if available)
+  // Keep in-memory playlist caches fresh whenever playlists change anywhere in the app
+  useEffect(() => {
+    const handlePlaylistChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ playlistId?: string; playlist?: Playlist | null; deleted?: boolean }>).detail;
+      const changedId = detail?.playlistId;
+      if (!changedId) return;
+
+      persistentPlaylistVideosById.delete(changedId);
+      if (activeUid) {
+        const updatedCache = playlistService.getCachedUserPlaylists(activeUid);
+        if (updatedCache.length > 0) {
+          persistentPlaylistsByUid.set(activeUid, updatedCache);
+          setPlaylists(updatedCache);
+        } else if (detail?.deleted) {
+          setPlaylists(prev => prev.filter(p => p.playlistId !== changedId));
+        }
+      }
+
+      if (detail?.deleted && selectedPlaylist?.playlistId === changedId) {
+        setSelectedPlaylist(null);
+        setPlaylistVideos([]);
+        return;
+      }
+
+      if (selectedPlaylist?.playlistId === changedId) {
+        playlistService.getPlaylistWithVideos(changedId, true).then(({ playlist: freshPl, videos }) => {
+          if (freshPl) setSelectedPlaylist(freshPl);
+          persistentPlaylistVideosById.set(changedId, videos);
+          setPlaylistVideos(videos);
+        }).catch(console.error);
+      }
+    };
+
+    window.addEventListener('socialindia:playlist_changed', handlePlaylistChanged);
+    return () => window.removeEventListener('socialindia:playlist_changed', handlePlaylistChanged);
+  }, [activeUid, selectedPlaylist?.playlistId]);
+
+  // Load videos for selected playlist (instant from cache if available, then always revalidate fresh from Firestore)
   const selectPlaylist = async (playlist: Playlist) => {
     setSelectedPlaylist(playlist);
     setIsDescExpanded(false);
@@ -168,7 +215,20 @@ export const PlaylistsPage: React.FC = () => {
       setLoadingVideos(true);
     }
     try {
-      const { videos } = await playlistService.getPlaylistWithVideos(playlist.playlistId);
+      const { playlist: freshPlaylist, videos } = await playlistService.getPlaylistWithVideos(playlist.playlistId, true);
+      if (freshPlaylist) {
+        setSelectedPlaylist(freshPlaylist);
+        setPlaylists(prev => prev.map(p => p.playlistId === freshPlaylist.playlistId ? freshPlaylist : p));
+        if (activeUid) {
+          const prevList = persistentPlaylistsByUid.get(activeUid) || [];
+          if (prevList.length > 0) {
+            persistentPlaylistsByUid.set(
+              activeUid,
+              prevList.map(p => p.playlistId === freshPlaylist.playlistId ? freshPlaylist : p)
+            );
+          }
+        }
+      }
       persistentPlaylistVideosById.set(playlist.playlistId, videos);
       setPlaylistVideos(videos);
     } catch (err) {
@@ -319,10 +379,15 @@ export const PlaylistsPage: React.FC = () => {
 
     try {
       await playlistService.removeVideoFromPlaylist(selectedPlaylist.playlistId, videoId);
+      if ((selectedPlaylist.title || '').trim().toLowerCase() === 'saved videos' && currentUser?.uid) {
+        savedVideoService.unsaveVideo(currentUser.uid, videoId).catch(console.warn);
+      }
       const updatedIds = selectedPlaylist.videoIds.filter(id => id !== videoId);
       const updatedPlaylist = { ...selectedPlaylist, videoIds: updatedIds };
+      const remainingVideos = playlistVideos.filter(v => v.videoId !== videoId);
+      persistentPlaylistVideosById.set(selectedPlaylist.playlistId, remainingVideos);
       setSelectedPlaylist(updatedPlaylist);
-      setPlaylistVideos(prev => prev.filter(v => v.videoId !== videoId));
+      setPlaylistVideos(remainingVideos);
       setPlaylists(prev => prev.map(p => p.playlistId === selectedPlaylist.playlistId ? updatedPlaylist : p));
       addToast(isHindi ? 'वीडियो प्लेलिस्ट से हटा दिया गया।' : 'Video removed from playlist.', 'info');
     } catch (err) {
@@ -333,19 +398,32 @@ export const PlaylistsPage: React.FC = () => {
 
   // YouTube Play All: Starts watch page on first video with playlist queue
   const handlePlayAll = () => {
-    if (playlistVideos.length > 0 && selectedPlaylist) {
-      navigate('watch', playlistVideos[0].videoId, { list: selectedPlaylist.playlistId });
+    const queue = displayedVideos.length > 0 ? displayedVideos : playlistVideos;
+    if (queue.length > 0 && selectedPlaylist) {
+      try {
+        sessionStorage.removeItem(`si_playlist_shuffle_${selectedPlaylist.playlistId}`);
+      } catch {}
+      navigate('watch', queue[0].videoId, { list: selectedPlaylist.playlistId });
     } else {
       addToast(isHindi ? 'इस प्लेलिस्ट में अभी कोई वीडियो नहीं है।' : 'This playlist has no videos yet.', 'info');
     }
   };
 
-  // YouTube Shuffle: Randomize video start and jump to watch queue
+  // YouTube Shuffle: Build real Fisher-Yates shuffled queue order and launch Watch with shuffle=1
   const handleShufflePlay = () => {
-    if (playlistVideos.length > 0 && selectedPlaylist) {
-      const randomIndex = Math.floor(Math.random() * playlistVideos.length);
-      const randomVid = playlistVideos[randomIndex];
-      navigate('watch', randomVid.videoId, { list: selectedPlaylist.playlistId, shuffle: '1' });
+    const pool = [...(displayedVideos.length > 0 ? displayedVideos : playlistVideos)];
+    if (pool.length > 0 && selectedPlaylist) {
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      try {
+        sessionStorage.setItem(
+          `si_playlist_shuffle_${selectedPlaylist.playlistId}`,
+          JSON.stringify(pool.map(v => v.videoId))
+        );
+      } catch {}
+      navigate('watch', pool[0].videoId, { list: selectedPlaylist.playlistId, shuffle: '1' });
     } else {
       addToast(isHindi ? 'इस प्लेलिस्ट में कोई वीडियो नहीं है।' : 'This playlist has no videos yet.', 'info');
     }

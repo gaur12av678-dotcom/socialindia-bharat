@@ -5,9 +5,11 @@ import { useRouter } from '../hooks/useRouter';
 import { useApp } from '../context/AppContext';
 import { ActiveDownloadItem, downloadService } from '../services/downloadService';
 import { savedVideoService } from '../services/savedVideoService';
+import { playlistService } from '../services/playlistService';
 import { videoService } from '../services/videoService';
 import { recommendationService } from '../services/recommendationService';
 import { UserAvatar } from './UserAvatar';
+import { SaveToPlaylistModal } from './SaveToPlaylistModal';
 import { ShortsLogo } from './ShortsLogo';
 import { userService } from '../services/userService';
 import { playbackProgressService } from '../services/playbackProgressService';
@@ -76,6 +78,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
     return false;
   });
   const [showMenu, setShowMenu] = useState(false);
+  const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [openMenuUpward, setOpenMenuUpward] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -202,7 +205,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
   }, [video.creatorId, video.creatorDisplayName, video.creatorPhotoURL, video.creatorUsername]);
 
   const watchUrl = video.isShort
-    ? `/shorts/${encodeURIComponent(video.videoId)}`
+    ? `/clips/${encodeURIComponent(video.videoId)}`
     : `/watch/${encodeURIComponent(video.videoId)}`;
   const creatorUrl = video.creatorUsername
     ? `/@${encodeURIComponent(video.creatorUsername)}`
@@ -216,7 +219,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
     if (e) e.preventDefault();
     videoService.cacheVideo(video);
     if (video.isShort) {
-      navigate('shorts', video.videoId);
+      navigate('clips', video.videoId);
     } else {
       navigate('watch', video.videoId);
     }
@@ -488,8 +491,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
                     navigate('signin');
                     return;
                   }
-                  savedVideoService.saveVideo(currentUser.uid, video);
-                  addToast(isHindi ? 'प्लेलिस्ट में सहेजा गया!' : 'Saved to playlist!', 'success');
+                  setPlaylistModalOpen(true);
                 }}
                 className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
               >
@@ -506,6 +508,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
                     return;
                   }
                   savedVideoService.saveVideo(currentUser.uid, video);
+                  playlistService.syncVideoInSavedPlaylist(currentUser.uid, video, true).catch(console.warn);
                   addToast(isHindi ? 'बाद में देखने के लिए सहेजा गया!' : 'Saved to Watch Later!', 'success');
                 }}
                 className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
@@ -540,6 +543,14 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
           )}
         </div>
       </div>
+
+      {playlistModalOpen && (
+        <SaveToPlaylistModal
+          video={video}
+          isOpen={playlistModalOpen}
+          onClose={() => setPlaylistModalOpen(false)}
+        />
+      )}
     </div>
   );
 };

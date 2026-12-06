@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRouter } from '../hooks/useRouter';
 import { videoService } from '../services/videoService';
 import { recommendationService } from '../services/recommendationService';
@@ -9,6 +9,7 @@ import { commentService } from '../services/commentService';
 import { downloadService } from '../services/downloadService';
 import { subscriptionService } from '../services/subscriptionService';
 import { savedVideoService } from '../services/savedVideoService';
+import { playlistService } from '../services/playlistService';
 import { DEFAULT_SOUNDS } from '../services/soundService';
 import { Video, Comment, User } from '../types';
 import {
@@ -84,7 +85,8 @@ const ShortVideoMedia: React.FC<{
   isMuted: boolean,
   onMediaReady: () => void,
   onPlaybackStateChange?: (playing: boolean) => void,
-}> = ({ short, isPlaying, volume, isMuted, onMediaReady, onPlaybackStateChange }) => {
+  onAutoMuteFallback?: () => void,
+}> = React.memo(({ short, isPlaying, volume, isMuted, onMediaReady, onPlaybackStateChange, onAutoMuteFallback }) => {
   const parsedMedia = parseVideoUrl(short.videoUrl);
   const containerId = `si-short-${short.videoId}`;
   const playerRef = useRef<any>(null);
@@ -94,10 +96,16 @@ const ShortVideoMedia: React.FC<{
   const isPlayingRef = useRef(isPlaying);
   const isMutedRef = useRef(isMuted);
   const volumeRef = useRef(volume);
+  const onMediaReadyRef = useRef(onMediaReady);
+  const onPlaybackStateChangeRef = useRef(onPlaybackStateChange);
+  const onAutoMuteFallbackRef = useRef(onAutoMuteFallback);
 
   isPlayingRef.current = isPlaying;
   isMutedRef.current = isMuted;
   volumeRef.current = volume;
+  onMediaReadyRef.current = onMediaReady;
+  onPlaybackStateChangeRef.current = onPlaybackStateChange;
+  onAutoMuteFallbackRef.current = onAutoMuteFallback;
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -130,6 +138,22 @@ const ShortVideoMedia: React.FC<{
   const [mediaError, setMediaError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const bufferingTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const isFrameReadyRef = useRef(false);
+  const isBufferingRef = useRef(false);
+
+  const markFrameReady = useCallback(() => {
+    if (!isFrameReadyRef.current) {
+      isFrameReadyRef.current = true;
+      setIsFrameReady(true);
+    }
+  }, []);
+
+  const markBuffering = useCallback((next: boolean) => {
+    if (isBufferingRef.current !== next) {
+      isBufferingRef.current = next;
+      setIsBuffering(next);
+    }
+  }, []);
 
   const clearBufferingTimer = () => {
     if (bufferingTimerRef.current) {
@@ -143,12 +167,14 @@ const ShortVideoMedia: React.FC<{
     bufferingTimerRef.current = setTimeout(() => {
       const vid = videoRef.current;
       if (vid && isMountedRef.current && isPlayingRef.current && vid.readyState < 3) {
-        setIsBuffering(true);
+        markBuffering(true);
       }
-    }, 400);
+    }, 450);
   };
 
   useEffect(() => {
+    isFrameReadyRef.current = false;
+    isBufferingRef.current = false;
     setIsFrameReady(false);
     setIsBuffering(false);
     setForceRaw(false);
@@ -165,7 +191,7 @@ const ShortVideoMedia: React.FC<{
         duration: short.duration,
       });
 
-  // Startup stall watchdog for direct Shorts streams (prevents infinite spinner hangs)
+  // Startup stall watchdog for direct Shorts streams (prevents infinite spinner hangs without resetting active downloads)
   useEffect(() => {
     if (parsedMedia.type !== 'direct' || !isPlaying || mediaError || !activeDirectSrc) return;
 
@@ -177,12 +203,13 @@ const ShortVideoMedia: React.FC<{
       if (!forceRaw && activeDirectSrc !== parsedMedia.embedUrl) {
         markCloudinaryTransformFailed(activeDirectSrc);
         setForceRaw(true);
-      } else {
+      } else if (vid.networkState !== 2) {
         try {
           vid.load();
           vid.play().catch(() => {
             if (!isMountedRef.current || !isPlayingRef.current) return;
             vid.muted = true;
+            onAutoMuteFallbackRef.current?.();
             vid.play().catch(() => {});
           });
         } catch {
@@ -191,21 +218,8 @@ const ShortVideoMedia: React.FC<{
       }
     }, 4500);
 
-    const fatalTimer = window.setTimeout(() => {
-      const vid = videoRef.current;
-      if (!vid || !isMountedRef.current || !isPlayingRef.current) return;
-      if (vid.readyState < 2) {
-        clearBufferingTimer();
-        setIsBuffering(false);
-        setIsFrameReady(true);
-        setMediaError(true);
-        onMediaReady();
-      }
-    }, 14000);
-
     return () => {
       window.clearTimeout(stallTimer);
-      window.clearTimeout(fatalTimer);
     };
   }, [parsedMedia.type, parsedMedia.embedUrl, activeDirectSrc, forceRaw, isPlaying, mediaError, retryKey, short.videoId]);
 
@@ -243,6 +257,9 @@ const ShortVideoMedia: React.FC<{
       video.volume = volume;
       video.muted = resolvedSoundAudioUrl ? true : isMuted;
       video.defaultMuted = resolvedSoundAudioUrl ? true : isMuted;
+      if (!isMuted && isPlayingRef.current && video.paused && !resolvedSoundAudioUrl) {
+        video.play().catch(() => {});
+      }
     }
   }, [volume, isMuted, resolvedSoundAudioUrl]);
 
@@ -261,19 +278,20 @@ const ShortVideoMedia: React.FC<{
               video.pause();
               return;
             }
-            setIsFrameReady(true);
+            markFrameReady();
           })
           .catch((err) => {
             if (cancelled || !isMountedRef.current || !isPlayingRef.current) return;
             console.warn('Playback with audio restricted by browser policy, falling back to muted playback:', err);
             video.muted = true;
+            onAutoMuteFallbackRef.current?.();
             video.play()
               .then(() => {
                 if (cancelled || !isMountedRef.current || !isPlayingRef.current) {
                   video.pause();
                   return;
                 }
-                setIsFrameReady(true);
+                markFrameReady();
               })
               .catch(e => console.error('Muted playback retry failed:', e));
           });
@@ -284,7 +302,7 @@ const ShortVideoMedia: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [isPlaying, short.videoId]);
+  }, [isPlaying, short.videoId, markFrameReady]);
 
   // Sync volume and mute for attached sound track
   useEffect(() => {
@@ -348,6 +366,7 @@ const ShortVideoMedia: React.FC<{
           videoRef.current.play().catch(() => {
             if (videoRef.current && isMountedRef.current && isPlayingRef.current) {
               videoRef.current.muted = true;
+              onAutoMuteFallbackRef.current?.();
               videoRef.current.play().catch(() => {});
             }
           });
@@ -416,7 +435,7 @@ const ShortVideoMedia: React.FC<{
               } catch (_) {}
               return;
             }
-            onMediaReady();
+            onMediaReadyRef.current();
             if (resolvedSoundAudioUrl || isMutedRef.current) {
               try { event.target.mute(); } catch (_) {}
             } else {
@@ -431,6 +450,7 @@ const ShortVideoMedia: React.FC<{
               } catch (e) {
                 try {
                   event.target.mute();
+                  onAutoMuteFallbackRef.current?.();
                   event.target.playVideo();
                 } catch (_) {}
               }
@@ -447,9 +467,9 @@ const ShortVideoMedia: React.FC<{
                 try { event.target.pauseVideo(); } catch (_) {}
                 return;
               }
-              setIsFrameReady(true);
-              onMediaReady();
-              onPlaybackStateChange?.(true);
+              markFrameReady();
+              onMediaReadyRef.current();
+              onPlaybackStateChangeRef.current?.(true);
               if (!isMutedRef.current && !resolvedSoundAudioUrl) {
                 try {
                   event.target.unMute();
@@ -460,7 +480,7 @@ const ShortVideoMedia: React.FC<{
                 soundAudioRef.current.play().catch(() => {});
               }
             } else if (event.data === 2) { // Paused
-              onPlaybackStateChange?.(false);
+              onPlaybackStateChangeRef.current?.(false);
               if (soundAudioRef.current) {
                 soundAudioRef.current.pause();
               }
@@ -532,8 +552,8 @@ const ShortVideoMedia: React.FC<{
   }, [short.videoId, short.videoUrl, resolvedSoundAudioUrl]);
 
   const handleMediaReadyAndPlay = () => {
-    setIsFrameReady(true);
-    onMediaReady();
+    markFrameReady();
+    onMediaReadyRef.current();
     const video = videoRef.current;
     if (video && isMountedRef.current && isPlayingRef.current && video.paused) {
       const playPromise = video.play();
@@ -544,17 +564,18 @@ const ShortVideoMedia: React.FC<{
               video.pause();
               return;
             }
-            setIsFrameReady(true);
+            markFrameReady();
           })
           .catch(() => {
             if (!isMountedRef.current || !isPlayingRef.current) return;
             video.muted = true;
+            onAutoMuteFallbackRef.current?.();
             video.play().then(() => {
               if (!isMountedRef.current || !isPlayingRef.current) {
                 video.pause();
                 return;
               }
-              setIsFrameReady(true);
+              markFrameReady();
             }).catch(() => {});
           });
       }
@@ -563,19 +584,17 @@ const ShortVideoMedia: React.FC<{
 
   return (
     <div className="absolute inset-0 overflow-hidden flex items-center justify-center bg-black">
-      {/* Instant poster thumbnail backdrop + buffering indicator until live frames render */}
-      {short.thumbnailUrl && (
+      {/* Instant poster thumbnail backdrop until first live video frame renders */}
+      {!isFrameReady && short.thumbnailUrl && (
         <img
           src={short.thumbnailUrl}
           alt={short.title}
-          className={`absolute inset-0 w-full h-full object-cover z-0 pointer-events-none transition-opacity duration-300 ${
-            isFrameReady ? 'opacity-0' : 'opacity-100 filter blur-xs scale-105'
-          }`}
+          className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none"
         />
       )}
       {((!isFrameReady && isPlaying) || isBuffering) && !mediaError && (
         <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none bg-black/25">
-          <div className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center border border-white/15 shadow-lg">
+          <div className="w-11 h-11 rounded-full bg-black/60 flex items-center justify-center border border-white/15 shadow-lg">
             <Loader2 className="w-5 h-5 text-white animate-spin" />
           </div>
         </div>
@@ -625,8 +644,8 @@ const ShortVideoMedia: React.FC<{
           frameBorder="0"
           allow="autoplay; encrypted-media"
           onLoad={() => {
-            setIsFrameReady(true);
-            onMediaReady();
+            markFrameReady();
+            onMediaReadyRef.current();
           }}
           className="relative z-10 w-full h-full object-cover scale-110"
         />
@@ -647,26 +666,26 @@ const ShortVideoMedia: React.FC<{
           onSeeking={scheduleBuffering}
           onSeeked={() => {
             clearBufferingTimer();
-            setIsBuffering(false);
+            markBuffering(false);
           }}
           onCanPlay={() => {
             clearBufferingTimer();
-            setIsBuffering(false);
+            markBuffering(false);
             handleMediaReadyAndPlay();
           }}
           onCanPlayThrough={() => {
             clearBufferingTimer();
-            setIsBuffering(false);
-            setIsFrameReady(true);
-            onMediaReady();
+            markBuffering(false);
+            markFrameReady();
+            onMediaReadyRef.current();
           }}
           onLoadedData={() => {
             clearBufferingTimer();
-            setIsBuffering(false);
+            markBuffering(false);
             handleMediaReadyAndPlay();
           }}
           onLoadedMetadata={() => {
-            onMediaReady();
+            onMediaReadyRef.current();
           }}
           onError={() => {
             clearBufferingTimer();
@@ -675,10 +694,10 @@ const ShortVideoMedia: React.FC<{
               setForceRaw(true);
               return;
             }
-            setIsBuffering(false);
-            setIsFrameReady(true);
+            markBuffering(false);
+            markFrameReady();
             setMediaError(true);
-            onMediaReady();
+            onMediaReadyRef.current();
           }}
           onPlaying={() => {
             if (!isMountedRef.current || !isPlayingRef.current) {
@@ -686,11 +705,11 @@ const ShortVideoMedia: React.FC<{
               return;
             }
             clearBufferingTimer();
-            setIsBuffering(false);
-            setIsFrameReady(true);
+            markBuffering(false);
+            markFrameReady();
             setMediaError(false);
-            onMediaReady();
-            onPlaybackStateChange?.(true);
+            onMediaReadyRef.current();
+            onPlaybackStateChangeRef.current?.(true);
           }}
           onPlay={() => {
             if (!isMountedRef.current || !isPlayingRef.current) {
@@ -699,18 +718,18 @@ const ShortVideoMedia: React.FC<{
               return;
             }
             clearBufferingTimer();
-            setIsBuffering(false);
-            setIsFrameReady(true);
-            onMediaReady();
-            onPlaybackStateChange?.(true);
+            markBuffering(false);
+            markFrameReady();
+            onMediaReadyRef.current();
+            onPlaybackStateChangeRef.current?.(true);
             if (soundAudioRef.current && !isMutedRef.current && resolvedSoundAudioUrl) {
               soundAudioRef.current.play().catch(() => {});
             }
           }}
           onPause={() => {
             clearBufferingTimer();
-            setIsBuffering(false);
-            onPlaybackStateChange?.(false);
+            markBuffering(false);
+            onPlaybackStateChangeRef.current?.(false);
             if (soundAudioRef.current) {
               soundAudioRef.current.pause();
             }
@@ -718,8 +737,12 @@ const ShortVideoMedia: React.FC<{
           onTimeUpdate={() => {
             if (videoRef.current && videoRef.current.currentTime > 0) {
               clearBufferingTimer();
-              setIsBuffering(false);
-              setIsFrameReady(true);
+              if (isBufferingRef.current) {
+                markBuffering(false);
+              }
+              if (!isFrameReadyRef.current) {
+                markFrameReady();
+              }
             }
             if (videoRef.current && soundAudioRef.current && resolvedSoundAudioUrl) {
               const vTime = videoRef.current.currentTime;
@@ -729,7 +752,7 @@ const ShortVideoMedia: React.FC<{
               }
             }
           }}
-          className="relative z-10 w-full h-full object-cover"
+          className="relative z-10 w-full h-full object-cover transform-gpu"
         />
       ) : (
         <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center text-slate-400">
@@ -739,23 +762,35 @@ const ShortVideoMedia: React.FC<{
       )}
     </div>
   );
-};
+});
 
 export const Shorts: React.FC = () => {
   const { route, navigate } = useRouter();
   const { currentUser, currentUserProfile, addToast, refreshProfile } = useApp();
   const { t, isHindi, formatTime } = useTranslation();
   const targetShortId = route.param || route.searchParams?.v || route.searchParams?.id;
+  const scopedCreatorId = route.searchParams?.creator || '';
 
   // Instant synchronous cache retrieval (0ms initial frame render)
   const initialCachedShort = targetShortId ? videoService.getCachedVideo(targetShortId) : null;
-  const initialCachedShorts = videoService.getCachedVideos({ isShort: true });
+  const initialCachedShorts = useMemo(
+    () => (scopedCreatorId
+      ? videoService.getCachedVideos({ creatorId: scopedCreatorId, isShort: true })
+      : videoService.getCachedVideos({ isShort: true })),
+    []
+  );
   const allShortsPoolRef = useRef<Video[]>(initialCachedShorts);
   const isExpandingRef = useRef(false);
+  const userNavigatedRef = useRef(false);
+  const swipeAnimTimerRef = useRef<number | null>(null);
+  const mediaSettleTimerRef = useRef<number | null>(null);
+  const clipSyncVersionRef = useRef(0);
   const offlineBlobUrlsRef = useRef<string[]>([]);
 
   useEffect(() => {
     return () => {
+      if (swipeAnimTimerRef.current) window.clearTimeout(swipeAnimTimerRef.current);
+      if (mediaSettleTimerRef.current) window.clearTimeout(mediaSettleTimerRef.current);
       offlineBlobUrlsRef.current.forEach(url => {
         try {
           URL.revokeObjectURL(url);
@@ -767,9 +802,32 @@ export const Shorts: React.FC = () => {
     };
   }, []);
 
-  const [shorts, setShorts] = useState<Video[]>(() => {
+  const sortCreatorClips = useCallback((list: Video[]): Video[] => {
+    const parseTime = (dateVal: any): number => {
+      if (!dateVal) return 0;
+      if (typeof dateVal === 'number') return dateVal;
+      if (typeof dateVal?.toDate === 'function') return dateVal.toDate().getTime();
+      if (dateVal?.seconds) return dateVal.seconds * 1000;
+      const ms = new Date(dateVal).getTime();
+      return Number.isNaN(ms) ? 0 : ms;
+    };
+    return [...list].sort((a, b) => parseTime(b.createdAt) - parseTime(a.createdAt));
+  }, []);
+
+  const initialSeed = useMemo(() => {
+    if (scopedCreatorId) {
+      const creatorMap = new Map<string, Video>();
+      initialCachedShorts
+        .filter(s => s.creatorId === scopedCreatorId)
+        .forEach(s => creatorMap.set(s.videoId, s));
+      if (initialCachedShort && initialCachedShort.creatorId === scopedCreatorId && initialCachedShort.isShort) {
+        creatorMap.set(initialCachedShort.videoId, initialCachedShort);
+      }
+      const list = sortCreatorClips(Array.from(creatorMap.values()));
+      const idx = targetShortId ? Math.max(0, list.findIndex(s => s.videoId === targetShortId)) : 0;
+      return { list, idx };
+    }
     if (initialCachedShort) {
-      // Put target short FIRST, then follow immediately with cached next shorts for seamless 0ms downward scroll!
       const otherCached = initialCachedShorts.filter(s => s.videoId !== initialCachedShort.videoId);
       const rankedOthers = recommendationService.getShortsRecommendations({
         allShorts: otherCached,
@@ -777,22 +835,29 @@ export const Shorts: React.FC = () => {
         userUid: currentUser?.uid,
         limit: 8
       });
-      return [initialCachedShort, ...rankedOthers];
+      return { list: [initialCachedShort, ...rankedOthers], idx: 0 };
     }
     if (initialCachedShorts.length > 0) {
-      return recommendationService.getShortsRecommendations({
-        allShorts: initialCachedShorts,
-        userUid: currentUser?.uid,
-        limit: 8
-      });
+      return {
+        list: recommendationService.getShortsRecommendations({
+          allShorts: initialCachedShorts,
+          userUid: currentUser?.uid,
+          limit: 8
+        }),
+        idx: 0
+      };
     }
-    return [];
-  });
-  const [loading, setLoading] = useState<boolean>(() => !initialCachedShort && initialCachedShorts.length === 0);
-  const [currentIndex, setCurrentIndex] = useState(0);
+    return { list: [], idx: 0 };
+  }, []);
+
+  const [shorts, setShorts] = useState<Video[]>(initialSeed.list);
+  const [loading, setLoading] = useState<boolean>(() => initialSeed.list.length === 0);
+  const [currentIndex, setCurrentIndex] = useState(initialSeed.idx);
+  const [settledVideoId, setSettledVideoId] = useState<string>(() => initialSeed.list[initialSeed.idx]?.videoId || '');
   const [swipeDirection, setSwipeDirection] = useState<'up' | 'down' | null>(null);
-  const [isTransitioning, setIsTransitioning] = useState(false);
   const [isMediaReady, setIsMediaReady] = useState(false);
+  const handleMediaReady = useCallback(() => setIsMediaReady(true), []);
+  const handleAutoMuteFallback = useCallback(() => setIsMuted(true), []);
   const [isPlaying, setIsPlaying] = useState(true);
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
@@ -867,64 +932,63 @@ export const Shorts: React.FC = () => {
     : null;
 
   const fetchShorts = async () => {
-    const hasInitialShorts = shorts.length > 0;
+    const syncCachedList = scopedCreatorId
+      ? videoService.getCachedVideos({ creatorId: scopedCreatorId, isShort: true })
+      : videoService.getCachedVideos({ isShort: true });
+    const hasInitialShorts = (shorts.length > 0 && (!scopedCreatorId || shorts.every(s => s.creatorId === scopedCreatorId))) || syncCachedList.length > 0;
     if (!hasInitialShorts) {
       setLoading(true);
     }
 
-    const offlineShortMap = new Map<string, Video>();
-    try {
-      const allDownloads = await downloadService.getAllDownloads();
-      for (const d of allDownloads) {
-        if (!d.isShort && d.videoId !== targetShortId) continue;
-        const blobVideoUrl = d.videoBlob ? URL.createObjectURL(d.videoBlob) : (d.videoUrl || '');
-        if (d.videoBlob) offlineBlobUrlsRef.current.push(blobVideoUrl);
-        let blobThumbUrl = d.thumbnailUrl || '';
-        if (d.thumbnailBlob) {
-          blobThumbUrl = URL.createObjectURL(d.thumbnailBlob);
-          offlineBlobUrlsRef.current.push(blobThumbUrl);
+    // Load offline downloads in parallel so IndexedDB never blocks live creator/public clip retrieval
+    const buildOfflineShortMap = async (): Promise<Map<string, Video>> => {
+      const map = new Map<string, Video>();
+      try {
+        const allDownloads = await downloadService.getAllDownloads();
+        for (const d of allDownloads) {
+          if (!d.isShort && d.videoId !== targetShortId) continue;
+          if (scopedCreatorId && d.creatorId !== scopedCreatorId) continue;
+          const blobVideoUrl = d.videoBlob ? URL.createObjectURL(d.videoBlob) : (d.videoUrl || '');
+          if (d.videoBlob) offlineBlobUrlsRef.current.push(blobVideoUrl);
+          let blobThumbUrl = d.thumbnailUrl || '';
+          if (d.thumbnailBlob) {
+            blobThumbUrl = URL.createObjectURL(d.thumbnailBlob);
+            offlineBlobUrlsRef.current.push(blobThumbUrl);
+          }
+          map.set(d.videoId, {
+            videoId: d.videoId,
+            title: d.title,
+            description: d.description || '',
+            videoUrl: blobVideoUrl,
+            thumbnailUrl: blobThumbUrl,
+            duration: Number.isFinite(d.duration) ? d.duration : 0,
+            creatorId: d.creatorId,
+            creatorUsername: d.creatorUsername,
+            creatorDisplayName: d.creatorDisplayName,
+            creatorPhotoURL: d.creatorPhotoURL,
+            category: d.category || 'General',
+            tags: [],
+            visibility: 'public',
+            viewsCount: 0,
+            likesCount: 0,
+            commentsCount: 0,
+            sharesCount: 0,
+            isShort: true,
+            status: 'published',
+            createdAt: d.downloadedAt,
+            updatedAt: d.downloadedAt
+          });
         }
-        offlineShortMap.set(d.videoId, {
-          videoId: d.videoId,
-          title: d.title,
-          description: d.description || '',
-          videoUrl: blobVideoUrl,
-          thumbnailUrl: blobThumbUrl,
-          duration: Number.isFinite(d.duration) ? d.duration : 0,
-          creatorId: d.creatorId,
-          creatorUsername: d.creatorUsername,
-          creatorDisplayName: d.creatorDisplayName,
-          creatorPhotoURL: d.creatorPhotoURL,
-          category: d.category || 'General',
-          tags: [],
-          visibility: 'public',
-          viewsCount: 0,
-          likesCount: 0,
-          commentsCount: 0,
-          sharesCount: 0,
-          isShort: true,
-          status: 'published',
-          createdAt: d.downloadedAt,
-          updatedAt: d.downloadedAt
-        });
+      } catch (offlineErr) {
+        console.warn('Could not load offline shorts:', offlineErr);
       }
+      return map;
+    };
 
-      if (targetShortId && offlineShortMap.has(targetShortId)) {
-        const offlineTarget = offlineShortMap.get(targetShortId)!;
-        const otherOffline = Array.from(offlineShortMap.values()).filter(s => s.videoId !== targetShortId);
-        setShorts(prev => {
-          const existingOthers = prev.filter(s => s.videoId !== targetShortId);
-          return [offlineTarget, ...(existingOthers.length > 0 ? existingOthers : otherOffline)];
-        });
-        setCurrentIndex(0);
-        setLoading(false);
-      }
-    } catch (offlineErr) {
-      console.warn('Could not load offline shorts:', offlineErr);
-    }
+    const offlineMapPromise = buildOfflineShortMap();
 
-    const applyOfflineMedia = (item: Video): Video => {
-      const offline = offlineShortMap.get(item.videoId);
+    const applyOfflineMediaWithMap = (item: Video, offlineMap: Map<string, Video>): Video => {
+      const offline = offlineMap.get(item.videoId);
       if (!offline) return item;
       return {
         ...item,
@@ -935,16 +999,25 @@ export const Shorts: React.FC = () => {
 
     // Short-circuit immediately when offline so downloaded Clips play with zero network delay
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      const offlineShortMap = await offlineMapPromise;
       const offlineList = Array.from(offlineShortMap.values());
       allShortsPoolRef.current = offlineList;
       if (offlineList.length > 0) {
-        if (targetShortId && offlineShortMap.has(targetShortId)) {
+        if (scopedCreatorId) {
+          const sortedOffline = sortCreatorClips(offlineList);
+          setShorts(sortedOffline);
+          if (!userNavigatedRef.current) {
+            const idx = targetShortId ? sortedOffline.findIndex(s => s.videoId === targetShortId) : 0;
+            setCurrentIndex(idx !== -1 ? idx : 0);
+          }
+        } else if (targetShortId && offlineShortMap.has(targetShortId)) {
           const target = offlineShortMap.get(targetShortId)!;
           setShorts([target, ...offlineList.filter(s => s.videoId !== targetShortId)]);
+          if (!userNavigatedRef.current) setCurrentIndex(0);
         } else {
           setShorts(offlineList);
+          if (!userNavigatedRef.current) setCurrentIndex(0);
         }
-        setCurrentIndex(0);
       } else {
         setShorts([]);
       }
@@ -953,9 +1026,44 @@ export const Shorts: React.FC = () => {
     }
 
     try {
+      // Profile-scoped Clips mode: fetch creator clips + offline map concurrently
+      if (scopedCreatorId) {
+        const includePrivate = currentUser?.uid === scopedCreatorId;
+        const [creatorVideos, offlineShortMap] = await Promise.all([
+          videoService.getCreatorVideos(scopedCreatorId, undefined, includePrivate),
+          offlineMapPromise,
+        ]);
+        const creatorMap = new Map<string, Video>();
+        creatorVideos
+          .filter(v => v.isShort)
+          .forEach(v => creatorMap.set(v.videoId, applyOfflineMediaWithMap(v, offlineShortMap)));
+        offlineShortMap.forEach((v, id) => {
+          if (!creatorMap.has(id)) creatorMap.set(id, v);
+        });
+
+        if (targetShortId && !creatorMap.has(targetShortId)) {
+          const singleShort = await videoService.getVideo(targetShortId);
+          if (singleShort && singleShort.isShort && singleShort.creatorId === scopedCreatorId) {
+            creatorMap.set(singleShort.videoId, applyOfflineMediaWithMap(singleShort, offlineShortMap));
+          }
+        }
+
+        const creatorShorts = sortCreatorClips(Array.from(creatorMap.values()));
+        allShortsPoolRef.current = creatorShorts;
+        setShorts(creatorShorts);
+        if (!userNavigatedRef.current) {
+          const idx = targetShortId ? creatorShorts.findIndex(s => s.videoId === targetShortId) : 0;
+          setCurrentIndex(idx !== -1 ? idx : 0);
+        }
+        return;
+      }
+
       // Chunked fetch (limit: 25) prevents UI lag and network choking
-      const data = await videoService.getVideos({ isShort: true, limit: 25 });
-      const hydratedData = data.map(applyOfflineMedia);
+      const [data, offlineShortMap] = await Promise.all([
+        videoService.getVideos({ isShort: true, limit: 25 }),
+        offlineMapPromise,
+      ]);
+      const hydratedData = data.map(item => applyOfflineMediaWithMap(item, offlineShortMap));
       allShortsPoolRef.current = hydratedData;
 
       if (hydratedData.length > 0) {
@@ -965,13 +1073,13 @@ export const Shorts: React.FC = () => {
           userUid: currentUser?.uid
         });
 
-        // If a short is already playing from instant cache or offline storage, keep it uninterrupted and append unseen items
+        // Keep currently loaded queue intact while hydrating fresh metadata & appending unseen clips
         if (hasInitialShorts || (targetShortId && offlineShortMap.has(targetShortId))) {
           setShorts(prev => {
             if (prev.length === 0) return ranked.slice(0, 8);
             const mergedPrev = prev.map(item => {
               const live = hydratedData.find(h => h.videoId === item.videoId);
-              return live ? applyOfflineMedia(live) : item;
+              return live ? applyOfflineMediaWithMap(live, offlineShortMap) : item;
             });
             const existingIds = new Set(mergedPrev.map(s => s.videoId));
             const newTail = ranked.filter(s => !existingIds.has(s.videoId)).slice(0, 8);
@@ -986,21 +1094,21 @@ export const Shorts: React.FC = () => {
           if (target) {
             const others = ranked.filter(s => s.videoId !== targetShortId).slice(0, 8);
             setShorts([target, ...others]);
-            setCurrentIndex(0);
+            if (!userNavigatedRef.current) setCurrentIndex(0);
           } else {
             const singleShort = await videoService.getVideo(targetShortId);
             if (singleShort && singleShort.isShort) {
               const others = ranked.filter(s => s.videoId !== singleShort.videoId).slice(0, 8);
-              setShorts([applyOfflineMedia(singleShort), ...others]);
-              setCurrentIndex(0);
+              setShorts([applyOfflineMediaWithMap(singleShort, offlineShortMap), ...others]);
+              if (!userNavigatedRef.current) setCurrentIndex(0);
             } else {
               setShorts(ranked.slice(0, 8));
-              setCurrentIndex(0);
+              if (!userNavigatedRef.current) setCurrentIndex(0);
             }
           }
         } else {
           setShorts(ranked.slice(0, 8));
-          setCurrentIndex(0);
+          if (!userNavigatedRef.current) setCurrentIndex(0);
         }
       } else if (offlineShortMap.size > 0) {
         const offlineList = Array.from(offlineShortMap.values());
@@ -1010,22 +1118,31 @@ export const Shorts: React.FC = () => {
         } else {
           setShorts(offlineList);
         }
-        setCurrentIndex(0);
+        if (!userNavigatedRef.current) setCurrentIndex(0);
       } else if (!hasInitialShorts) {
         setShorts([]);
         setCurrentIndex(0);
       }
     } catch (err) {
       console.error(err);
+      const offlineShortMap = await offlineMapPromise;
       if (offlineShortMap.size > 0) {
         const offlineList = Array.from(offlineShortMap.values());
-        if (targetShortId && offlineShortMap.has(targetShortId)) {
+        if (scopedCreatorId) {
+          const sortedOffline = sortCreatorClips(offlineList);
+          setShorts(sortedOffline);
+          if (!userNavigatedRef.current) {
+            const idx = targetShortId ? sortedOffline.findIndex(s => s.videoId === targetShortId) : 0;
+            setCurrentIndex(idx !== -1 ? idx : 0);
+          }
+        } else if (targetShortId && offlineShortMap.has(targetShortId)) {
           const target = offlineShortMap.get(targetShortId)!;
           setShorts([target, ...offlineList.filter(s => s.videoId !== targetShortId)]);
+          if (!userNavigatedRef.current) setCurrentIndex(0);
         } else if (shorts.length === 0) {
           setShorts(offlineList);
+          if (!userNavigatedRef.current) setCurrentIndex(0);
         }
-        setCurrentIndex(0);
       } else if (shorts.length === 0) {
         setShorts([]);
         setCurrentIndex(0);
@@ -1036,22 +1153,49 @@ export const Shorts: React.FC = () => {
   };
 
   useEffect(() => {
-    if (targetShortId && shorts.length > 0 && shorts[currentIndex]?.videoId !== targetShortId) {
+    userNavigatedRef.current = false;
+    if (scopedCreatorId) {
+      const creatorMap = new Map<string, Video>();
+      videoService.getCachedVideos({ creatorId: scopedCreatorId, isShort: true })
+        .filter(s => s.creatorId === scopedCreatorId)
+        .forEach(s => creatorMap.set(s.videoId, s));
+      const targetCached = targetShortId ? videoService.getCachedVideo(targetShortId) : null;
+      if (targetCached && targetCached.creatorId === scopedCreatorId && targetCached.isShort) {
+        creatorMap.set(targetCached.videoId, targetCached);
+      }
+      const cachedCreatorShorts = sortCreatorClips(Array.from(creatorMap.values()));
+      if (cachedCreatorShorts.length > 0) {
+        setShorts(cachedCreatorShorts);
+        const idx = targetShortId ? cachedCreatorShorts.findIndex(s => s.videoId === targetShortId) : 0;
+        const resolvedIdx = idx !== -1 ? idx : 0;
+        setCurrentIndex(resolvedIdx);
+        setSettledVideoId(cachedCreatorShorts[resolvedIdx]?.videoId || '');
+        setLoading(false);
+      } else {
+        setShorts([]);
+        setCurrentIndex(0);
+        setSettledVideoId('');
+      }
+    } else if (targetShortId && shorts.length > 0 && shorts[currentIndex]?.videoId !== targetShortId) {
       const existingIdx = shorts.findIndex(s => s.videoId === targetShortId);
       if (existingIdx !== -1) {
         setCurrentIndex(existingIdx);
+        setSettledVideoId(targetShortId);
       } else {
         const cached = videoService.getCachedVideo(targetShortId);
         if (cached) {
           setShorts(prev => [cached, ...prev.filter(s => s.videoId !== targetShortId)]);
           setCurrentIndex(0);
+          setSettledVideoId(cached.videoId);
         }
       }
     }
     fetchShorts();
-  }, [targetShortId]);
+  }, [targetShortId, scopedCreatorId]);
 
   const activeShort = shorts[currentIndex];
+  const isAtStart = currentIndex <= 0;
+  const isAtEnd = Boolean(scopedCreatorId) && currentIndex >= Math.max(0, shorts.length - 1);
 
   // Sync document title and social/SEO metadata with active Clip
   useEffect(() => {
@@ -1059,8 +1203,8 @@ export const Shorts: React.FC = () => {
       const creatorPart = activeShort.creatorDisplayName ? ` - ${activeShort.creatorDisplayName}` : '';
       const pageTitle = `${activeShort.title}${creatorPart} | Clips - SocialIndia`;
       const canonicalUrl = targetShortId || activeShort.videoId
-        ? `${SITE_URL}/shorts/${encodeURIComponent(targetShortId || activeShort.videoId)}`
-        : `${SITE_URL}/shorts`;
+        ? `${SITE_URL}/clips/${encodeURIComponent(targetShortId || activeShort.videoId)}`
+        : `${SITE_URL}/clips`;
       applySeoMetadata({
         title: pageTitle,
         description: truncateSeoDescription(
@@ -1097,25 +1241,39 @@ export const Shorts: React.FC = () => {
   const isShortLocked = isShortPaid && !isShortOwner && !isShortAdmin && !isShortUnlocked;
   const viewerTotalBalance = (currentUserProfile?.walletBalance || 0) + (currentUserProfile?.bonusBalance || 0);
 
-  // Sync like and comments stats for active short & increment view count
+  // Settle-debounce active media mounting so rapid scrolling skips intermediate clips cleanly
   useEffect(() => {
-    const likeSyncVersion = ++likeSyncVersionRef.current;
-    const subscriptionSyncVersion = ++subscriptionSyncVersionRef.current;
+    if (!activeShort?.videoId) return;
+    if (mediaSettleTimerRef.current) {
+      window.clearTimeout(mediaSettleTimerRef.current);
+      mediaSettleTimerRef.current = null;
+    }
+    if (!userNavigatedRef.current) {
+      setSettledVideoId(activeShort.videoId);
+      return;
+    }
+    mediaSettleTimerRef.current = window.setTimeout(() => {
+      setSettledVideoId(activeShort.videoId);
+      mediaSettleTimerRef.current = null;
+    }, 150);
+    return () => {
+      if (mediaSettleTimerRef.current) {
+        window.clearTimeout(mediaSettleTimerRef.current);
+        mediaSettleTimerRef.current = null;
+      }
+    };
+  }, [activeShort?.videoId]);
+
+  // Synchronous UI hydration when switching clips (0ms UI update, zero network chatter during fast scroll)
+  useEffect(() => {
     if (!activeShort) return;
-
-    // Trigger view count increment (protected by 24h Anti-Spam View Guard!)
-    videoService.incrementViewCount(activeShort.videoId).catch(console.error);
-
-    // Record watch ID for AI Anti-Repeat Recommendation Engine
-    recommendationService.recordVideoWatch(activeShort.videoId, currentUser?.uid);
-
     setLikesCount(activeShort.likesCount || 0);
     setCommentsCount(activeShort.commentsCount || 0);
     setShowComments(false);
     setVisibleCommentsCount(COMMENTS_PAGE_SIZE);
     setCreator(userService.getCachedUserProfile(activeShort.creatorId));
+    setOptionsMenuOpen(false);
 
-    // Pre-hydrate and prefetch comments immediately so opening comment drawer is instant (0ms)
     if (activeShort.commentsMode === 'disabled') {
       setComments([]);
     } else {
@@ -1124,7 +1282,50 @@ export const Shorts: React.FC = () => {
       if (cachedComms.length > 0) {
         setCommentsCount(prev => Math.max(prev, cachedComms.filter(comment => comment.status !== 'pending').length));
       }
-      commentService.getComments(activeShort.videoId, isShortOwner, activeShort.commentsMode === 'hold').then(comms => {
+    }
+
+    if (activeUid) {
+      setIsLiked(likeService.hasLikedSync(activeShort.videoId, activeUid));
+      const inCachedPl = playlistService.getCachedUserPlaylists(activeUid).some(
+        p => (p.videoIds || []).includes(activeShort.videoId)
+      );
+      setIsSaved(savedVideoService.isSavedSync(activeUid, activeShort.videoId) || inCachedPl);
+    } else {
+      setIsLiked(false);
+      setIsSaved(false);
+    }
+
+    if (activeUid && activeShort.creatorId && activeUid !== activeShort.creatorId) {
+      setIsSubscribed(subscriptionService.isSubscribedSync(activeUid, activeShort.creatorId, activeShort.creatorUsername));
+    } else {
+      setIsSubscribed(false);
+    }
+
+    if (activeShort.isPaid && (activeShort.price || 0) > 0) {
+      if (currentUser?.uid === activeShort.creatorId || currentUserProfile?.role === 'admin') {
+        setIsShortUnlocked(true);
+      } else {
+        setIsShortUnlocked(false);
+      }
+    } else {
+      setIsShortUnlocked(true);
+    }
+  }, [activeShort?.videoId, activeShort?.creatorId, activeUid, currentUser?.uid, currentUserProfile?.role, activeShort?.commentsMode, isShortOwner]);
+
+  // Network metadata & analytics sync ONLY once user stops on a clip (never for skipped clips)
+  useEffect(() => {
+    if (!activeShort || settledVideoId !== activeShort.videoId) return;
+    const clipSyncVersion = ++clipSyncVersionRef.current;
+    const likeSyncVersion = ++likeSyncVersionRef.current;
+    const subscriptionSyncVersion = ++subscriptionSyncVersionRef.current;
+    const targetVid = activeShort.videoId;
+
+    videoService.incrementViewCount(targetVid).catch(console.error);
+    recommendationService.recordVideoWatch(targetVid, currentUser?.uid);
+
+    if (activeShort.commentsMode !== 'disabled') {
+      commentService.getComments(targetVid, isShortOwner, activeShort.commentsMode === 'hold').then(comms => {
+        if (clipSyncVersionRef.current !== clipSyncVersion) return;
         setComments(prev => {
           const seen = new Set(comms.map(c => c.commentId));
           const pending = prev.filter(c => c.commentId.startsWith('temp-') && !seen.has(c.commentId));
@@ -1133,74 +1334,65 @@ export const Shorts: React.FC = () => {
         setCommentsCount(prev => Math.max(prev, comms.filter(comment => comment.status !== 'pending').length));
       }).catch(console.error);
     }
-    
-    // Fetch latest creator profile for up-to-date avatar & subscriber count
+
     userService.getUserProfile(activeShort.creatorId, true).then(crProfile => {
-      if (crProfile) {
-        setCreator(crProfile);
-        
-        // NEW: Lazy migration - Sync video metadata if it's outdated
-        if (activeShort.creatorPhotoURL !== crProfile.photoURL || 
-            activeShort.creatorDisplayName !== crProfile.displayName || 
-            activeShort.creatorUsername !== crProfile.username) {
-          videoService.editVideo(activeShort.videoId, {
-            creatorPhotoURL: crProfile.photoURL,
-            creatorDisplayName: crProfile.displayName,
-            creatorUsername: crProfile.username
-          }).catch(console.error);
-        }
+      if (clipSyncVersionRef.current !== clipSyncVersion || !crProfile) return;
+      setCreator(crProfile);
+      if (activeShort.creatorPhotoURL !== crProfile.photoURL ||
+          activeShort.creatorDisplayName !== crProfile.displayName ||
+          activeShort.creatorUsername !== crProfile.username) {
+        videoService.editVideo(targetVid, {
+          creatorPhotoURL: crProfile.photoURL,
+          creatorDisplayName: crProfile.displayName,
+          creatorUsername: crProfile.username
+        }).catch(console.error);
       }
     }).catch(console.error);
 
-    if (activeUid) {
-      setIsLiked(likeService.hasLikedSync(activeShort.videoId, activeUid));
-      setIsSaved(savedVideoService.isSavedSync(activeUid, activeShort.videoId));
-      if (currentUser?.uid) {
-        likeService.hasLiked(activeShort.videoId, currentUser.uid)
-          .then(liked => {
-            if (likeSyncVersionRef.current === likeSyncVersion) setIsLiked(liked);
-          })
-          .catch(console.error);
-        savedVideoService.isSaved(currentUser.uid, activeShort.videoId).then(setIsSaved).catch(console.error);
-      }
-    } else {
-      setIsLiked(false);
-      setIsSaved(false);
+    if (currentUser?.uid) {
+      likeService.hasLiked(targetVid, currentUser.uid)
+        .then(liked => {
+          if (clipSyncVersionRef.current === clipSyncVersion && likeSyncVersionRef.current === likeSyncVersion) {
+            setIsLiked(liked);
+          }
+        })
+        .catch(console.error);
+      Promise.all([
+        savedVideoService.isSaved(currentUser.uid, targetVid).catch(() => false),
+        playlistService.getUserPlaylists(currentUser.uid, currentUserProfile?.username, currentUserProfile?.displayName).catch(() => [])
+      ]).then(([saved, userPlaylists]) => {
+        if (clipSyncVersionRef.current !== clipSyncVersion) return;
+        const inAnyPlaylist = userPlaylists.some(p => (p.videoIds || []).includes(targetVid));
+        setIsSaved(Boolean(saved || inAnyPlaylist));
+      }).catch(console.error);
     }
 
-    // Check offline download status
-    downloadService.isDownloaded(activeShort.videoId).then(setIsDownloaded).catch(() => {});
-    setOptionsMenuOpen(false);
+    downloadService.isDownloaded(targetVid)
+      .then(dl => {
+        if (clipSyncVersionRef.current === clipSyncVersion) setIsDownloaded(dl);
+      })
+      .catch(() => {});
 
-    // Check subscription status (synchronous hydration first so Follow never resets on reload)
-    if (activeUid && activeShort.creatorId && activeUid !== activeShort.creatorId) {
-      setIsSubscribed(subscriptionService.isSubscribedSync(activeUid, activeShort.creatorId, activeShort.creatorUsername));
-      if (currentUser?.uid) {
-        subscriptionService.isSubscribed(currentUser.uid, activeShort.creatorId, activeShort.creatorUsername)
-          .then(subscribed => {
-            if (subscriptionSyncVersionRef.current === subscriptionSyncVersion) setIsSubscribed(subscribed);
-          })
-          .catch(() => {});
-      }
-    } else {
-      setIsSubscribed(false);
+    if (activeUid && activeShort.creatorId && activeUid !== activeShort.creatorId && currentUser?.uid) {
+      subscriptionService.isSubscribed(currentUser.uid, activeShort.creatorId, activeShort.creatorUsername)
+        .then(subscribed => {
+          if (clipSyncVersionRef.current === clipSyncVersion && subscriptionSyncVersionRef.current === subscriptionSyncVersion) {
+            setIsSubscribed(subscribed);
+          }
+        })
+        .catch(() => {});
     }
 
-    // Paid Short Verification
-    if (activeShort.isPaid && (activeShort.price || 0) > 0) {
-      if (currentUser?.uid === activeShort.creatorId || currentUserProfile?.role === 'admin') {
-        setIsShortUnlocked(true);
-      } else if (currentUser) {
-        paidVideoService.hasUserPurchasedVideo(currentUser.uid, activeShort.videoId)
-          .then(setIsShortUnlocked)
-          .catch(() => setIsShortUnlocked(false));
-      } else {
-        setIsShortUnlocked(false);
-      }
-    } else {
-      setIsShortUnlocked(true);
+    if (activeShort.isPaid && (activeShort.price || 0) > 0 && currentUser && currentUser.uid !== activeShort.creatorId && currentUserProfile?.role !== 'admin') {
+      paidVideoService.hasUserPurchasedVideo(currentUser.uid, targetVid)
+        .then(unlocked => {
+          if (clipSyncVersionRef.current === clipSyncVersion) setIsShortUnlocked(unlocked);
+        })
+        .catch(() => {
+          if (clipSyncVersionRef.current === clipSyncVersion) setIsShortUnlocked(false);
+        });
     }
-  }, [activeShort?.videoId, activeShort?.creatorId, activeUid, currentUser?.uid, currentUserProfile?.role, activeShort?.commentsMode, isShortOwner]);
+  }, [settledVideoId, activeShort?.videoId, activeShort?.creatorId, activeUid, currentUser?.uid, currentUserProfile?.role, activeShort?.commentsMode, isShortOwner]);
 
   const handleSubscribeToggle = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1307,6 +1499,7 @@ export const Shorts: React.FC = () => {
   };
 
   const expandShortsQueue = async (advance = false) => {
+    if (scopedCreatorId) return;
     if (isExpandingRef.current) return;
     isExpandingRef.current = true;
     try {
@@ -1342,16 +1535,16 @@ export const Shorts: React.FC = () => {
         if (nextBatch.length > 0) {
           setShorts(prev => [...prev, ...nextBatch]);
           if (advance) {
-            if (isTransitioning) return;
-            setIsTransitioning(true);
+            userNavigatedRef.current = true;
+            if (swipeAnimTimerRef.current) window.clearTimeout(swipeAnimTimerRef.current);
             setSwipeDirection('up');
             setIsMediaReady(false);
-            setTimeout(() => {
-              setCurrentIndex(prev => prev + 1);
+            setCurrentIndex(prev => prev + 1);
+            setIsPlaying(true);
+            swipeAnimTimerRef.current = window.setTimeout(() => {
               setSwipeDirection(null);
-              setIsPlaying(true);
-              setIsTransitioning(false);
-            }, 140);
+              swipeAnimTimerRef.current = null;
+            }, 110);
           }
         }
       }
@@ -1363,43 +1556,44 @@ export const Shorts: React.FC = () => {
   };
 
   const handleNext = () => {
-    if (isTransitioning) return;
     if (currentIndex < shorts.length - 1) {
-      setIsTransitioning(true);
+      userNavigatedRef.current = true;
+      if (swipeAnimTimerRef.current) window.clearTimeout(swipeAnimTimerRef.current);
       setSwipeDirection('up');
       setIsMediaReady(false);
-      setTimeout(() => {
-        setCurrentIndex(prev => prev + 1);
+      setCurrentIndex(prev => prev + 1);
+      setIsPlaying(true);
+      swipeAnimTimerRef.current = window.setTimeout(() => {
         setSwipeDirection(null);
-        setIsPlaying(true);
-        setIsTransitioning(false);
-      }, 140);
-    } else if (shorts.length > 0) {
+        swipeAnimTimerRef.current = null;
+      }, 110);
+    } else if (!scopedCreatorId && shorts.length > 0) {
       expandShortsQueue(true);
     }
   };
 
   const handlePrev = () => {
-    if (isTransitioning) return;
     if (currentIndex > 0) {
-      setIsTransitioning(true);
+      userNavigatedRef.current = true;
+      if (swipeAnimTimerRef.current) window.clearTimeout(swipeAnimTimerRef.current);
       setSwipeDirection('down');
       setIsMediaReady(false);
-      setTimeout(() => {
-        setCurrentIndex(prev => prev - 1);
+      setCurrentIndex(prev => prev - 1);
+      setIsPlaying(true);
+      swipeAnimTimerRef.current = window.setTimeout(() => {
         setSwipeDirection(null);
-        setIsPlaying(true);
-        setIsTransitioning(false);
-      }, 140);
+        swipeAnimTimerRef.current = null;
+      }, 110);
     }
   };
 
-  // Background infinite buffer: whenever user is within 3 items of bottom, silently load next batch so scrolling never stops
+  // Background infinite buffer: disabled when browsing a single creator's profile clips
   useEffect(() => {
+    if (scopedCreatorId) return;
     if (shorts.length > 0 && currentIndex >= shorts.length - 3) {
       expandShortsQueue(false);
     }
-  }, [currentIndex, shorts.length]);
+  }, [currentIndex, shorts.length, scopedCreatorId]);
 
   // Pre-warm the next short's poster image for zero-latency instant transition
   useEffect(() => {
@@ -1443,8 +1637,8 @@ export const Shorts: React.FC = () => {
   // Mouse Wheel Scroll (Web)
   const handleWheel = (e: React.WheelEvent) => {
     const now = Date.now();
-    if (now - lastWheelTime.current < 500) return;
-    if (Math.abs(e.deltaY) > 35) {
+    if (now - lastWheelTime.current < 240) return;
+    if (Math.abs(e.deltaY) >= 28) {
       lastWheelTime.current = now;
       if (e.deltaY > 0) {
         handleNext();
@@ -1903,17 +2097,20 @@ export const Shorts: React.FC = () => {
         {/* Navigation Arrows for desktop (Left side) */}
         <div className="hidden md:flex flex-col justify-center gap-4 shrink-0">
           <button
-            disabled={currentIndex === 0}
+            type="button"
+            disabled={isAtStart}
             onClick={handlePrev}
-            className="p-4 bg-white dark:bg-[#111827] hover:bg-blue-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-[#334155] rounded-[1.5rem] disabled:opacity-20 cursor-pointer shadow-xl transition-all active:scale-90"
-            title="Previous Clip"
+            className="p-4 bg-white dark:bg-[#111827] hover:bg-blue-50 dark:hover:bg-slate-800 disabled:hover:bg-white dark:disabled:hover:bg-[#111827] border border-slate-200 dark:border-[#334155] rounded-[1.5rem] disabled:opacity-20 disabled:cursor-not-allowed cursor-pointer shadow-xl transition-all active:scale-90 disabled:active:scale-100"
+            title={isAtStart ? 'First Clip' : 'Previous Clip'}
           >
             <ChevronUp className="w-6 h-6 text-slate-700 dark:text-slate-300 stroke-[2.5]" />
           </button>
           <button
+            type="button"
+            disabled={isAtEnd}
             onClick={handleNext}
-            className="p-4 bg-white dark:bg-[#111827] hover:bg-blue-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-[#334155] rounded-[1.5rem] disabled:opacity-20 cursor-pointer shadow-xl transition-all active:scale-90"
-            title="Next Clip"
+            className="p-4 bg-white dark:bg-[#111827] hover:bg-blue-50 dark:hover:bg-slate-800 disabled:hover:bg-white dark:disabled:hover:bg-[#111827] border border-slate-200 dark:border-[#334155] rounded-[1.5rem] disabled:opacity-20 disabled:cursor-not-allowed cursor-pointer shadow-xl transition-all active:scale-90 disabled:active:scale-100"
+            title={isAtEnd ? 'Last Clip' : 'Next Clip'}
           >
             <ChevronDown className="w-6 h-6 text-slate-700 dark:text-slate-300 stroke-[2.5]" />
           </button>
@@ -1931,7 +2128,7 @@ export const Shorts: React.FC = () => {
           <div className="absolute top-3 left-3 md:hidden z-35 flex items-center gap-2">
             <button
               onClick={() => navigate('home')}
-              className="w-9 h-9 rounded-full bg-black/45 backdrop-blur-md flex items-center justify-center text-white border border-white/15 hover:bg-black/65 transition-all cursor-pointer shadow-lg active:scale-95"
+              className="w-9 h-9 rounded-full bg-black/55 flex items-center justify-center text-white border border-white/15 hover:bg-black/75 transition-colors cursor-pointer shadow-lg active:scale-95"
               title={isHindi ? 'होम पर वापस जाएं' : 'Back to Home'}
             >
               <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
@@ -1941,24 +2138,37 @@ export const Shorts: React.FC = () => {
             </span>
           </div>
           
-          {/* Media Player Component Wrapper with Smooth Sliding Transitions */}
-          <div className={`w-full h-full transition-all duration-150 ease-out transform ${
+          {/* Media Player Component Wrapper with instant visual switch & settle-debounced playback */}
+          <div className={`w-full h-full transition-transform duration-150 ease-out transform-gpu ${
             swipeDirection === 'up' 
-              ? '-translate-y-full opacity-30 scale-95' 
+              ? '-translate-y-2' 
               : swipeDirection === 'down' 
-              ? 'translate-y-full opacity-30 scale-95' 
-              : 'translate-y-0 opacity-100 scale-100'
+              ? 'translate-y-2' 
+              : 'translate-y-0'
           }`}>
-            <ShortVideoMedia 
-              key={activeShort.videoId} 
-              short={activeShort} 
-              isPlaying={isPlaying && !swipeDirection && !isShortLocked}
-              volume={volume}
-              isMuted={isMuted}
-              onMediaReady={() => setIsMediaReady(true)}
-              onPlaybackStateChange={setIsPlaying}
-            />
-            {isMediaReady && shorts[currentIndex + 1] && (() => {
+            {settledVideoId === activeShort.videoId ? (
+              <ShortVideoMedia 
+                key={activeShort.videoId} 
+                short={activeShort} 
+                isPlaying={isPlaying && !isShortLocked && !soundDetailsModalOpen}
+                volume={volume}
+                isMuted={isMuted}
+                onMediaReady={handleMediaReady}
+                onPlaybackStateChange={setIsPlaying}
+                onAutoMuteFallback={handleAutoMuteFallback}
+              />
+            ) : (
+              <div className="absolute inset-0 bg-black flex items-center justify-center">
+                {activeShort.thumbnailUrl && (
+                  <img
+                    src={activeShort.thumbnailUrl}
+                    alt={activeShort.title}
+                    className="w-full h-full object-cover"
+                  />
+                )}
+              </div>
+            )}
+            {settledVideoId === activeShort.videoId && isMediaReady && shorts[currentIndex + 1] && (() => {
               const nextParsed = parseVideoUrl(shorts[currentIndex + 1].videoUrl);
               if (nextParsed.type !== 'direct') return null;
               const nextSrc = getOptimizedVideoStreamUrl(nextParsed.embedUrl, {
@@ -1970,7 +2180,7 @@ export const Shorts: React.FC = () => {
                 <video
                   key={`preload-${shorts[currentIndex + 1].videoId}`}
                   src={nextSrc}
-                  preload="auto"
+                  preload="metadata"
                   muted
                   playsInline
                   className="hidden"
@@ -2066,7 +2276,7 @@ export const Shorts: React.FC = () => {
                 e.stopPropagation();
                 window.dispatchEvent(new CustomEvent('socialindia:open-shorts-studio'));
               }}
-              className="w-8.5 h-8.5 bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center text-white border border-white/15 hover:bg-black/65 transition-all cursor-pointer shadow-lg active:scale-95"
+              className="w-8.5 h-8.5 bg-black/55 rounded-full flex items-center justify-center text-white border border-white/15 hover:bg-black/75 transition-colors cursor-pointer shadow-lg active:scale-95"
               title={isHindi ? 'नई क्लिप बनाएं' : 'Create a Clip'}
               aria-label="Create a Clip"
             >
@@ -2075,19 +2285,33 @@ export const Shorts: React.FC = () => {
 
             <div className="group/vol relative flex items-center">
               <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setIsMuted(!isMuted);
+                  if (isMuted || volume === 0) {
+                    setIsMuted(false);
+                    if (volume === 0) setVolume(1);
+                  } else {
+                    setIsMuted(true);
+                  }
                 }}
-                className="w-8.5 h-8.5 bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center text-white border border-white/15 hover:bg-black/65 transition-all cursor-pointer shadow-lg active:scale-95"
-                title={isMuted ? 'Unmute Sound' : 'Mute Sound'}
-                aria-label={isMuted ? 'Unmute sound' : 'Mute sound'}
+                className={`w-8.5 h-8.5 rounded-full flex items-center justify-center text-white border transition-all cursor-pointer shadow-lg active:scale-90 ${
+                  isMuted || volume === 0
+                    ? 'bg-black/60 border-white/20 hover:bg-black/80'
+                    : 'bg-black/60 border-blue-400/55 ring-2 ring-blue-400/25 hover:bg-black/80'
+                }`}
+                title={isMuted || volume === 0 ? 'Unmute Sound' : 'Mute Sound'}
+                aria-label={isMuted || volume === 0 ? 'Unmute sound' : 'Mute sound'}
               >
-                {isMuted || volume === 0 ? <VolumeX className="w-4 h-4 text-white" /> : <Volume2 className="w-4 h-4 text-white" />}
+                {isMuted || volume === 0 ? (
+                  <VolumeX className="w-4 h-4 text-white/90 transition-transform duration-150 scale-100" />
+                ) : (
+                  <Volume2 className="w-4 h-4 text-blue-300 transition-transform duration-150 scale-105" />
+                )}
               </button>
 
               {/* Horizontal Volume Slider on Hover for Desktop */}
-              <div className="hidden md:group-hover/vol:flex absolute right-10 items-center bg-black/75 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/15 animate-in fade-in duration-150 shadow-xl">
+              <div className="hidden md:group-hover/vol:flex absolute right-10 items-center bg-black/80 px-3 py-1.5 rounded-full border border-white/15 shadow-xl">
                 <input 
                   type="range"
                   min="0"
@@ -2101,7 +2325,7 @@ export const Shorts: React.FC = () => {
                     setIsMuted(val === 0);
                   }}
                   className="w-20 h-1.5 accent-blue-500 cursor-pointer"
-                  title={`Volume: ${Math.round(volume * 100)}%`}
+                  title={`Volume: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
                 />
               </div>
             </div>
@@ -2111,7 +2335,7 @@ export const Shorts: React.FC = () => {
                 e.stopPropagation();
                 setOptionsMenuOpen(!optionsMenuOpen);
               }}
-              className="w-8.5 h-8.5 bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center text-white border border-white/15 hover:bg-black/65 transition-all cursor-pointer shadow-lg active:scale-95"
+              className="w-8.5 h-8.5 bg-black/55 rounded-full flex items-center justify-center text-white border border-white/15 hover:bg-black/75 transition-colors cursor-pointer shadow-lg active:scale-95"
               title="More options"
               aria-label="More options"
             >
@@ -2196,7 +2420,7 @@ export const Shorts: React.FC = () => {
             className="absolute inset-0 z-20 cursor-pointer flex items-center justify-center"
           >
             {!isPlaying && !isShortLocked && (
-              <div className="w-20 h-20 bg-black/40 backdrop-blur-sm rounded-full flex items-center justify-center text-white animate-zoom-in">
+              <div className="w-20 h-20 bg-black/55 rounded-full flex items-center justify-center text-white animate-zoom-in">
                 <Play className="w-10 h-10 fill-current ml-1" />
               </div>
             )}
@@ -2209,7 +2433,7 @@ export const Shorts: React.FC = () => {
               onClick={handleLikeToggle}
               className="group/btn w-full flex flex-col items-center gap-1 cursor-pointer"
             >
-              <div className={`w-9 h-9 sm:w-10 sm:h-10 bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center border border-white/10 transition-all hover:scale-110 active:scale-95 ${isLiked ? 'bg-rose-600/30 border-rose-500/50' : 'hover:bg-black/65'}`}>
+              <div className={`w-9 h-9 sm:w-10 sm:h-10 bg-black/55 rounded-full flex items-center justify-center border border-white/10 transition-transform hover:scale-110 active:scale-95 ${isLiked ? 'bg-rose-600/40 border-rose-500/60' : 'hover:bg-black/75'}`}>
                 <Heart className={`w-5 h-5 transition-colors ${isLiked ? 'text-rose-500 fill-rose-500' : 'text-white'}`} />
               </div>
               <span className="text-[9px] sm:text-[10px] leading-none font-bold whitespace-nowrap drop-shadow-md">{likesCount}</span>
@@ -2220,7 +2444,7 @@ export const Shorts: React.FC = () => {
               onClick={handleToggleComments}
               className="group/btn w-full flex flex-col items-center gap-1 cursor-pointer"
             >
-              <div className={`w-9 h-9 sm:w-10 sm:h-10 bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center border border-white/10 transition-all hover:scale-110 active:scale-95 ${showComments ? 'bg-blue-600/30 border-blue-500/50' : 'hover:bg-black/65'}`}>
+              <div className={`w-9 h-9 sm:w-10 sm:h-10 bg-black/55 rounded-full flex items-center justify-center border border-white/10 transition-transform hover:scale-110 active:scale-95 ${showComments ? 'bg-blue-600/40 border-blue-500/60' : 'hover:bg-black/75'}`}>
                 <MessageSquare className="w-5 h-5 text-white" />
               </div>
               <span className="text-[9px] sm:text-[10px] leading-none font-bold whitespace-nowrap drop-shadow-md">{commentsCount}</span>
@@ -2231,7 +2455,7 @@ export const Shorts: React.FC = () => {
               onClick={handleShare}
               className="group/btn w-full flex flex-col items-center gap-1 cursor-pointer"
             >
-              <div className="w-9 h-9 sm:w-10 sm:h-10 bg-black/45 backdrop-blur-md hover:bg-black/65 rounded-full flex items-center justify-center border border-white/10 transition-all hover:scale-110 active:scale-95">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 bg-black/55 hover:bg-black/75 rounded-full flex items-center justify-center border border-white/10 transition-transform hover:scale-110 active:scale-95">
                 <Share2 className="w-5 h-5 text-white" />
               </div>
               <span className="text-[9px] sm:text-[10px] leading-none font-bold whitespace-nowrap drop-shadow-md">{t('action_share', 'Share')}</span>
@@ -2244,8 +2468,8 @@ export const Shorts: React.FC = () => {
               className="group/btn w-full flex flex-col items-center gap-1 cursor-pointer"
               title={isDownloaded ? "Downloaded offline" : "Download clip"}
             >
-              <div className={`w-9 h-9 sm:w-10 sm:h-10 bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center border border-white/10 transition-all hover:scale-110 active:scale-95 ${
-                isDownloaded ? 'bg-emerald-600/30 border-emerald-500/50' : 'hover:bg-black/65'
+              <div className={`w-9 h-9 sm:w-10 sm:h-10 bg-black/55 rounded-full flex items-center justify-center border border-white/10 transition-transform hover:scale-110 active:scale-95 ${
+                isDownloaded ? 'bg-emerald-600/40 border-emerald-500/60' : 'hover:bg-black/75'
               }`}>
                 {downloadProgress !== null ? (
                   <Loader2 className="w-5 h-5 text-blue-400 animate-spin" />
@@ -2266,8 +2490,8 @@ export const Shorts: React.FC = () => {
               className="group/btn w-full flex flex-col items-center gap-1 cursor-pointer"
               title={isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to Playlist'}
             >
-              <div className={`w-9 h-9 sm:w-10 sm:h-10 bg-black/45 backdrop-blur-md rounded-full flex items-center justify-center border border-white/10 transition-all hover:scale-110 active:scale-95 ${
-                isSaved ? 'bg-blue-600/35 border-blue-400/60' : 'hover:bg-black/65'
+              <div className={`w-9 h-9 sm:w-10 sm:h-10 bg-black/55 rounded-full flex items-center justify-center border border-white/10 transition-transform hover:scale-110 active:scale-95 ${
+                isSaved ? 'bg-blue-600/40 border-blue-400/60' : 'hover:bg-black/75'
               }`}>
                 <Bookmark className={`w-5 h-5 ${isSaved ? 'text-blue-400 fill-blue-400' : 'text-white'}`} />
               </div>
@@ -2307,7 +2531,7 @@ export const Shorts: React.FC = () => {
                   type="button"
                   onClick={handleSubscribeToggle}
                   disabled={subscribing}
-                  className={`px-4 py-1.5 rounded-full border text-xs font-black transition-all shadow-md active:scale-95 cursor-pointer shrink-0 backdrop-blur-md ${
+                  className={`px-4 py-1.5 rounded-full border text-xs font-black transition-all shadow-md active:scale-95 cursor-pointer shrink-0 ${
                     isSubscribed ? 'si-btn-following-overlay' : 'si-btn-follow'
                   }`}
                 >
@@ -2323,30 +2547,62 @@ export const Shorts: React.FC = () => {
               <p className="text-[11px] text-[#0070f3] dark:text-[#00d2ff] font-extrabold mt-1 uppercase tracking-wider drop-shadow-sm">#{activeShort.category}</p>
 
               {/* Sound / Music Track Banner & Rotating Vinyl Disk */}
-              <div className="flex items-center justify-between gap-3 pt-2 pointer-events-auto">
-                <div 
-                  onClick={() => setSoundDetailsModalOpen(true)}
-                  className="flex items-center gap-1.5 bg-black/50 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/15 cursor-pointer hover:bg-black/70 transition-all active:scale-95 w-fit max-w-[220px] shadow-lg"
-                >
-                  <Music className="w-3.5 h-3.5 text-blue-400 shrink-0 animate-pulse" />
-                  <span className="text-[10px] font-bold text-white/90 truncate">
-                    {activeShort.soundTitle ? `${activeShort.soundTitle} • ${activeShort.soundArtist}` : 'Original Sound • SocialIndia Beats'}
-                  </span>
-                </div>
+              {(() => {
+                const isSoundPlaying = isPlaying && !isMuted && volume > 0 && !isShortLocked && !soundDetailsModalOpen;
+                const soundLabel = activeShort.soundTitle
+                  ? `${activeShort.soundTitle}${activeShort.soundArtist ? ` • ${activeShort.soundArtist}` : ''}`
+                  : `Original Sound • ${activeShort.creatorDisplayName || activeShort.creatorUsername || 'Creator'}`;
+                return (
+                  <div className="flex items-center justify-between gap-3 pt-2 pointer-events-auto">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSoundDetailsModalOpen(true);
+                      }}
+                      className="flex items-center gap-2 bg-black/60 px-3 py-1.5 rounded-full border border-white/15 cursor-pointer hover:bg-black/80 transition-colors active:scale-95 w-fit max-w-[230px] shadow-lg"
+                      title={soundLabel}
+                    >
+                      {isSoundPlaying ? (
+                        <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
+                          <span className="w-[2.5px] bg-blue-400 rounded-full si-sound-bar-1" />
+                          <span className="w-[2.5px] bg-blue-300 rounded-full si-sound-bar-2" />
+                          <span className="w-[2.5px] bg-blue-400 rounded-full si-sound-bar-3" />
+                        </span>
+                      ) : (
+                        <Music className="w-3.5 h-3.5 text-white/75 shrink-0" />
+                      )}
+                      <span className="text-[10px] font-bold text-white/95 truncate">
+                        {soundLabel}
+                      </span>
+                    </button>
 
-                {/* Rotating Vinyl Record Disk Icon */}
-                <div 
-                  onClick={() => setSoundDetailsModalOpen(true)}
-                  className="w-9 h-9 rounded-full bg-slate-900 border-2 border-slate-700 shadow-2xl overflow-hidden shrink-0 flex items-center justify-center cursor-pointer animate-[spin_6s_linear_infinite] active:scale-90 transition-transform"
-                  title="View Sound Track Details"
-                >
-                  <img 
-                    src={activeShort.soundCoverUrl || 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=100&q=80'} 
-                    alt="Sound Cover" 
-                    className="w-full h-full object-cover rounded-full"
-                  />
-                </div>
-              </div>
+                    {/* Rotating Vinyl Record Disk Icon */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSoundDetailsModalOpen(true);
+                      }}
+                      className="shrink-0 cursor-pointer active:scale-90 transition-transform"
+                      title="View Sound Track Details"
+                      aria-label="View Sound Track Details"
+                    >
+                      <div
+                        style={{ animationPlayState: isSoundPlaying ? 'running' : 'paused' }}
+                        className="relative w-9 h-9 rounded-full bg-slate-900 border-2 border-slate-700 shadow-2xl overflow-hidden flex items-center justify-center si-vinyl-spin"
+                      >
+                        <img
+                          src={activeShort.soundCoverUrl || activeShort.creatorPhotoURL || 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=100&q=80'}
+                          alt="Sound Cover"
+                          className="w-full h-full object-cover rounded-full"
+                        />
+                        <span className="absolute w-2.5 h-2.5 rounded-full bg-slate-950 border border-white/70 pointer-events-none" />
+                      </div>
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -2378,10 +2634,11 @@ export const Shorts: React.FC = () => {
         {/* Sound Details Modal (Sound Landing Page) */}
         <SoundDetailsModal 
           soundId={activeShort.soundId || `orig_sound_${activeShort.videoId}`}
+          fallbackShort={activeShort}
           isOpen={soundDetailsModalOpen}
           onClose={() => setSoundDetailsModalOpen(false)}
           onUseSound={(sound) => {
-            navigate('studio');
+            navigate('studio', undefined, { upload: 'true', soundId: sound.soundId });
           }}
         />
 

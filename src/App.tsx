@@ -276,7 +276,8 @@ function MainAppContent() {
       if (route.path === 'creator' && route.param) {
         canonicalUrl = `${SITE_URL}/@${encodeURIComponent(route.param)}`;
       } else if ((route.path === 'watch' || route.path === 'shorts') && route.param) {
-        canonicalUrl = `${SITE_URL}/${route.path}/${encodeURIComponent(route.param)}`;
+        const publicSegment = route.path === 'shorts' ? 'clips' : route.path;
+        canonicalUrl = `${SITE_URL}/${publicSegment}/${encodeURIComponent(route.param)}`;
       } else if (routeMeta) {
         canonicalUrl = routeMeta.canonicalPath
           ? `${SITE_URL}/${routeMeta.canonicalPath}`
@@ -431,6 +432,7 @@ function MainAppContent() {
       case 'watch':
         return <Watch />;
       case 'shorts':
+      case 'clips':
         return <Shorts />;
       case 'trending':
         return <Trending />;

@@ -186,13 +186,14 @@ export const userService = {
     return getFromLocalUsernameCache(username);
   },
 
-  // Check if a username is already taken
+  // Check if a username/handle is already taken
   async isUsernameTaken(username: string, exceptUid?: string): Promise<boolean> {
-    const cleanUsername = username.trim().toLowerCase();
+    const cleanUsername = username.replace(/^@+/, '').trim().toLowerCase();
+    if (!cleanUsername) return false;
     const q = query(
       collection(db, 'users'),
       where('username', '==', cleanUsername),
-      limit(exceptUid ? 2 : 1)
+      limit(5)
     );
     try {
       const snap = await getDocs(q);

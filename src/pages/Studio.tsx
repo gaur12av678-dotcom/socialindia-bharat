@@ -11,6 +11,7 @@ import { soundService } from '../services/soundService';
 import { paidVideoService } from '../services/paidVideoService';
 import { SoundLibraryModal } from '../components/SoundLibraryModal';
 import { useTranslation } from '../i18n';
+import { rewardVideoUploadPoints } from '../utils/creatorEncouragement';
 import { 
   LayoutDashboard, 
   ArrowLeft,
@@ -130,7 +131,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
   adminInspectMode = false,
   onBackFromInspect,
 }) => {
-  const { currentUser, currentUserProfile, notifications, addToast, loading: appLoading } = useApp();
+  const { currentUser, currentUserProfile, notifications, addToast, loading: appLoading, refreshProfile, updateUserProfileState } = useApp();
   const { route, navigate } = useRouter();
   const { t, isHindi } = useTranslation();
 
@@ -1046,6 +1047,20 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
           creatorDisplayName: currentUserProfile.displayName,
           creatorPhotoURL: currentUserProfile.photoURL || '',
         });
+        const previousVideosCount = Math.max(videos.length, currentUserProfile?.videosCount ?? 0);
+        const reward = await rewardVideoUploadPoints({
+          uid: currentUser.uid,
+          currentVideosCount: previousVideosCount,
+          isShort,
+          videoId: publishedVideo.videoId,
+          videoTitle: publishedVideo.title,
+          isHindi,
+        });
+        updateUserProfileState({
+          videosCount: previousVideosCount + 1,
+          points: (currentUserProfile?.points ?? 0) + reward.pointsAwarded,
+        });
+        refreshProfile().catch(() => {});
         addToast(isHindi ? 'सोशलइंडिया पर वीडियो सफलतापूर्वक प्रकाशित हो गया!' : 'Video published successfully on SocialIndia!', 'success');
       }
 
@@ -1198,13 +1213,13 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
   return (
     <div className={isAdminInspect ? 'space-y-4 sm:space-y-6 select-none' : 'p-3 sm:p-4 md:p-6 space-y-4 sm:space-y-6 max-w-7xl mx-auto pb-28 md:pb-20 select-none'}>
       
-      {/* 1. YOUTUBE STUDIO HEADER (Optimized for Mobile & Desktop) */}
+      {isAdminInspect && (
       <div className="bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-3.5 sm:p-5 shadow-xs flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3 min-w-0">
           <button
-            onClick={() => (isAdminInspect ? onBackFromInspect?.() : navigate('profile-menu'))}
+            onClick={() => onBackFromInspect?.()}
             className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-all active:scale-90"
-            title={isAdminInspect ? 'Back to User List' : (isHindi ? 'पीछे जाएं' : 'Go back')}
+            title="Back to User List"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -1225,11 +1240,9 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                 <span className="px-1.5 py-0.2 rounded-md bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 text-[9px] font-black uppercase tracking-wider shrink-0 border border-red-200/50 dark:border-red-900/50">
                   Studio
                 </span>
-                {isAdminInspect && (
-                  <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[9px] font-black uppercase tracking-wider shrink-0 border border-blue-200/70 dark:border-blue-800/60">
-                    Admin Inspect · Read Only
-                  </span>
-                )}
+                <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[9px] font-black uppercase tracking-wider shrink-0 border border-blue-200/70 dark:border-blue-800/60">
+                  Admin Inspect · Read Only
+                </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold truncate">
                 @{studioProfile?.username || 'creator'} • {studioProfile?.followersCount || stats.followers || 0} {isHindi ? 'फॉलोअर्स' : 'followers'}
@@ -1238,7 +1251,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
           </div>
         </div>
 
-        {/* Action Buttons: View Channel & Upload */}
+        {/* Action Button: View Channel */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => navigate('creator', studioProfile?.username || studioUid)}
@@ -1247,18 +1260,9 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
             <ExternalLink className="w-3.5 h-3.5" />
             <span>{isHindi ? 'चैनल देखें' : 'View channel'}</span>
           </button>
-
-          {!isAdminInspect && (
-            <button
-              onClick={() => navigate('upload')}
-              className="px-3.5 sm:px-4 py-2 bg-gradient-to-r from-red-600 via-rose-600 to-indigo-600 hover:brightness-110 text-white text-xs font-black rounded-xl shadow-md shadow-rose-500/20 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span className="hidden xs:inline">{isHindi ? 'अपलोड करें' : 'Create'}</span>
-            </button>
-          )}
         </div>
       </div>
+      )}
       
 
 
@@ -1289,7 +1293,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
           style={activeTab === 'content' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
         >
           <Play className="w-3.5 h-3.5 shrink-0" style={{ fill: activeTab === 'content' ? '#ffffff' : undefined, color: activeTab === 'content' ? '#ffffff' : undefined }} />
-          <span style={{ color: activeTab === 'content' ? '#ffffff' : undefined }}>{isHindi ? `कंटेंट (${isAdminInspect ? videos.length : (videos.length || 1)})` : `CONTENT (${isAdminInspect ? videos.length : (videos.length || 1)})`}</span>
+          <span style={{ color: activeTab === 'content' ? '#ffffff' : undefined }}>{isHindi ? `कंटेंट (${videos.length})` : `CONTENT (${videos.length})`}</span>
         </button>
 
         {/* ANALYTICS TAB */}
@@ -1365,7 +1369,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                     <div>
                       <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200 block">Videos</span>
                       <p className="text-2xl font-black text-slate-900 dark:text-white leading-tight mt-0.5">
-                        {isAdminInspect ? stats.totalVideos : (stats.totalVideos || (videos.length > 0 ? videos.length : 1))}
+                        {stats.totalVideos || videos.length}
                       </p>
                       <span className="text-[11px] text-slate-400 block mt-0.5 font-medium">Total uploaded</span>
                     </div>
@@ -1382,7 +1386,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                     <div>
                       <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200 block">Views</span>
                       <p className="text-2xl font-black text-slate-900 dark:text-white leading-tight mt-0.5">
-                        {isAdminInspect ? stats.totalViews : (stats.totalViews || (videos[0]?.viewsCount || 4))}
+                        {stats.totalViews || 0}
                       </p>
                       <span className="text-[11px] text-slate-400 block mt-0.5 font-medium">Last 28 days</span>
                     </div>
@@ -1399,7 +1403,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                     <div>
                       <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200 block">Likes</span>
                       <p className="text-2xl font-black text-slate-900 dark:text-white leading-tight mt-0.5">
-                        {isAdminInspect ? stats.totalLikes : (stats.totalLikes || (videos[0]?.likesCount || 1))}
+                        {stats.totalLikes || 0}
                       </p>
                       <span className="text-[11px] text-slate-400 block mt-0.5 font-medium">Total likes</span>
                     </div>
@@ -1681,7 +1685,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
 
                     {!isAdminInspect && (
                       <button 
-                        onClick={() => navigate('settings')}
+                        onClick={() => navigate('settings', 'profile')}
                         className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 text-slate-600 hover:text-[#2563eb] flex items-center justify-center cursor-pointer transition-colors shrink-0"
                         title="Edit Channel Settings"
                       >
@@ -1699,7 +1703,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                       <div>
                         <span className="text-[9px] text-slate-400 font-bold block">Total Views</span>
                         <span className="text-sm font-black text-slate-900 dark:text-white">
-                          {isAdminInspect ? stats.totalViews : (stats.totalViews || 4)}
+                          {stats.totalViews || 0}
                         </span>
                       </div>
                     </div>
@@ -1711,7 +1715,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                       <div>
                         <span className="text-[9px] text-slate-400 font-bold block">Followers</span>
                         <span className="text-sm font-black text-slate-900 dark:text-white">
-                          {isAdminInspect ? stats.followers : (stats.followers || 3)}
+                          {stats.followers || 0}
                         </span>
                       </div>
                     </div>

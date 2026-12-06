@@ -627,7 +627,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         return;
       }
 
-      if (!hasRetriedLoadRef.current) {
+      if (!hasRetriedLoadRef.current && vid.networkState !== 2) {
         hasRetriedLoadRef.current = true;
         try {
           vid.load();
@@ -636,22 +636,8 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       }
     }, 4500);
 
-    const giveUpTimer = setTimeout(() => {
-      const vid = videoRef.current;
-      if (!isMountedRef.current || !vid || vid.readyState >= 2 || isUserPausedRef.current) return;
-      clearBufferingTimer();
-      setIsBuffering(false);
-      setIsMediaReady(true);
-      setMediaError(
-        isHindi
-          ? 'नेटवर्क धीमा है या वीडियो लोड नहीं हो सका। कृपया पुनः प्रयास करें।'
-          : 'Video is taking too long to respond. Tap Retry to reload.'
-      );
-    }, 15000);
-
     return () => {
       clearTimeout(fastFallbackTimer);
-      clearTimeout(giveUpTimer);
     };
   }, [
     parsedMedia.type,
@@ -663,8 +649,6 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     activePartIndex,
     retrySeed,
     attemptDirectPlay,
-    clearBufferingTimer,
-    isHindi,
   ]);
 
   // Custom Timeline & Controls State

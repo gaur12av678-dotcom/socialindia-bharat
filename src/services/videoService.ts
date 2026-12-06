@@ -1208,15 +1208,26 @@ export const videoService = {
 
     let all: Video[] = [];
     if (filters?.isShort === true) {
-      all = getPersistedShorts();
-      if (!all || all.length === 0) {
-        // Fallback: search regular persisted video cache for shorts
-        all = getPersistedVideos().filter(v => Boolean(v.isShort));
+      const memGlobalShorts = memoryVideoCache.get('All_all_true')?.data || [];
+      const persistedShorts = getPersistedShorts();
+      const persistedFallback = persistedShorts.length > 0 ? persistedShorts : getPersistedVideos().filter(v => Boolean(v.isShort));
+      const detailShorts: Video[] = [];
+      if (filters?.creatorId || filters?.creatorUsername) {
+        memoryVideoDetailCache.forEach(entry => {
+          if (entry?.data?.isShort) detailShorts.push(entry.data);
+        });
       }
+      const dedup = new Map<string, Video>();
+      [...persistedFallback, ...memGlobalShorts, ...detailShorts].forEach(v => {
+        if (v && v.videoId) dedup.set(v.videoId, v);
+      });
+      all = Array.from(dedup.values());
     } else if (filters?.isShort === false) {
-      all = getPersistedVideos().filter(v => !v.isShort);
+      const persisted = getPersistedVideos().filter(v => !v.isShort);
+      all = persisted.length > 0 ? persisted : (memoryVideoCache.get('All_all_false')?.data || []);
     } else {
-      all = getPersistedVideos();
+      const persisted = getPersistedVideos();
+      all = persisted.length > 0 ? persisted : (memoryVideoCache.get('All_all_all')?.data || []);
     }
 
     if (!all || all.length === 0) return [];
@@ -1601,11 +1612,25 @@ export const videoService = {
         (includePrivate || v.visibility === 'public')
       );
       const sorted = videos.sort((a: Video, b: Video) => parseTime(b.createdAt) - parseTime(a.createdAt));
+      const now = Date.now();
       sorted.forEach(v => {
         if (v && v.videoId) {
-          memoryVideoDetailCache.set(v.videoId, { data: v, timestamp: Date.now() });
+          memoryVideoDetailCache.set(v.videoId, { data: v, timestamp: now });
         }
       });
+      const creatorShorts = sorted.filter(v => Boolean(v.isShort));
+      const creatorRegular = sorted.filter(v => !v.isShort);
+      if (creatorId) {
+        memoryVideoCache.set(`All_${creatorId}_all`, { data: sorted, timestamp: now });
+        memoryVideoCache.set(`All_${creatorId}_true`, { data: creatorShorts, timestamp: now });
+        memoryVideoCache.set(`All_${creatorId}_false`, { data: creatorRegular, timestamp: now });
+      }
+      if (creatorUsername && creatorUsername.trim()) {
+        const cleanUser = creatorUsername.trim().toLowerCase().replace(/^@/, '');
+        memoryVideoCache.set(`All_${cleanUser}_all`, { data: sorted, timestamp: now });
+        memoryVideoCache.set(`All_${cleanUser}_true`, { data: creatorShorts, timestamp: now });
+        memoryVideoCache.set(`All_${cleanUser}_false`, { data: creatorRegular, timestamp: now });
+      }
       return sorted;
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'videos');

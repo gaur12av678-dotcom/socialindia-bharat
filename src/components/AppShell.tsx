@@ -930,6 +930,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                                   navigate('watch', n.videoId);
                                 } else if (n.type === 'follow' && n.actorUsername && n.actorUsername !== 'team_socialindia') {
                                   navigate('creator', n.actorUsername);
+                                } else if (
+                                  n.type === 'system' &&
+                                  (n.title?.toLowerCase().includes('first video') ||
+                                    n.title?.toLowerCase().includes('starter points') ||
+                                    n.title?.includes('पहला वीडियो'))
+                                ) {
+                                  navigate('upload');
                                 }
                               }}
                               className={`p-3.5 hover:bg-[#eff6ff] dark:hover:bg-[#1e293b] transition-colors cursor-pointer flex gap-3 items-start ${!n.read ? 'bg-[#eff6ff] dark:bg-blue-950/20' : ''}`}
@@ -1544,11 +1551,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
               {/* Clips */}
               <a
-                href="/shorts"
+                href="/clips"
                 onClick={(e) => {
                   if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                     e.preventDefault();
-                    navigate('shorts');
+                    navigate('clips');
                   }
                 }}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
@@ -1839,7 +1846,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           </button>
 
           <button
-            onClick={() => navigate('shorts')}
+            onClick={() => navigate('clips')}
             aria-current={route.path === 'shorts' ? 'page' : undefined}
             className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 pt-2 pb-1 text-[11px] font-semibold tracking-tight transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 active:scale-[0.97] ${
               isShortsPage
@@ -1981,6 +1988,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         onClose={() => setCreateActionSheetOpen(false)}
         onCreateShort={() => setMobileShortsStudioOpen(true)}
         onUploadVideo={() => navigate('upload', undefined, { mode: 'video' })}
+        isFirstTimeCreator={Boolean(activeUid && currentUserProfile && (currentUserProfile.videosCount ?? 0) === 0)}
         onCreatePost={() => {
           setCreateActionSheetOpen(false);
           if (!activeUid) {

@@ -40,6 +40,7 @@ import { soundService, DEFAULT_SOUNDS } from '../../services/soundService';
 import { SoundTrack } from '../../types';
 import { useTranslation } from '../../i18n';
 import { categoriesList } from '../../pages/Home';
+import { rewardVideoUploadPoints } from '../../utils/creatorEncouragement';
 
 interface MobileShortsStudioProps {
   isOpen: boolean;
@@ -85,7 +86,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   onClose,
   initialSound,
 }) => {
-  const { currentUser, currentUserProfile, addToast, refreshProfile } = useApp();
+  const { currentUser, currentUserProfile, addToast, refreshProfile, updateUserProfileState } = useApp();
   const { navigate } = useRouter();
   const { isHindi } = useTranslation();
 
@@ -850,9 +851,24 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         onClose();
         navigate('shorts', createdVideo.videoId);
       }, 500);
-      userService.awardPoints(currentUser.uid, 20).catch(error => {
-        console.error('Could not award Clip upload points:', error);
-      });
+      const previousVideosCount = currentUserProfile?.videosCount ?? 0;
+      rewardVideoUploadPoints({
+        uid: currentUser.uid,
+        currentVideosCount: previousVideosCount,
+        isShort: true,
+        videoId: createdVideo.videoId,
+        videoTitle: createdVideo.title,
+        isHindi,
+      })
+        .then((reward) => {
+          updateUserProfileState({
+            videosCount: previousVideosCount + 1,
+            points: (currentUserProfile?.points ?? 0) + reward.pointsAwarded,
+          });
+        })
+        .catch(error => {
+          console.error('Could not award Clip upload points:', error);
+        });
       refreshProfile().catch(error => {
         console.error('Could not refresh the creator profile after Clip upload:', error);
       });

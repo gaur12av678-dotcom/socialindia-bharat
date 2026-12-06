@@ -11,13 +11,15 @@ interface SoundDetailsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onUseSound: (sound: SoundTrack) => void;
+  fallbackShort?: Video | null;
 }
 
 export const SoundDetailsModal: React.FC<SoundDetailsModalProps> = ({
   soundId,
   isOpen,
   onClose,
-  onUseSound
+  onUseSound,
+  fallbackShort = null,
 }) => {
   const { navigate } = useRouter();
   const { isHindi } = useTranslation();
@@ -27,6 +29,31 @@ export const SoundDetailsModal: React.FC<SoundDetailsModalProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  const stopAudio = () => {
+    if (audioRef.current) {
+      try {
+        audioRef.current.pause();
+        audioRef.current.currentTime = 0;
+      } catch {}
+      audioRef.current = null;
+    }
+    if (previewVideoRef.current) {
+      try {
+        previewVideoRef.current.pause();
+        previewVideoRef.current.currentTime = 0;
+      } catch {}
+      previewVideoRef.current = null;
+    }
+    setIsPlaying(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      stopAudio();
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen && soundId) {
@@ -34,15 +61,45 @@ export const SoundDetailsModal: React.FC<SoundDetailsModalProps> = ({
     } else {
       stopAudio();
     }
-  }, [isOpen, soundId]);
+  }, [isOpen, soundId, fallbackShort?.videoId]);
 
   const loadSoundDetails = async () => {
     if (!soundId) return;
     setLoading(true);
     try {
       const res = await soundService.getSoundWithVideos(soundId);
-      setSound(res.sound);
-      setVideos(res.videos);
+      if (res.sound) {
+        setSound(res.sound);
+        setVideos(
+          res.videos.length > 0
+            ? res.videos
+            : fallbackShort
+            ? [fallbackShort]
+            : []
+        );
+      } else if (fallbackShort) {
+        const creatorLabel = fallbackShort.creatorDisplayName || fallbackShort.creatorUsername || 'Creator';
+        setSound({
+          soundId,
+          title: fallbackShort.soundTitle || `Original Sound - ${creatorLabel}`,
+          artist: fallbackShort.soundArtist || `@${fallbackShort.creatorUsername || 'creator'}`,
+          coverUrl:
+            fallbackShort.soundCoverUrl ||
+            fallbackShort.thumbnailUrl ||
+            fallbackShort.creatorPhotoURL ||
+            'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=300&q=80',
+          audioUrl: fallbackShort.soundAudioUrl || fallbackShort.videoUrl || '',
+          category: 'Original Sound',
+          duration: fallbackShort.duration || 30,
+          isOriginalSound: true,
+          creatorUid: fallbackShort.creatorId,
+          usesCount: 1,
+        });
+        setVideos(res.videos.length > 0 ? res.videos : [fallbackShort]);
+      } else {
+        setSound(null);
+        setVideos(res.videos);
+      }
     } catch (err) {
       console.error(err);
     } finally {
@@ -55,28 +112,44 @@ export const SoundDetailsModal: React.FC<SoundDetailsModalProps> = ({
 
     if (isPlaying) {
       stopAudio();
-    } else {
-      if (audioRef.current) audioRef.current.pause();
-      const newAudio = new Audio(sound.audioUrl);
-      audioRef.current = newAudio;
-      newAudio.play().catch(console.error);
-      newAudio.onended = () => setIsPlaying(false);
-      setIsPlaying(true);
+      return;
     }
-  };
 
-  const stopAudio = () => {
-    if (audioRef.current) {
-      audioRef.current.pause();
+    stopAudio();
+    const url = sound.audioUrl;
+    const isVideoStream = /\.(mp4|webm|mov|m4v)(\?|$)/i.test(url) || url.includes('/video/upload/');
+    if (isVideoStream) {
+      const vid = document.createElement('video');
+      vid.src = url;
+      vid.playsInline = true;
+      vid.preload = 'auto';
+      previewVideoRef.current = vid;
+      vid.onended = () => setIsPlaying(false);
+      vid.onerror = () => setIsPlaying(false);
+      vid.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+    } else {
+      const newAudio = new Audio(url);
+      audioRef.current = newAudio;
+      newAudio.onended = () => setIsPlaying(false);
+      newAudio.onerror = () => setIsPlaying(false);
+      newAudio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
     }
-    setIsPlaying(false);
   };
 
   if (!isOpen || !soundId) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#334155] rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+    <div
+      onClick={() => {
+        stopAudio();
+        onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#334155] rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
+      >
         
         {/* Header */}
         <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
@@ -192,7 +265,7 @@ export const SoundDetailsModal: React.FC<SoundDetailsModalProps> = ({
                         onClick={() => {
                           stopAudio();
                           onClose();
-                          navigate('shorts', v.videoId);
+                          navigate('clips', v.videoId);
                         }}
                         className="group relative aspect-[9/16] rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-800 cursor-pointer shadow-md hover:scale-[1.02] transition-all"
                       >

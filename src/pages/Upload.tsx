@@ -45,9 +45,14 @@ import { CreatePostBox } from '../components/community/CreatePostBox';
 import { PostCard } from '../components/community/PostCard';
 import { postService } from '../services/postService';
 import { CommunityPost } from '../types';
+import {
+  CREATOR_STARTER_IDEAS,
+  FIRST_VIDEO_TOTAL_POINTS,
+  rewardVideoUploadPoints,
+} from '../utils/creatorEncouragement';
 
 export const UploadPage: React.FC = () => {
-  const { currentUser, currentUserProfile, addToast, refreshProfile, loading: appLoading } = useApp();
+  const { currentUser, currentUserProfile, addToast, refreshProfile, updateUserProfileState, loading: appLoading } = useApp();
   const { route, navigate } = useRouter();
   const { t, isHindi } = useTranslation();
 
@@ -140,13 +145,22 @@ export const UploadPage: React.FC = () => {
     };
   }, [currentUser?.uid, currentUserProfile?.username, currentUserProfile?.videosCount]);
 
-  // Auto-detect mode from query params
+  // Auto-detect mode & starter idea prefill from query params
   useEffect(() => {
     if (route.searchParams?.mode === 'post' || route.searchParams?.tab === 'post' || route.searchParams?.type === 'post') {
       setUploadMode('post');
     } else if (route.searchParams?.mode === 'short' || route.searchParams?.type === 'short') {
       setUploadMode('short');
       setIsShort(true);
+    } else if (route.searchParams?.mode === 'video' || route.searchParams?.type === 'video') {
+      setUploadMode('video');
+      setIsShort(false);
+    }
+    if (route.searchParams?.category && categoriesList.includes(route.searchParams.category)) {
+      setCategory(route.searchParams.category);
+    }
+    if (route.searchParams?.ideaTitle) {
+      setTitle((prev) => (prev.trim() ? prev : route.searchParams.ideaTitle || ''));
     }
     if (route.searchParams?.soundId) {
       soundService.getSoundWithVideos(route.searchParams.soundId).then(res => {
@@ -438,11 +452,28 @@ export const UploadPage: React.FC = () => {
         creatorPhotoURL: currentUserProfile.photoURL || '',
       });
 
-      addToast('Video published successfully on SocialIndia! (+20 Points)', 'success');
+      const previousVideosCount = isFirstTimeUploader
+        ? 0
+        : Math.max(1, currentUserProfile?.videosCount ?? 0);
+
       navigate(isShort ? 'shorts' : 'watch', publishedVideo.videoId);
-      userService.awardPoints(currentUser.uid, 20).catch(error => {
-        console.error('Could not award upload points:', error);
-      });
+      rewardVideoUploadPoints({
+        uid: currentUser.uid,
+        currentVideosCount: previousVideosCount,
+        isShort,
+        videoId: publishedVideo.videoId,
+        videoTitle: publishedVideo.title,
+        isHindi,
+      })
+        .then((reward) => {
+          updateUserProfileState({
+            videosCount: previousVideosCount + 1,
+            points: (currentUserProfile?.points ?? 0) + reward.pointsAwarded,
+          });
+        })
+        .catch(error => {
+          console.error('Could not award upload points:', error);
+        });
       refreshProfile().catch(error => {
         console.error('Could not refresh the creator profile after upload:', error);
       });
@@ -701,9 +732,60 @@ export const UploadPage: React.FC = () => {
           className="space-y-6 relative z-10"
         >
 
-          {/* STEP 1: MAIN UPLOAD CARD (Exact Match to Capture.PNG) */}
+          {/* STEP 1: MAIN UPLOAD CARD */}
           {currentStep === 1 && (
             <div className="space-y-6 animate-in fade-in">
+              {isFirstTimeUploader && !videoPreviewUrl && (
+                <div className="rounded-2xl border border-amber-200/80 dark:border-amber-900/50 bg-gradient-to-r from-amber-50/90 via-blue-50/50 to-white dark:from-amber-950/30 dark:via-blue-950/20 dark:to-slate-900 p-4 flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500 text-white text-[10px] font-black uppercase tracking-wider shadow-xs">
+                        <Sparkles className="w-3 h-3" />
+                        <span>
+                          {isHindi
+                            ? `+${FIRST_VIDEO_TOTAL_POINTS} फर्स्ट क्रिएटर पॉइंट्स`
+                            : `+${FIRST_VIDEO_TOTAL_POINTS} First Creator Points`}
+                        </span>
+                      </span>
+                      <p className="text-xs font-extrabold text-slate-900 dark:text-white">
+                        {isHindi
+                          ? 'पहली बार पोस्ट कर रहे हैं? 1 आइडिया चुनें और वीडियो अपलोड करें'
+                          : 'Posting for the first time? Pick an idea & upload your video'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {CREATOR_STARTER_IDEAS.map((idea) => {
+                      const ideaTitle = isHindi ? idea.titlePrefixHi : idea.titlePrefixEn;
+                      const isSelected = title.trim() === ideaTitle.trim() && category === idea.category;
+                      return (
+                        <button
+                          key={idea.id}
+                          type="button"
+                          onClick={() => {
+                            setTitle(ideaTitle);
+                            if (categoriesList.includes(idea.category)) {
+                              setCategory(idea.category);
+                            }
+                            setUploadMode(idea.mode);
+                            setIsShort(idea.mode === 'short');
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-left transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#065fd4] text-white border-[#065fd4] shadow-xs'
+                              : 'bg-white dark:bg-slate-900/90 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-[#065fd4]'
+                          }`}
+                        >
+                          <Lightbulb className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-amber-300' : 'text-amber-500'}`} />
+                          <span className="text-[11px] font-extrabold">
+                            {isHindi ? idea.labelHi : idea.labelEn}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               
               {/* Hidden File Input */}
               <input 

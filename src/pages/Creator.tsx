@@ -670,7 +670,27 @@ export const CreatorProfile: React.FC = () => {
 
     loadCreatorProfile();
 
-    return () => { isMounted = false; };
+    const handlePlaylistChanged = () => {
+      const targetUid = creator?.uid || activeUid;
+      if (!targetUid) return;
+      const updated = playlistService.getCachedUserPlaylists(targetUid);
+      const targetCacheKey = targetUsername || rawParam || activeUid || '';
+      if (updated.length > 0 && isMounted) {
+        setPlaylists(updated);
+        if (targetCacheKey) {
+          const prevEntry = persistentChannelCache.get(targetCacheKey);
+          if (prevEntry) {
+            persistentChannelCache.set(targetCacheKey, { ...prevEntry, playlists: updated });
+          }
+        }
+      }
+    };
+    window.addEventListener('socialindia:playlist_changed', handlePlaylistChanged);
+
+    return () => {
+      isMounted = false;
+      window.removeEventListener('socialindia:playlist_changed', handlePlaylistChanged);
+    };
   }, [targetUsername, rawParam, activeUid, currentUser?.uid, appLoading]);
 
   // Loading skeleton (also holds while Firebase Auth hydrates own profile route)
@@ -1534,14 +1554,14 @@ export const CreatorProfile: React.FC = () => {
                 {shorts.map((short, idx) => (
                   <a
                     key={short.videoId}
-                    href={`/shorts/${encodeURIComponent(short.videoId)}`}
+                    href={`/clips/${encodeURIComponent(short.videoId)}?creator=${encodeURIComponent(short.creatorId)}`}
                     draggable={true}
                     title={short.title}
                     style={{ animationDelay: `${idx * 40}ms` }}
                     onClick={(e) => {
                       if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
                       e.preventDefault();
-                      navigate('shorts', short.videoId);
+                      navigate('clips', short.videoId, { creator: short.creatorId });
                     }}
                     className="group flex flex-col cursor-pointer si-card-animate"
                   >

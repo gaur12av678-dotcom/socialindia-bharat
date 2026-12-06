@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { savedVideoService } from '../services/savedVideoService';
+import { playlistService } from '../services/playlistService';
 import { SavedVideo } from '../types';
 import { Bookmark, X } from 'lucide-react';
 import { useTranslation } from '../i18n';
@@ -36,8 +37,48 @@ export const SavedVideos: React.FC = () => {
     }
     if (!currentUser?.uid) return;
     try {
-      const items = await savedVideoService.getSavedVideos(currentUser.uid);
-      setSavedVideos(items);
+      const [items, userPlaylists] = await Promise.all([
+        savedVideoService.getSavedVideos(currentUser.uid),
+        playlistService.getUserPlaylists(
+          currentUser.uid,
+          currentUserProfile?.username,
+          currentUserProfile?.displayName
+        ).catch(() => [])
+      ]);
+
+      const mergedMap = new Map<string, SavedVideo>();
+      items.forEach(item => {
+        if (item?.videoId) mergedMap.set(item.videoId, item);
+      });
+
+      const savedPlaylist = userPlaylists.find(
+        p => (p.title || '').trim().toLowerCase() === 'saved videos'
+      );
+      if (savedPlaylist && savedPlaylist.videoIds && savedPlaylist.videoIds.length > 0) {
+        const missingIds = savedPlaylist.videoIds.filter(id => id && !mergedMap.has(id));
+        if (missingIds.length > 0) {
+          const { videos } = await playlistService.getPlaylistWithVideos(savedPlaylist.playlistId, false);
+          for (const vid of videos) {
+            if (!vid?.videoId || mergedMap.has(vid.videoId)) continue;
+            if (!savedVideoService.isSavedSync(currentUser.uid, vid.videoId)) {
+              savedVideoService.saveVideo(currentUser.uid, vid).catch(() => {});
+            }
+            mergedMap.set(vid.videoId, {
+              videoId: vid.videoId,
+              title: vid.title || 'Video',
+              thumbnailUrl: vid.thumbnailUrl || '',
+              creatorUsername: vid.creatorUsername || '',
+              creatorDisplayName: vid.creatorDisplayName || 'Creator',
+              savedAt: savedPlaylist.updatedAt || new Date().toISOString()
+            });
+          }
+        }
+      }
+
+      const mergedList = Array.from(mergedMap.values()).sort(
+        (a, b) => new Date(b.savedAt).getTime() - new Date(a.savedAt).getTime()
+      );
+      setSavedVideos(mergedList);
     } catch (err) {
       console.error(err);
     } finally {
@@ -52,15 +93,31 @@ export const SavedVideos: React.FC = () => {
         setSavedVideos(savedVideoService.getCachedSavedVideos(activeUid));
       }
     };
+    const handlePlaylistChanged = () => {
+      fetchSaved();
+    };
     window.addEventListener('socialindia:saved_changed', handleSavedChanged);
-    return () => window.removeEventListener('socialindia:saved_changed', handleSavedChanged);
+    window.addEventListener('socialindia:playlist_changed', handlePlaylistChanged);
+    return () => {
+      window.removeEventListener('socialindia:saved_changed', handleSavedChanged);
+      window.removeEventListener('socialindia:playlist_changed', handlePlaylistChanged);
+    };
   }, [activeUid, currentUser?.uid, appLoading]);
 
   const handleUnsave = async (e: React.MouseEvent, videoId: string) => {
     e.stopPropagation();
     if (!currentUser) return;
     try {
-      await savedVideoService.unsaveVideo(currentUser.uid, videoId);
+      await Promise.all([
+        savedVideoService.unsaveVideo(currentUser.uid, videoId),
+        playlistService.syncVideoInSavedPlaylist(
+          currentUser.uid,
+          { videoId },
+          false,
+          currentUserProfile?.username,
+          currentUserProfile?.displayName
+        )
+      ]);
       setSavedVideos(prev => prev.filter(item => item.videoId !== videoId));
       addToast(isHindi ? 'सहेजे गए वीडियो से हटा दिया गया।' : 'Removed from saved videos.', 'info');
     } catch (err) {

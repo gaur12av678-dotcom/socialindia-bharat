@@ -10,6 +10,7 @@ import { translations, LanguageCode, Translations } from '../i18n/translations';
 import { accountService } from '../services/accountService';
 import { SwitchAccountModal } from '../components/SwitchAccountModal';
 import { isOfficialSocialIndiaAccount } from '../utils/userUtils';
+import { ensureFirstVideoWelcomeNotification } from '../utils/creatorEncouragement';
 
 export interface Toast {
   id: string;
@@ -454,6 +455,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
               accountService.syncCurrentProfile(enrichedProfile);
             } catch {}
             userService.ensureDefaultSubscription(user.uid).catch(() => {});
+            if ((enrichedProfile.videosCount ?? 0) === 0) {
+              let langIsHindi = false;
+              try {
+                langIsHindi = localStorage.getItem('socialindia_language') === 'hi';
+              } catch {}
+              void ensureFirstVideoWelcomeNotification(enrichedProfile, langIsHindi);
+            }
           }
         } catch (err) {
           console.warn('Profile fetch warning on auth change:', err);

@@ -236,6 +236,40 @@ html.dark .si-watch-ambient-header {
   animation: siCardPop 0.22s ease-out both;
 }
 
+@keyframes siVinylSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.si-vinyl-spin {
+  animation: siVinylSpin 5.5s linear infinite;
+  will-change: transform;
+}
+
+@keyframes siSoundBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.si-sound-bar-1 {
+  animation: siSoundBar 0.7s ease-in-out infinite;
+  transform-origin: bottom;
+}
+.si-sound-bar-2 {
+  animation: siSoundBar 0.55s ease-in-out 0.15s infinite;
+  transform-origin: bottom;
+}
+.si-sound-bar-3 {
+  animation: siSoundBar 0.65s ease-in-out 0.3s infinite;
+  transform-origin: bottom;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

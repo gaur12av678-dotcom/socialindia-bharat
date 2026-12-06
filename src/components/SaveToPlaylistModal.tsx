@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Playlist, Video } from '../types';
 import { playlistService } from '../services/playlistService';
 import { savedVideoService } from '../services/savedVideoService';
@@ -44,6 +45,12 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
       return;
     }
 
+    const cachedList = playlistService.getCachedUserPlaylists(currentUser.uid);
+    if (cachedList.length > 0) {
+      setPlaylists(cachedList);
+      setLoading(false);
+    }
+
     setIsInWatchLater(savedVideoService.isSavedSync(currentUser.uid, video.videoId));
     savedVideoService.isSaved(currentUser.uid, video.videoId).then(setIsInWatchLater).catch(() => {});
     loadPlaylists();
@@ -58,7 +65,7 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (playlists.length === 0) setLoading(true);
     try {
       const list = await playlistService.getUserPlaylists(
         currentUser.uid,
@@ -76,20 +83,57 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
 
   const handleToggleWatchLater = async () => {
     if (!currentUser || !video) return;
+    const previousPlaylists = playlists;
+    const previousWatchLater = isInWatchLater;
     const nextSaved = !isInWatchLater;
+
+    // Optimistically sync both Watch Later and the default private "Saved Videos" playlist
+    const updatedPlaylists = playlists.map(p => {
+      if ((p.title || '').trim().toLowerCase() !== 'saved videos') return p;
+      const existingIds = p.videoIds || [];
+      return {
+        ...p,
+        videoIds: nextSaved
+          ? (existingIds.includes(video.videoId) ? existingIds : [...existingIds, video.videoId])
+          : existingIds.filter(id => id !== video.videoId)
+      };
+    });
+
     setIsInWatchLater(nextSaved);
-    onSavedChange?.(computeAnySaved(nextSaved, playlists, video.videoId));
+    setPlaylists(updatedPlaylists);
+    onSavedChange?.(computeAnySaved(nextSaved, updatedPlaylists, video.videoId));
 
     try {
       if (nextSaved) {
-        await savedVideoService.saveVideo(currentUser.uid, video);
-        addToast(isHindi ? 'सहेजे गए वीडियो में जोड़ा गया' : 'Saved to Watch Later', 'success');
+        await Promise.all([
+          savedVideoService.saveVideo(currentUser.uid, video),
+          playlistService.syncVideoInSavedPlaylist(
+            currentUser.uid,
+            video,
+            true,
+            currentUserProfile?.username,
+            currentUserProfile?.displayName
+          )
+        ]);
+        addToast(isHindi ? 'सहेजे गए वीडियो में जोड़ा गया' : 'Saved to Saved Videos', 'success');
       } else {
-        await savedVideoService.unsaveVideo(currentUser.uid, video.videoId);
-        addToast(isHindi ? 'सहेजे गए वीडियो से हटाया गया' : 'Removed from Watch Later', 'info');
+        await Promise.all([
+          savedVideoService.unsaveVideo(currentUser.uid, video.videoId),
+          playlistService.syncVideoInSavedPlaylist(
+            currentUser.uid,
+            video,
+            false,
+            currentUserProfile?.username,
+            currentUserProfile?.displayName
+          )
+        ]);
+        addToast(isHindi ? 'सहेजे गए वीडियो से हटाया गया' : 'Removed from Saved Videos', 'info');
       }
     } catch (err) {
       console.error(err);
+      setIsInWatchLater(previousWatchLater);
+      setPlaylists(previousPlaylists);
+      onSavedChange?.(computeAnySaved(previousWatchLater, previousPlaylists, video.videoId));
     }
   };
 
@@ -176,9 +220,9 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
     }
   };
 
-  if (!isOpen || !video) return null;
+  if (!isOpen || !video || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
@@ -356,6 +400,7 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

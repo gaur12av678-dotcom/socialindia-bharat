@@ -14,7 +14,10 @@ import { Subscriptions } from './Subscriptions';
 import { getVideoUrlDuration, parseVideoUrl, prewarmVideoPlayback } from '../utils/videoUtils';
 import { ActiveDownloadItem, downloadService } from '../services/downloadService';
 import { savedVideoService } from '../services/savedVideoService';
+import { playlistService } from '../services/playlistService';
 import { openShareModal } from '../components/ShareModal';
+import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
+import { FirstVideoEncourageCard } from '../components/FirstVideoEncourageCard';
 
 export const categoriesList = [
   'All', 'Music', 'Gaming', 'Technology', 'Education', 'News', 'Sports', 'Entertainment', 'Coding', 'Lifestyle', 'Science', 'Vlogs', 'Comedy',
@@ -90,6 +93,7 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
   const [resolvedDuration, setResolvedDuration] = useState(0);
   const [shouldResolveDuration, setShouldResolveDuration] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+  const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [openMenuUpward, setOpenMenuUpward] = useState(false);
   const [alignMenuLeft, setAlignMenuLeft] = useState(false);
   const [downloadState, setDownloadState] = useState<ActiveDownloadItem | undefined>(() =>
@@ -179,7 +183,7 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
     ? savedDuration
     : resolvedDuration;
 
-  const clipUrl = `/shorts/${encodeURIComponent(short.videoId)}`;
+  const clipUrl = `/clips/${encodeURIComponent(short.videoId)}`;
   const handleClipClick = (e: React.MouseEvent) => {
     if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
@@ -337,7 +341,7 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => {
-                  const shareUrl = `${window.location.origin}/shorts/${encodeURIComponent(short.videoId)}`;
+                  const shareUrl = `${window.location.origin}/clips/${encodeURIComponent(short.videoId)}`;
                   openShareModal({
                     url: shareUrl,
                     title: short.title,
@@ -391,8 +395,7 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
                     onRequireSignIn();
                     return;
                   }
-                  savedVideoService.saveVideo(currentUserUid, short);
-                  addToast(isHindi ? 'प्लेलिस्ट में सहेजा गया!' : 'Saved to playlist!', 'success');
+                  setPlaylistModalOpen(true);
                 }}
                 className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
               >
@@ -410,6 +413,7 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
                     return;
                   }
                   savedVideoService.saveVideo(currentUserUid, short);
+                  playlistService.syncVideoInSavedPlaylist(currentUserUid, short, true).catch(console.warn);
                   addToast(isHindi ? 'बाद में देखने के लिए सहेजा गया!' : 'Saved to Watch Later!', 'success');
                 }}
                 className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
@@ -446,6 +450,13 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
           <div className="h-3.5 bg-[#dbe2ee] dark:bg-slate-800 rounded-full w-[88%]" />
           <div className="h-2.5 bg-[#dbe2ee] dark:bg-slate-800 rounded-full w-[60%]" />
         </div>
+      )}
+      {playlistModalOpen && (
+        <SaveToPlaylistModal
+          video={short}
+          isOpen={playlistModalOpen}
+          onClose={() => setPlaylistModalOpen(false)}
+        />
       )}
     </div>
   );
@@ -1548,7 +1559,12 @@ export const Home: React.FC = () => {
           }}
         />
       ) : (
-      <div className="p-4 md:p-6 space-y-7 max-w-7xl mx-auto">
+      <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
+        {/* Top-of-feed creator prompt (placed above feed like Instagram/YouTube for 0-video users) */}
+        {selectedCategory === 'All' && !loading && (
+          <FirstVideoEncourageCard variant="home" />
+        )}
+
         {/* 1. Recommended Videos Section (Row 1) */}
         <div className="space-y-4">
         <div className="flex items-center justify-between">
@@ -1629,11 +1645,11 @@ export const Home: React.FC = () => {
 
             <div className="flex items-center gap-2">
               <a 
-                href="/shorts"
+                href="/clips"
                 onClick={(e) => {
                   if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                     e.preventDefault();
-                    navigate('shorts');
+                    navigate('clips');
                   }
                 }}
                 className="text-xs font-bold text-[#065fd4] dark:text-[#3b82f6] hover:underline flex items-center gap-1 cursor-pointer ml-1"
