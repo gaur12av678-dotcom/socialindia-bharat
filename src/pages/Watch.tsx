@@ -21,6 +21,7 @@ import { playbackProgressService } from '../services/playbackProgressService';
 import { Video, Comment, User, AdCampaign, Playlist, VideoAdsConfig } from '../types';
 import { SponsoredAdCard } from '../components/ads/SponsoredAdCard';
 import { AdSenseSlot } from '../components/ads/AdSenseSlot';
+import { ExternalBannerAd } from '../components/ads/ExternalBannerAd';
 import { CustomVideoPlayer } from '../components/CustomVideoPlayer';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { UserAvatar } from '../components/UserAvatar';
@@ -3014,7 +3015,12 @@ export const Watch: React.FC = () => {
           })}
         </div>
 
-        {/* External Native / Iframe Ad Banner (YouTube Style, rotating sidebar position) */}
+        {/* External Native / Iframe Ad Banner (300x250 above Suggested videos) */}
+        <ExternalBannerAd
+          key={video.videoId}
+          label={isHindi ? 'विज्ञापन' : 'Advertisement'}
+        />
+
         <div className="px-1 pb-1 text-xs font-bold text-slate-600 dark:text-slate-300">
           {isHindi ? 'सुझाए गए वीडियो' : 'Suggested videos'}
         </div>
