@@ -124,16 +124,38 @@ const RouteFallback: React.FC<{ path?: string }> = ({ path }) => {
   }
   if (path === 'profile-menu') {
     return (
-      <div className="max-w-md mx-auto p-4 space-y-5 animate-pulse">
-        <div className="h-28 rounded-3xl bg-slate-200 dark:bg-slate-800" />
-        <div className="flex gap-3 overflow-hidden">
+      <div className="max-w-2xl mx-auto bg-white dark:bg-[#0f0f0f] min-h-screen animate-pulse">
+        <div className="h-14 px-4 border-b border-slate-100 dark:border-white/[0.06] flex items-center justify-between">
+          <div className="h-5 w-14 rounded bg-slate-200 dark:bg-white/[0.08]" />
+          <div className="flex gap-2">
+            <div className="w-9 h-9 rounded-full bg-slate-200 dark:bg-white/[0.08]" />
+            <div className="w-9 h-9 rounded-full bg-slate-200 dark:bg-white/[0.08]" />
+          </div>
+        </div>
+        <div className="px-4 pt-5 pb-4 space-y-4 border-b border-slate-100 dark:border-white/[0.06]">
+          <div className="flex items-center gap-3.5">
+            <div className="w-16 h-16 rounded-full bg-slate-200 dark:bg-white/[0.08] shrink-0" />
+            <div className="flex-1 space-y-2">
+              <div className="h-4 w-36 rounded bg-slate-200 dark:bg-white/[0.08]" />
+              <div className="h-3 w-28 rounded bg-slate-100 dark:bg-white/[0.06]" />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <div className="h-9 w-28 rounded-lg bg-slate-100 dark:bg-white/[0.08]" />
+            <div className="h-9 w-24 rounded-lg bg-slate-100 dark:bg-white/[0.08]" />
+          </div>
+        </div>
+        <div className="px-4 py-4 flex gap-3 overflow-hidden border-b border-slate-100 dark:border-white/[0.06]">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="w-36 aspect-video rounded-2xl bg-slate-200 dark:bg-slate-800 shrink-0" />
+            <div key={i} className="w-[152px] aspect-video rounded-lg bg-slate-200 dark:bg-white/[0.08] shrink-0" />
           ))}
         </div>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="py-2 space-y-1">
           {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="h-16 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+            <div key={i} className="h-[52px] px-4 flex items-center gap-4">
+              <div className="w-5 h-5 rounded bg-slate-200 dark:bg-white/[0.08]" />
+              <div className="h-3.5 w-32 rounded bg-slate-200 dark:bg-white/[0.08]" />
+            </div>
           ))}
         </div>
       </div>

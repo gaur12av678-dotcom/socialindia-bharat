@@ -3,13 +3,11 @@ import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { historyService } from '../services/historyService';
 import { HistoryItem } from '../types';
-import { 
-  User as UserIcon, 
-  Settings, 
-  Bookmark, 
-  History as HistoryIcon, 
-  LogOut, 
-  Lock,
+import {
+  User as UserIcon,
+  Settings,
+  Bookmark,
+  LogOut,
   RefreshCw,
   ListVideo,
   ArrowDownToLine,
@@ -19,18 +17,110 @@ import {
   HelpCircle,
   MessageSquare,
   Search,
-  ExternalLink,
-  Play,
-  Share2,
   FileText,
   ChevronRight,
-  Tv,
-  Pencil
+  Pencil,
+  CheckCircle2,
+  Film,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { UserAvatar } from '../components/UserAvatar';
 
 const persistentMobileHistoryByUid = new Map<string, HistoryItem[]>();
+
+interface HistoryThumbnailProps {
+  src?: string;
+  alt: string;
+}
+
+const HistoryThumbnail: React.FC<HistoryThumbnailProps> = ({ src, alt }) => {
+  const [failed, setFailed] = useState(false);
+
+  if (!src || failed) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-slate-100 dark:bg-white/[0.06] text-slate-400 dark:text-slate-500">
+        <Film className="w-5 h-5 stroke-[1.75]" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="w-full h-full object-cover transition-opacity duration-200 group-active:opacity-85"
+    />
+  );
+};
+
+interface MenuRowProps {
+  icon: React.ReactNode;
+  label: string;
+  subtitle?: string;
+  onClick: () => void;
+  trailing?: React.ReactNode;
+  tone?: 'default' | 'danger';
+  showChevron?: boolean;
+  insetDivider?: boolean;
+}
+
+const MenuRow: React.FC<MenuRowProps> = ({
+  icon,
+  label,
+  subtitle,
+  onClick,
+  trailing,
+  tone = 'default',
+  showChevron = true,
+  insetDivider = false,
+}) => {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 active:bg-slate-100 dark:active:bg-white/[0.06] hover:bg-slate-50 dark:hover:bg-white/[0.04] ${
+        insetDivider ? 'relative after:content-[""] after:absolute after:bottom-0 after:right-4 after:left-[52px] after:h-px after:bg-slate-100 dark:after:bg-white/[0.06]' : ''
+      }`}
+    >
+      <div className="flex items-center gap-4 min-w-0 flex-1">
+        <span
+          className={`w-5 h-5 flex items-center justify-center shrink-0 ${
+            tone === 'danger'
+              ? 'text-rose-600 dark:text-rose-400'
+              : 'text-slate-700 dark:text-slate-300'
+          }`}
+        >
+          {icon}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p
+            className={`text-[14px] leading-snug font-medium truncate ${
+              tone === 'danger'
+                ? 'text-rose-600 dark:text-rose-400'
+                : 'text-slate-900 dark:text-slate-100'
+            }`}
+          >
+            {label}
+          </p>
+          {subtitle && (
+            <p className="text-[12px] leading-snug text-slate-500 dark:text-slate-400 truncate mt-0.5">
+              {subtitle}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {trailing ? (
+        <div className="shrink-0">{trailing}</div>
+      ) : showChevron ? (
+        <ChevronRight className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0 stroke-[1.85]" />
+      ) : null}
+    </button>
+  );
+};
 
 export const MobileMenu: React.FC = () => {
   const { currentUser, currentUserProfile, addToast, openSwitchAccount, logout, loading: appLoading } = useApp();
@@ -73,7 +163,8 @@ export const MobileMenu: React.FC = () => {
       };
     }
 
-    historyService.getHistory(currentUser.uid)
+    historyService
+      .getHistory(currentUser.uid)
       .then((items) => {
         if (isMounted) {
           const top8 = items.slice(0, 8);
@@ -104,49 +195,54 @@ export const MobileMenu: React.FC = () => {
   };
 
   // --------------------------------------------------------------------------
-  // AUTH HYDRATING SKELETON (Never flash Sign-In while Auth loads)
+  // AUTH HYDRATING SKELETON
   // --------------------------------------------------------------------------
   if ((appLoading && !activeUid) || (activeUid && !currentUserProfile)) {
     return (
-      <div className="bg-slate-50 dark:bg-[#0f0f0f] min-h-screen pb-32 animate-pulse">
-        <div className="bg-white dark:bg-[#0f0f0f] px-4 py-3.5 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between">
-          <div className="h-6 w-16 rounded-lg bg-slate-200 dark:bg-slate-800" />
-          <div className="flex gap-2">
-            <div className="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800" />
-            <div className="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800" />
-          </div>
-        </div>
-        <div className="max-w-md mx-auto p-4 space-y-6">
-          <div className="bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 space-y-4">
-            <div className="flex items-center gap-4">
-              <div className="w-16 h-16 rounded-full bg-[#dbe2ee] dark:bg-slate-800 shrink-0" />
-              <div className="flex-1 space-y-2">
-                <div className="h-4 w-36 rounded-full bg-[#dbe2ee] dark:bg-slate-800" />
-                <div className="h-3 w-24 rounded-full bg-[#dbe2ee] dark:bg-slate-800" />
-                <div className="h-3 w-32 rounded-full bg-[#dbe2ee] dark:bg-slate-800" />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <div className="h-9 rounded-2xl bg-[#dbe2ee] dark:bg-slate-800" />
-              <div className="h-9 rounded-2xl bg-[#dbe2ee] dark:bg-slate-800" />
+      <div className="bg-white dark:bg-[#0f0f0f] min-h-screen pb-28 animate-pulse">
+        <div className="max-w-2xl mx-auto">
+          <div className="h-14 px-4 border-b border-slate-100 dark:border-white/[0.06] flex items-center justify-between">
+            <div className="h-5 w-14 rounded bg-slate-200 dark:bg-white/[0.08]" />
+            <div className="flex items-center gap-2">
+              <div className="w-9 h-9 rounded-full bg-slate-200 dark:bg-white/[0.08]" />
+              <div className="w-9 h-9 rounded-full bg-slate-200 dark:bg-white/[0.08]" />
             </div>
           </div>
 
-          <div className="space-y-3">
-            <div className="h-4 w-28 rounded-full bg-slate-200 dark:bg-slate-800" />
+          <div className="px-4 pt-5 pb-4 space-y-4 border-b border-slate-100 dark:border-white/[0.06]">
+            <div className="flex items-center gap-3.5">
+              <div className="w-16 h-16 rounded-full bg-slate-200 dark:bg-white/[0.08] shrink-0" />
+              <div className="flex-1 space-y-2">
+                <div className="h-4 w-36 rounded bg-slate-200 dark:bg-white/[0.08]" />
+                <div className="h-3 w-28 rounded bg-slate-100 dark:bg-white/[0.06]" />
+                <div className="h-3 w-32 rounded bg-slate-100 dark:bg-white/[0.06]" />
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <div className="h-9 w-28 rounded-lg bg-slate-100 dark:bg-white/[0.08]" />
+              <div className="h-9 w-24 rounded-lg bg-slate-100 dark:bg-white/[0.08]" />
+              <div className="h-9 w-28 rounded-lg bg-slate-100 dark:bg-white/[0.08]" />
+            </div>
+          </div>
+
+          <div className="px-4 py-4 space-y-3 border-b border-slate-100 dark:border-white/[0.06]">
+            <div className="h-4 w-20 rounded bg-slate-200 dark:bg-white/[0.08]" />
             <div className="flex gap-3 overflow-hidden">
               {[0, 1, 2].map((i) => (
-                <div key={i} className="w-36 shrink-0 space-y-1.5">
-                  <div className="aspect-video rounded-2xl bg-[#dbe2ee] dark:bg-slate-800" />
-                  <div className="h-3 w-4/5 rounded-full bg-[#dbe2ee] dark:bg-slate-800" />
+                <div key={i} className="w-[152px] shrink-0 space-y-2">
+                  <div className="aspect-video rounded-lg bg-slate-200 dark:bg-white/[0.08]" />
+                  <div className="h-3 w-4/5 rounded bg-slate-100 dark:bg-white/[0.06]" />
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="py-2 space-y-1">
             {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="h-16 rounded-2xl bg-white dark:bg-[#16171a] border border-slate-200/80 dark:border-slate-800" />
+              <div key={i} className="h-[52px] px-4 flex items-center gap-4">
+                <div className="w-5 h-5 rounded bg-slate-200 dark:bg-white/[0.08]" />
+                <div className="h-3.5 w-32 rounded bg-slate-200 dark:bg-white/[0.08]" />
+              </div>
             ))}
           </div>
         </div>
@@ -159,591 +255,449 @@ export const MobileMenu: React.FC = () => {
   // --------------------------------------------------------------------------
   if (!activeUid || !currentUserProfile) {
     return (
-      <div className="min-h-screen bg-white dark:bg-[#0f0f0f] flex flex-col justify-between p-4 sm:p-6 pb-28 text-center font-sans select-none">
-        <div className="flex-1 flex flex-col items-center justify-center py-10 max-w-sm mx-auto space-y-4">
-          <div className="w-16 h-16 rounded-3xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shadow-md shadow-blue-500/10">
-            <Lock className="w-8 h-8" />
+      <div className="min-h-screen bg-white dark:bg-[#0f0f0f] text-slate-900 dark:text-slate-100 pb-28 select-none">
+        <div className="max-w-2xl mx-auto min-h-[calc(100vh-7rem)] flex flex-col justify-between">
+          <div>
+            {/* Compact Top App Bar */}
+            <header className="sticky top-0 z-20 h-14 px-4 bg-white/95 dark:bg-[#0f0f0f]/95 backdrop-blur-md border-b border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between">
+              <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
+                {isHindi ? 'आप' : 'You'}
+              </h1>
+              <button
+                type="button"
+                onClick={() => navigate('search')}
+                className="min-w-[44px] min-h-[44px] -mr-2 rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer transition-colors active:scale-95"
+                aria-label={isHindi ? 'खोजें' : 'Search'}
+              >
+                <Search className="w-5 h-5 stroke-[1.85]" />
+              </button>
+            </header>
+
+            {/* Sign-in Prompt */}
+            <div className="px-4 py-10 border-b border-slate-200/70 dark:border-white/[0.08] flex flex-col items-start gap-4">
+              <div className="w-12 h-12 rounded-full bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center">
+                <UserIcon className="w-6 h-6 stroke-[1.75]" />
+              </div>
+              <div className="space-y-1.5 max-w-sm">
+                <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
+                  {isHindi ? 'अपने खाते में साइन इन करें' : 'Sign in to SocialIndia'}
+                </h2>
+                <p className="text-[13px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {isHindi
+                    ? 'अपनी वॉच हिस्ट्री, प्लेलिस्ट, क्रिएटर स्टूडियो और व्यक्तिगत सेटिंग्स देखने के लिए साइन इन करें।'
+                    : 'Access your watch history, saved videos, playlists, and Creator Studio across devices.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('login')}
+                className="min-h-[44px] px-6 bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-medium text-sm rounded-lg cursor-pointer active:scale-[0.98] transition-all"
+              >
+                {isHindi ? 'साइन इन करें' : 'Sign in'}
+              </button>
+            </div>
+
+            {/* Support Links */}
+            <div className="py-1 border-b border-slate-200/70 dark:border-white/[0.08]">
+              <MenuRow
+                icon={<HelpCircle className="w-5 h-5 stroke-[1.75]" />}
+                label={isHindi ? 'सहायता केंद्र' : 'Help & FAQ'}
+                onClick={() => navigate('help')}
+                insetDivider
+              />
+              <MenuRow
+                icon={<MessageSquare className="w-5 h-5 stroke-[1.75]" />}
+                label={isHindi ? 'फ़ीडबैक भेजें' : 'Send feedback'}
+                onClick={() => navigate('feedback')}
+                insetDivider
+              />
+              <MenuRow
+                icon={<FileText className="w-5 h-5 stroke-[1.75]" />}
+                label={isHindi ? 'कम्युनिटी दिशानिर्देश' : 'Community guidelines'}
+                onClick={() => navigate('guidelines')}
+              />
+            </div>
           </div>
-          <div className="space-y-1">
-            <h2 className="text-xl font-black text-slate-900 dark:text-white">
-              {isHindi ? 'अपनी प्रोफ़ाइल व टूल्स देखें' : 'Sign in to SocialIndia'}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              {isHindi 
-                ? 'अपनी वॉच हिस्ट्री, प्लेलिस्ट, क्रिएटर स्टूडियो और व्यक्तिगत सेटिंग्स के लिए साइन इन करें।' 
-                : 'Sign in to access your watch history, playlists, creator studio, and personalized settings.'}
+
+          {/* Footer */}
+          <footer className="px-4 pt-6 pb-4 space-y-2.5 text-center">
+            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <button type="button" onClick={() => navigate('about')} className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer">
+                {isHindi ? 'हमारे बारे में' : 'About'}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button type="button" onClick={() => navigate('privacy')} className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer">
+                {isHindi ? 'गोपनीयता' : 'Privacy'}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button type="button" onClick={() => navigate('terms')} className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer">
+                {isHindi ? 'शर्तें' : 'Terms'}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button type="button" onClick={() => navigate('contact')} className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer">
+                {isHindi ? 'संपर्क' : 'Contact'}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button type="button" onClick={() => navigate('grievance')} className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer">
+                {isHindi ? 'शिकायत निवारण' : 'Grievance Redressal'}
+              </button>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              © {new Date().getFullYear()} SocialIndia. {isHindi ? 'सर्वाधिकार सुरक्षित।' : 'All rights reserved.'}
+              <span aria-hidden="true" className="mx-1.5">·</span>
+              {isHindi ? 'भारत द्वारा निर्मित' : 'Built by Bharat'}
             </p>
-          </div>
-          <button 
-            onClick={() => navigate('login')} 
-            className="w-full py-3 bg-[#2563eb] hover:bg-blue-700 text-white font-black text-xs uppercase tracking-wider rounded-2xl cursor-pointer shadow-lg shadow-blue-500/25 active:scale-95 transition-all"
-          >
-            {isHindi ? 'अभी साइन इन करें' : 'Sign In Now'}
-          </button>
-        </div>
-
-        {/* Quick Help & Support Links even when logged out */}
-        <div className="max-w-sm mx-auto w-full pt-4 border-t border-slate-100 dark:border-slate-800/80 space-y-3">
-          <div className="grid grid-cols-2 gap-2 text-left">
-            <button
-              onClick={() => navigate('help')}
-              className="p-3 bg-slate-50 dark:bg-[#16171a] rounded-2xl border border-slate-100 dark:border-slate-800 flex items-center gap-2.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 cursor-pointer"
-            >
-              <HelpCircle className="w-4 h-4 text-blue-500" />
-              <span>{isHindi ? 'सहायता केंद्र' : 'Help & FAQ'}</span>
-            </button>
-            <button
-              onClick={() => navigate('feedback')}
-              className="p-3 bg-slate-50 dark:bg-[#16171a] rounded-2xl border border-slate-100 dark:border-slate-800 flex items-center gap-2.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 cursor-pointer"
-            >
-              <MessageSquare className="w-4 h-4 text-emerald-500" />
-              <span>{isHindi ? 'फ़ीडबैक भेजें' : 'Send Feedback'}</span>
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-xs font-bold text-slate-500 dark:text-slate-400 pt-2">
-            <button onClick={() => navigate('about')} className="hover:text-blue-600 transition-colors cursor-pointer">
-              {isHindi ? 'हमारे बारे में' : 'About Us'}
-            </button>
-            <span>·</span>
-            <button onClick={() => navigate('privacy')} className="hover:text-blue-600 transition-colors cursor-pointer">
-              {isHindi ? 'गोपनीयता' : 'Privacy'}
-            </button>
-            <span>·</span>
-            <button onClick={() => navigate('terms')} className="hover:text-blue-600 transition-colors cursor-pointer">
-              {isHindi ? 'शर्तें' : 'Terms'}
-            </button>
-            <span>·</span>
-            <button onClick={() => navigate('contact')} className="hover:text-blue-600 transition-colors cursor-pointer">
-              {isHindi ? 'संपर्क' : 'Contact'}
-            </button>
-            <span>·</span>
-            <button onClick={() => navigate('grievance')} className="hover:text-blue-600 transition-colors cursor-pointer">
-              {isHindi ? 'शिकायत' : 'Grievance Redressal'}
-            </button>
-          </div>
-
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">
-            © {new Date().getFullYear()} SocialIndia • {isHindi ? 'भारत का अपना वीडियो मंच 🇮🇳' : 'Made with ❤️ for Bharat 🇮🇳'}
-          </p>
+          </footer>
         </div>
       </div>
     );
   }
 
   const isAdmin = currentUserProfile.role === 'admin';
-  const isCreator = currentUserProfile.role === 'creator' || isAdmin;
+  const isVerified = Boolean(currentUserProfile.isVerified || currentUserProfile.verified);
+  const subscribersCount = currentUserProfile.followersCount || 0;
+  const videosCount = currentUserProfile.videosCount || 0;
 
   // --------------------------------------------------------------------------
-  // LOGGED IN YOUTUBE-STYLE "YOU" PROFILE MENU
+  // LOGGED-IN PROFILE MENU
   // --------------------------------------------------------------------------
   return (
-    <div className="bg-slate-50 dark:bg-[#0f0f0f] min-h-screen text-slate-900 dark:text-slate-100 pb-32 select-none font-sans transition-colors">
-      
-      {/* 1. YOUTUBE-STYLE STICKY TOP APP BAR */}
-      <div className="sticky top-0 z-20 bg-white/95 dark:bg-[#0f0f0f]/95 backdrop-blur-md px-4 py-3 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <h1 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">
+    <div className="bg-white dark:bg-[#0f0f0f] min-h-screen text-slate-900 dark:text-slate-100 pb-28 select-none">
+      <div className="max-w-2xl mx-auto md:border-x md:border-slate-200/70 dark:md:border-white/[0.06] min-h-screen">
+
+        {/* 1. STICKY TOP BAR */}
+        <header className="sticky top-0 z-20 h-14 px-4 bg-white/95 dark:bg-[#0f0f0f]/95 backdrop-blur-md border-b border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between">
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
             {isHindi ? 'आप' : 'You'}
           </h1>
-          {isAdmin && (
-            <span className="px-2 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 text-[10px] font-black uppercase tracking-wider border border-red-200 dark:border-red-900/60">
-              Admin
-            </span>
-          )}
-        </div>
 
-        <div className="flex items-center gap-1.5">
+          <div className="flex items-center -mr-2">
+            <button
+              type="button"
+              onClick={() => navigate('search')}
+              className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer transition-colors active:scale-95"
+              aria-label={isHindi ? 'खोजें' : 'Search'}
+              title={isHindi ? 'खोजें' : 'Search'}
+            >
+              <Search className="w-5 h-5 stroke-[1.85]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('settings')}
+              className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer transition-colors active:scale-95"
+              aria-label={isHindi ? 'सेटिंग्स' : 'Settings'}
+              title={isHindi ? 'सेटिंग्स' : 'Settings'}
+            >
+              <Settings className="w-5 h-5 stroke-[1.85]" />
+            </button>
+          </div>
+        </header>
+
+        {/* 2. PROFILE IDENTITY & QUICK ACTIONS */}
+        <section className="border-b border-slate-200/70 dark:border-white/[0.08]">
           <button
-            onClick={() => navigate('search')}
-            className="w-9 h-9 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer transition-colors active:scale-90"
-            title={isHindi ? 'खोजें' : 'Search'}
+            type="button"
+            onClick={() => navigate('creator', currentUserProfile.username || activeUid)}
+            className="w-full px-4 pt-5 pb-3.5 flex items-center gap-3.5 text-left cursor-pointer hover:bg-slate-50/70 dark:hover:bg-white/[0.02] transition-colors"
           >
-            <Search className="w-5 h-5 stroke-[2.2]" />
-          </button>
-          <button
-            onClick={() => navigate('settings')}
-            className="w-9 h-9 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer transition-colors active:scale-90"
-            title={isHindi ? 'सेटिंग्स' : 'Settings'}
-          >
-            <Settings className="w-5 h-5 stroke-[2.2]" />
-          </button>
-        </div>
-      </div>
-
-      <div className="max-w-md mx-auto p-4 space-y-6">
-
-        {/* 2. MAIN USER PROFILE CARD (Exact YouTube "You" Layout) */}
-        <div className="bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800/90 rounded-3xl p-5 shadow-xs space-y-4">
-          <div className="flex items-center gap-4">
-            <div className="relative shrink-0">
-              <UserAvatar 
-                key={currentUserProfile.uid}
-                uid={currentUserProfile.uid}
-                fallbackPhotoURL={currentUserProfile.photoURL}
-                fallbackDisplayName={currentUserProfile.displayName || currentUserProfile.username}
-                size="xl"
-                className="w-16 h-16 min-w-[64px] min-h-[64px] text-xl rounded-full border-2 border-white dark:border-slate-800 shadow-md ring-2 ring-blue-500/20"
-              />
-              {isAdmin && (
-                <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-red-600 text-white rounded-full flex items-center justify-center shadow-sm">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                </div>
-              )}
-            </div>
+            <UserAvatar
+              key={currentUserProfile.uid}
+              uid={currentUserProfile.uid}
+              fallbackPhotoURL={currentUserProfile.photoURL}
+              fallbackDisplayName={currentUserProfile.displayName || currentUserProfile.username}
+              size="xl"
+              className="w-16 h-16 min-w-[64px] min-h-[64px] text-xl border border-slate-200/80 dark:border-white/[0.1]"
+            />
 
             <div className="min-w-0 flex-1">
-              <h2 className="text-base font-black tracking-tight text-slate-900 dark:text-white truncate">
-                {currentUserProfile.displayName || currentUserProfile.username}
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 truncate font-semibold">
-                @{currentUserProfile.username}
-              </p>
-              
-              <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">
-                  {currentUserProfile.followersCount || 0} {isHindi ? 'सब्सक्राइबर्स' : 'subscribers'}
-                </span>
-                <span className="text-slate-300 dark:text-slate-700">•</span>
-                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                  {currentUserProfile.videosCount || 0} {isHindi ? 'वीडियो' : 'videos'}
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-[19px] font-bold tracking-tight text-slate-900 dark:text-white truncate leading-snug">
+                  {currentUserProfile.displayName || currentUserProfile.username}
+                </h2>
+                {isVerified && (
+                  <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 text-[13px] text-slate-500 dark:text-slate-400 mt-0.5 min-w-0">
+                <span className="truncate">@{currentUserProfile.username}</span>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-0.5 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap shrink-0">
+                  {isHindi ? 'चैनल देखें' : 'View channel'}
+                  <ChevronRight className="w-3.5 h-3.5 stroke-[2]" />
                 </span>
               </div>
-            </div>
-          </div>
 
-          {/* Quick Profile Pills (View Channel & Edit Channel) */}
-          <div className="grid grid-cols-2 gap-2 pt-1">
+              <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-1">
+                {subscribersCount.toLocaleString()} {isHindi ? 'सब्सक्राइबर्स' : 'subscribers'}
+                <span aria-hidden="true" className="mx-1.5">·</span>
+                {videosCount.toLocaleString()} {isHindi ? 'वीडियो' : 'videos'}
+                {isAdmin && (
+                  <>
+                    <span aria-hidden="true" className="mx-1.5">·</span>
+                    <span className="text-slate-700 dark:text-slate-300 font-medium">Admin</span>
+                  </>
+                )}
+              </p>
+            </div>
+          </button>
+
+          {/* Horizontal Quick Action Strip */}
+          <div className="flex items-center gap-2 overflow-x-auto scrollbar-none px-4 pb-4">
             <button
-              onClick={() => navigate('creator', currentUserProfile.username || activeUid)}
-              className="py-2.5 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-black text-xs rounded-2xl flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+              type="button"
+              onClick={openSwitchAccount}
+              className="min-h-[38px] px-3.5 rounded-lg bg-slate-100 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.12] text-slate-800 dark:text-slate-100 text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all"
             >
-              <UserIcon className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span className="truncate">{isHindi ? 'चैनल देखें' : 'View channel'}</span>
+              <RefreshCw className="w-3.5 h-3.5 stroke-[2]" />
+              <span>{isHindi ? 'खाता बदलें' : 'Switch account'}</span>
             </button>
 
             <button
+              type="button"
               onClick={() => navigate('settings', 'profile')}
-              className="py-2.5 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-black text-xs rounded-2xl flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+              className="min-h-[38px] px-3.5 rounded-lg bg-slate-100 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.12] text-slate-800 dark:text-slate-100 text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all"
             >
-              <Pencil className="w-3.5 h-3.5 text-slate-700 dark:text-slate-300" />
-              <span className="truncate">{isHindi ? 'चैनल संपादित करें' : 'Edit channel'}</span>
+              <Pencil className="w-3.5 h-3.5 stroke-[2]" />
+              <span>{isHindi ? 'चैनल संपादित करें' : 'Edit channel'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('studio')}
+              className="min-h-[38px] px-3.5 rounded-lg bg-slate-100 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.12] text-slate-800 dark:text-slate-100 text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all"
+            >
+              <Clapperboard className="w-3.5 h-3.5 stroke-[2]" />
+              <span>{isHindi ? 'क्रिएटर स्टूडियो' : 'Creator Studio'}</span>
             </button>
           </div>
-        </div>
+        </section>
 
-        {/* 3. RECENT WATCH HISTORY CAROUSEL (Signature YouTube Feature) */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <div className="flex items-center gap-2">
-              <HistoryIcon className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-              <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                {isHindi ? 'वॉच हिस्ट्री' : 'History'}
-              </h3>
-            </div>
+        {/* 3. WATCH HISTORY STRIP */}
+        <section className="pt-4 pb-4 border-b border-slate-200/70 dark:border-white/[0.08]">
+          <div className="px-4 pb-2.5 flex items-center justify-between">
+            <h3 className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-white">
+              {isHindi ? 'वॉच हिस्ट्री' : 'History'}
+            </h3>
             <button
+              type="button"
               onClick={() => navigate('history')}
-              className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+              className="min-h-[36px] px-2 -mr-2 text-[13px] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 inline-flex items-center gap-0.5 cursor-pointer"
             >
               <span>{isHindi ? 'सभी देखें' : 'View all'}</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              <ChevronRight className="w-4 h-4 stroke-[1.85]" />
             </button>
           </div>
 
           {historyLoading && historyItems.length === 0 ? (
-            <div className="flex items-center gap-3 overflow-x-hidden py-1 -mx-4 px-4 animate-pulse">
+            <div className="flex items-start gap-3 overflow-x-hidden px-4 animate-pulse">
               {[0, 1, 2].map((i) => (
-                <div key={i} className="w-36 shrink-0 space-y-1.5">
-                  <div className="aspect-video rounded-2xl bg-[#dbe2ee] dark:bg-slate-800" />
-                  <div className="h-3 w-4/5 rounded-full bg-[#dbe2ee] dark:bg-slate-800" />
-                  <div className="h-2.5 w-1/2 rounded-full bg-[#dbe2ee] dark:bg-slate-800" />
+                <div key={i} className="w-[152px] shrink-0 space-y-2">
+                  <div className="aspect-video rounded-lg bg-slate-200 dark:bg-white/[0.08]" />
+                  <div className="h-3 w-4/5 rounded bg-slate-200 dark:bg-white/[0.08]" />
+                  <div className="h-2.5 w-1/2 rounded bg-slate-100 dark:bg-white/[0.06]" />
                 </div>
               ))}
             </div>
           ) : historyItems.length > 0 ? (
-            <div className="flex items-center gap-3 overflow-x-auto scrollbar-none py-1 -mx-4 px-4">
+            <div className="flex items-start gap-3 overflow-x-auto scrollbar-none px-4">
               {historyItems.map((item) => (
-                <div
+                <button
+                  type="button"
                   key={item.videoId}
                   onClick={() => navigate('watch', item.videoId)}
-                  className="w-36 shrink-0 group cursor-pointer space-y-1.5"
+                  className="w-[152px] shrink-0 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
                 >
-                  <div className="relative aspect-video rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-800 shadow-xs">
-                    <img 
-                      src={item.thumbnailUrl} 
-                      alt={item.title} 
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" 
-                      loading="lazy"
-                    />
-                    <div className="absolute inset-0 bg-black/20 group-hover:bg-black/35 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                      <div className="w-7 h-7 rounded-full bg-white/90 text-slate-900 flex items-center justify-center shadow-md">
-                        <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                      </div>
-                    </div>
+                  <div className="relative aspect-video rounded-lg overflow-hidden bg-slate-100 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.08]">
+                    <HistoryThumbnail src={item.thumbnailUrl} alt={item.title} />
                   </div>
-                  <div className="space-y-0.5">
-                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100 line-clamp-1 leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400">
-                      {item.title}
-                    </p>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                      {item.creatorDisplayName || item.creatorUsername}
-                    </p>
-                  </div>
-                </div>
+                  <p className="text-[13px] font-medium text-slate-900 dark:text-slate-100 line-clamp-2 leading-[1.3] mt-1.5 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                    {item.title}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    {item.creatorDisplayName || item.creatorUsername}
+                  </p>
+                </button>
               ))}
             </div>
           ) : (
-            <div className="p-4 bg-white dark:bg-[#16171a] rounded-3xl border border-slate-200/90 dark:border-slate-800 text-center space-y-2">
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                {isHindi ? 'आपके देखे गए वीडियो यहाँ दिखाई देंगे।' : 'Videos you watch will show up here.'}
+            <div className="px-4 py-2 flex items-center justify-between gap-4">
+              <p className="text-[13px] text-slate-500 dark:text-slate-400">
+                {isHindi ? 'आपके देखे गए वीडियो यहाँ दिखाई देंगे।' : 'Videos you watch will appear here.'}
               </p>
               <button
+                type="button"
                 onClick={() => navigate('home')}
-                className="px-4 py-1.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 text-xs font-black rounded-xl hover:bg-blue-100 cursor-pointer"
+                className="min-h-[38px] px-3.5 rounded-lg border border-slate-200 dark:border-white/[0.12] text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.06] whitespace-nowrap shrink-0 cursor-pointer"
               >
-                {isHindi ? 'वीडियो एक्सप्लोर करें' : 'Explore Videos'}
+                {isHindi ? 'वीडियो देखें' : 'Browse videos'}
               </button>
             </div>
           )}
-        </div>
+        </section>
 
-        {/* 4. PLAYLISTS & LIBRARY HORIZONTAL STRIP (YouTube Style) */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <div className="flex items-center gap-2">
-              <ListVideo className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <h3 className="text-sm font-black text-slate-900 dark:text-white">
-                {isHindi ? 'प्लेलिस्ट एवं लाइब्रेरी' : 'Playlists & Library'}
-              </h3>
-            </div>
-            <button
-              onClick={() => navigate('playlists')}
-              className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <span>{isHindi ? 'सभी देखें' : 'View all'}</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            {/* Liked Videos */}
-            <button
-              onClick={() => navigate('liked')}
-              className="p-3.5 bg-white dark:bg-[#16171a] rounded-2xl border border-slate-200/90 dark:border-slate-800 flex items-center gap-3 hover:border-blue-400 dark:hover:border-blue-500 transition-all text-left shadow-xs cursor-pointer group active:scale-98"
-            >
-              <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <ThumbsUp className="w-4 h-4 fill-current" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-black text-slate-900 dark:text-white truncate">
-                  {isHindi ? 'पसंद किए गए' : 'Liked videos'}
-                </p>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold truncate">
-                  {isHindi ? 'ऑटो प्लेलिस्ट' : 'Auto playlist'}
-                </p>
-              </div>
-            </button>
-
-            {/* Saved / Watch Later */}
-            <button
-              onClick={() => navigate('saved')}
-              className="p-3.5 bg-white dark:bg-[#16171a] rounded-2xl border border-slate-200/90 dark:border-slate-800 flex items-center gap-3 hover:border-amber-400 dark:hover:border-amber-500 transition-all text-left shadow-xs cursor-pointer group active:scale-98"
-            >
-              <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-500 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <Bookmark className="w-4 h-4 fill-current" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-black text-slate-900 dark:text-white truncate">
-                  {isHindi ? 'बाद में देखें' : 'Watch later'}
-                </p>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold truncate">
-                  {isHindi ? 'सेव किए गए वीडियो' : 'Saved videos'}
-                </p>
-              </div>
-            </button>
-
-            {/* Downloads */}
-            <button
-              onClick={() => navigate('downloads')}
-              className="p-3.5 bg-white dark:bg-[#16171a] rounded-2xl border border-slate-200/90 dark:border-slate-800 flex items-center gap-3 hover:border-emerald-400 dark:hover:border-emerald-500 transition-all text-left shadow-xs cursor-pointer group active:scale-98"
-            >
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-500 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <ArrowDownToLine className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-black text-slate-900 dark:text-white truncate">
-                  {isHindi ? 'डाउनलोड्स' : 'Downloads'}
-                </p>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold truncate">
-                  {isHindi ? 'ऑफ़लाइन वीडियो' : 'Offline library'}
-                </p>
-              </div>
-            </button>
-
-            {/* All Playlists */}
-            <button
-              onClick={() => navigate('playlists')}
-              className="p-3.5 bg-white dark:bg-[#16171a] rounded-2xl border border-slate-200/90 dark:border-slate-800 flex items-center gap-3 hover:border-indigo-400 dark:hover:border-indigo-500 transition-all text-left shadow-xs cursor-pointer group active:scale-98"
-            >
-              <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-500 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <ListVideo className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-black text-slate-900 dark:text-white truncate">
-                  {isHindi ? 'मेरी प्लेलिस्ट' : 'My Playlists'}
-                </p>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold truncate">
-                  {isHindi ? 'कस्टम सूचियां' : 'Custom mixes'}
-                </p>
-              </div>
-            </button>
-          </div>
-        </div>
-
-        {/* 5. CREATOR STUDIO & CONTENT TOOLS (Specifically Requested: "crter studio missing hai") */}
-        <div className="space-y-3">
-          <p className="px-1 text-[11px] font-black uppercase text-slate-400 tracking-wider">
-            {isHindi ? 'क्रिएटर स्टूडियो व टूल्स' : 'Creator Studio & Tools'}
-          </p>
-
-          {/* YouTube-style Creator Studio Button */}
-          <button 
-            type="button"
-            onClick={() => navigate('studio')}
-            className="w-full flex items-center justify-between p-3.5 bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-all cursor-pointer text-left shadow-xs active:scale-98 group"
-          >
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <Clapperboard className="w-5 h-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  {isHindi ? 'सोशल इंडिया स्टूडियो' : 'SocialIndia Studio'}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium truncate">
-                  {isHindi 
-                    ? 'एनालिटिक्स, वीडियो प्रबंधन और कमाई' 
-                    : 'Analytics, video management & earnings'}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span className="hidden sm:inline text-xs font-bold text-red-600 dark:text-red-400">Studio</span>
-              <ChevronRight className="w-5 h-5 text-slate-400 group-hover:text-slate-600 dark:group-hover:text-white group-hover:translate-x-0.5 transition-all" />
-            </div>
-          </button>
-        </div>
-
-        {/* 6. ADMIN HUB */}
-        {isAdmin && (
-          <div className="space-y-2">
-            <p className="px-1 text-[11px] font-black uppercase text-red-500 tracking-wider flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{isHindi ? 'प्रशासन (Administration)' : 'Platform Administration'}</span>
-            </p>
-
+        {/* 4. LIBRARY & PLAYLISTS */}
+        <section className="pt-3 pb-1 border-b border-slate-200/70 dark:border-white/[0.08]">
+          <div className="px-4 pb-1 flex items-center justify-between">
+            <h3 className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-white">
+              {isHindi ? 'लाइब्रेरी एवं प्लेलिस्ट' : 'Library'}
+            </h3>
             <button
               type="button"
+              onClick={() => navigate('playlists')}
+              className="min-h-[36px] px-2 -mr-2 text-[13px] font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 inline-flex items-center gap-0.5 cursor-pointer"
+            >
+              <span>{isHindi ? 'सभी देखें' : 'View all'}</span>
+              <ChevronRight className="w-4 h-4 stroke-[1.85]" />
+            </button>
+          </div>
+
+          <MenuRow
+            icon={<ThumbsUp className="w-5 h-5 stroke-[1.75]" />}
+            label={isHindi ? 'पसंद किए गए वीडियो' : 'Liked videos'}
+            onClick={() => navigate('liked')}
+            insetDivider
+          />
+          <MenuRow
+            icon={<Bookmark className="w-5 h-5 stroke-[1.75]" />}
+            label={isHindi ? 'बाद में देखें' : 'Watch later'}
+            onClick={() => navigate('saved')}
+            insetDivider
+          />
+          <MenuRow
+            icon={<ListVideo className="w-5 h-5 stroke-[1.75]" />}
+            label={isHindi ? 'मेरी प्लेलिस्ट' : 'Playlists'}
+            onClick={() => navigate('playlists')}
+            insetDivider
+          />
+          <MenuRow
+            icon={<ArrowDownToLine className="w-5 h-5 stroke-[1.75]" />}
+            label={isHindi ? 'डाउनलोड्स' : 'Downloads'}
+            onClick={() => navigate('downloads')}
+          />
+        </section>
+
+        {/* 5. CREATOR STUDIO & ADMIN */}
+        <section className="py-1 border-b border-slate-200/70 dark:border-white/[0.08]">
+          <MenuRow
+            icon={<Clapperboard className="w-5 h-5 stroke-[1.75] text-blue-600 dark:text-blue-400" />}
+            label={isHindi ? 'सोशल इंडिया स्टूडियो' : 'SocialIndia Studio'}
+            subtitle={isHindi ? 'एनालिटिक्स, वीडियो प्रबंधन और कमाई' : 'Analytics, uploads & earnings'}
+            onClick={() => navigate('studio')}
+            insetDivider={isAdmin}
+          />
+          {isAdmin && (
+            <MenuRow
+              icon={<ShieldCheck className="w-5 h-5 stroke-[1.75] text-rose-600 dark:text-rose-400" />}
+              label={isHindi ? 'एडमिन हब' : 'Admin Hub'}
+              subtitle={isHindi ? 'प्लेटफ़ॉर्म प्रबंधन और मॉडरेशन' : 'Platform moderation & controls'}
               onClick={() => navigate('admin')}
-              className="w-full flex items-center justify-between p-3.5 bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-all cursor-pointer text-left shadow-xs active:scale-98 group"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="p-2 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 rounded-xl shrink-0">
-                  <ShieldCheck className="w-4 h-4" />
-                </div>
-                <span className="text-xs font-black text-slate-900 dark:text-white truncate">
-                  {isHindi ? 'एडमिन हब (Admin Hub)' : 'Admin Hub'}
-                </span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
-            </button>
-          </div>
-        )}
+            />
+          )}
+        </section>
 
-        {/* 8. SETTINGS & PREFERENCES */}
-        <div className="space-y-2">
-          <p className="px-1 text-[11px] font-black uppercase text-slate-400 tracking-wider">
-            {isHindi ? 'सेटिंग्स एवं प्राथमिकताएं' : 'Settings & Preferences'}
-          </p>
-          <div className="bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-2 space-y-1 shadow-xs">
-            <button
-              onClick={() => navigate('settings')}
-              className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer text-left group"
-            >
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl">
-                  <Settings className="w-4 h-4" />
-                </div>
-                <div>
-                  <p className="text-xs font-black text-slate-800 dark:text-slate-100">
-                    {isHindi ? 'चैनल सेटिंग्स' : 'Channel Settings'}
-                  </p>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                    {isHindi ? 'प्रोफ़ाइल, भाषा, सुरक्षा, मोनेटाइजेशन और भुगतान' : 'Profile, language, security, monetization & payouts'}
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-          </div>
-        </div>
+        {/* 6. SETTINGS & SUPPORT */}
+        <section className="py-1 border-b border-slate-200/70 dark:border-white/[0.08]">
+          <MenuRow
+            icon={<Settings className="w-5 h-5 stroke-[1.75]" />}
+            label={isHindi ? 'चैनल सेटिंग्स' : 'Settings'}
+            subtitle={isHindi ? 'प्रोफ़ाइल, भाषा, सुरक्षा और भुगतान' : 'Account, language, security & payouts'}
+            onClick={() => navigate('settings')}
+            insetDivider
+          />
+          <MenuRow
+            icon={<HelpCircle className="w-5 h-5 stroke-[1.75]" />}
+            label={isHindi ? 'सहायता केंद्र एवं प्रश्न' : 'Help & FAQ'}
+            onClick={() => navigate('help')}
+            insetDivider
+          />
+          <MenuRow
+            icon={<MessageSquare className="w-5 h-5 stroke-[1.75]" />}
+            label={isHindi ? 'फ़ीडबैक भेजें' : 'Send feedback'}
+            onClick={() => navigate('feedback')}
+            insetDivider
+          />
+          <MenuRow
+            icon={<FileText className="w-5 h-5 stroke-[1.75]" />}
+            label={isHindi ? 'कम्युनिटी दिशानिर्देश' : 'Community guidelines'}
+            onClick={() => navigate('guidelines')}
+          />
+        </section>
 
-        {/* 9. HELP & FEEDBACK (Specifically Requested: "feedback and hep msiing hai") */}
-        <div className="space-y-2">
-          <p className="px-1 text-[11px] font-black uppercase text-slate-400 tracking-wider">
-            {isHindi ? 'सहायता एवं फ़ीडबैक' : 'Help & Feedback'}
-          </p>
-          <div className="bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-2 space-y-1 shadow-xs">
-            {/* Help Center */}
+        {/* 7. ACCOUNT ACTIONS */}
+        <section className="py-1 border-b border-slate-200/70 dark:border-white/[0.08]">
+          <MenuRow
+            icon={<RefreshCw className="w-5 h-5 stroke-[1.75]" />}
+            label={isHindi ? 'चैनल / खाता बदलें' : 'Switch account'}
+            onClick={openSwitchAccount}
+            insetDivider
+          />
+          <MenuRow
+            icon={<LogOut className="w-5 h-5 stroke-[1.75]" />}
+            label={t('sign_out', 'Sign out')}
+            onClick={handleLogout}
+            tone="danger"
+            showChevron={false}
+          />
+        </section>
+
+        {/* 8. FOOTER & COPYRIGHT */}
+        <footer className="px-4 pt-6 pb-4 space-y-2.5 text-center">
+          <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
             <button
+              type="button"
+              onClick={() => navigate('about')}
+              className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+            >
+              {isHindi ? 'हमारे बारे में' : 'About'}
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
               onClick={() => navigate('help')}
-              className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer text-left group"
-            >
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-xl">
-                  <HelpCircle className="w-4 h-4" />
-                </div>
-                <div>
-                  <p className="text-xs font-black text-slate-800 dark:text-slate-100">
-                    {isHindi ? 'सहायता केंद्र एवं प्रश्न (Help & FAQ)' : 'Help & Support'}
-                  </p>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                    {isHindi ? 'सामान्य प्रश्न, गाइड एवं सहायता टिकट' : 'FAQs, creator guides & support tickets'}
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-
-            {/* Send Feedback */}
-            <button
-              onClick={() => navigate('feedback')}
-              className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer text-left group"
-            >
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 rounded-xl">
-                  <MessageSquare className="w-4 h-4" />
-                </div>
-                <div>
-                  <p className="text-xs font-black text-slate-800 dark:text-slate-100">
-                    {isHindi ? 'फ़ीडबैक भेजें (Send Feedback)' : 'Send Feedback'}
-                  </p>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                    {isHindi ? 'सुझाव दें, बग रिपोर्ट करें और अनुभव साझा करें' : 'Suggest ideas, report issues & rate app'}
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-
-            {/* Community Guidelines */}
-            <button
-              onClick={() => navigate('guidelines')}
-              className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer text-left group"
-            >
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 rounded-xl">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <div>
-                  <p className="text-xs font-black text-slate-800 dark:text-slate-100">
-                    {isHindi ? 'कम्युनिटी दिशानिर्देश' : 'Community Guidelines'}
-                  </p>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                    {isHindi ? 'सुरक्षित व सम्मानजनक मंच के नियम' : 'Rules for a safe & respectful platform'}
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-          </div>
-        </div>
-
-        {/* 10. ACCOUNT SWITCH & SIGN OUT */}
-        <div className="space-y-2">
-          <p className="px-1 text-[11px] font-black uppercase text-slate-400 tracking-wider">
-            {isHindi ? 'खाता संचालन' : 'Account Actions'}
-          </p>
-          <div className="bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-2 space-y-1 shadow-xs">
-            <button
-              onClick={openSwitchAccount}
-              className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-blue-50/50 dark:hover:bg-blue-950/20 text-blue-600 dark:text-blue-400 transition-colors cursor-pointer text-left font-black text-xs group"
-            >
-              <div className="flex items-center gap-3">
-                <RefreshCw className="w-4 h-4" />
-                <span>{isHindi ? 'चैनल / खाता बदलें' : 'Switch Channel / Account'}</span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-blue-400 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-
-            <button
-              onClick={handleLogout}
-              className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-rose-50/60 dark:hover:bg-rose-950/20 text-rose-600 dark:text-rose-400 transition-colors cursor-pointer text-left font-black text-xs group"
-            >
-              <div className="flex items-center gap-3">
-                <LogOut className="w-4 h-4" />
-                <span>{t('sign_out', 'Sign Out')}</span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-rose-400 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-          </div>
-        </div>
-
-        {/* 11. FOOTER & COPYRIGHT */}
-        <div className="pt-4 pb-2 border-t border-slate-200 dark:border-slate-800/80 px-2 space-y-3 text-center">
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-xs font-bold text-slate-500 dark:text-slate-400">
-            <button 
-              onClick={() => navigate('about')} 
-              className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
-            >
-              {isHindi ? 'हमारे बारे में' : 'About Us'}
-            </button>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
-            <button 
-              onClick={() => navigate('help')} 
-              className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             >
               {isHindi ? 'सहायता' : 'Help'}
             </button>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
-            <button 
-              onClick={() => navigate('privacy')} 
-              className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
-            >
-              {isHindi ? 'गोपनीयता नीति' : 'Privacy'}
-            </button>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
-            <button 
-              onClick={() => navigate('terms')} 
-              className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
-            >
-              {isHindi ? 'नियम व शर्तें' : 'Terms'}
-            </button>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
+            <span aria-hidden="true">·</span>
             <button
+              type="button"
+              onClick={() => navigate('privacy')}
+              className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+            >
+              {isHindi ? 'गोपनीयता' : 'Privacy'}
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => navigate('terms')}
+              className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+            >
+              {isHindi ? 'शर्तें' : 'Terms'}
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
               onClick={() => navigate('contact')}
-              className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             >
               {isHindi ? 'संपर्क' : 'Contact'}
             </button>
-            <span className="text-slate-300 dark:text-slate-700">·</span>
+            <span aria-hidden="true">·</span>
             <button
+              type="button"
               onClick={() => navigate('grievance')}
-              className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             >
               {isHindi ? 'शिकायत निवारण' : 'Grievance Redressal'}
             </button>
           </div>
-
-          <div className="space-y-1">
-            <p className="text-xs font-black text-slate-700 dark:text-slate-300">
-              © {new Date().getFullYear()} SocialIndia. All rights reserved.
-            </p>
-            <p className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
-              {isHindi ? 'भारत का अपना वीडियो मंच 🇮🇳' : 'Made with ❤️ for Bharat 🇮🇳'}
-            </p>
-          </div>
-        </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            © {new Date().getFullYear()} SocialIndia. {isHindi ? 'सर्वाधिकार सुरक्षित।' : 'All rights reserved.'}
+            <span aria-hidden="true" className="mx-1.5">·</span>
+            {isHindi ? 'भारत द्वारा निर्मित' : 'Built by Bharat'}
+          </p>
+        </footer>
 
       </div>
     </div>
