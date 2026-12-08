@@ -50,22 +50,58 @@ function readUsersDirectory(): Record<string, any> | null {
   return null;
 }
 
-function saveToLocalUserCache(user: Partial<User> & { uid: string }) {
+let directoryFlushTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingDirectoryDirty = false;
+
+function scheduleDirectoryFlush() {
+  pendingDirectoryDirty = true;
+  if (directoryFlushTimer || typeof window === 'undefined') return;
+  directoryFlushTimer = setTimeout(() => {
+    directoryFlushTimer = null;
+    if (!pendingDirectoryDirty || !usersDirectoryMemoryCache) return;
+    pendingDirectoryDirty = false;
+    try {
+      window.localStorage?.setItem('si_users_directory', sealLocalJson('users_directory', usersDirectoryMemoryCache));
+    } catch (_) {}
+  }, 400);
+}
+
+function saveToLocalUserCache(user: Partial<User> & { uid: string }, memoryOnly: boolean = false) {
   if (!user || !user.uid) return;
-  const existing = userProfileMemoryCache.get(user.uid)?.data || getFromLocalUserCache(user.uid);
+  const existingMem = userProfileMemoryCache.get(user.uid)?.data;
+  const existing = existingMem || getFromLocalUserCache(user.uid);
+
+  const nextFollowers = typeof user.followersCount === 'number'
+    ? user.followersCount
+    : (existing?.followersCount ?? 0);
+  const nextFollowing = typeof user.followingCount === 'number'
+    ? user.followingCount
+    : (existing?.followingCount ?? 0);
+  const nextVideos = typeof user.videosCount === 'number'
+    ? user.videosCount
+    : (existing?.videosCount ?? 0);
+
+  if (
+    existingMem &&
+    (user.displayName === undefined || user.displayName === existingMem.displayName) &&
+    (user.username === undefined || user.username === existingMem.username) &&
+    (user.photoURL === undefined || user.photoURL === existingMem.photoURL) &&
+    (user.isVerified === undefined || user.isVerified === existingMem.isVerified) &&
+    nextFollowers === (existingMem.followersCount ?? 0) &&
+    nextFollowing === (existingMem.followingCount ?? 0) &&
+    nextVideos === (existingMem.videosCount ?? 0) &&
+    (user.role === undefined || user.role === existingMem.role)
+  ) {
+    userProfileMemoryCache.set(user.uid, { data: existingMem, timestamp: Date.now() });
+    return;
+  }
+
   const merged: User = existing ? {
     ...existing,
     ...user,
-    // Preserve existing real subscriber count if incoming partial has 0 or undefined
-    followersCount: typeof user.followersCount === 'number'
-      ? user.followersCount
-      : (existing.followersCount ?? 0),
-    followingCount: typeof user.followingCount === 'number'
-      ? user.followingCount
-      : (existing.followingCount ?? 0),
-    videosCount: typeof user.videosCount === 'number'
-      ? user.videosCount
-      : (existing.videosCount ?? 0),
+    followersCount: nextFollowers,
+    followingCount: nextFollowing,
+    videosCount: nextVideos,
   } : (user as User);
 
   if (existing?.username && existing.username.trim().toLowerCase() !== merged.username?.trim().toLowerCase()) {
@@ -81,39 +117,36 @@ function saveToLocalUserCache(user: Partial<User> & { uid: string }) {
   if (merged.username) {
     usernameToUidMap.set(merged.username.trim().toLowerCase(), user.uid);
   }
+
+  if (memoryOnly || typeof window === 'undefined') return;
+
   try {
-    if (typeof window !== 'undefined') {
-      const safeForStorage = sanitizeProfileForStorage(merged);
-      const serialized = sealLocalJson(`user_profile_${user.uid}`, safeForStorage);
-      if (window.localStorage) {
-        localStorage.setItem(`si_u_${user.uid}`, serialized);
-        if (merged.username) {
-          localStorage.setItem(`si_un_${merged.username.trim().toLowerCase()}`, user.uid);
-        }
-        // Save to lightweight directory for instant lookup across the app
-        try {
-          const dir = { ...(readUsersDirectory() || {}) };
-          dir[user.uid] = {
-            displayName: merged.displayName || merged.username || 'User',
-            username: merged.username || '',
-            photoURL: merged.photoURL || '',
-            followersCount: merged.followersCount || 0,
-            country: merged.country || 'India',
-            isVerified: isUserVerified(merged)
-          };
-          const keys = Object.keys(dir);
-          if (keys.length > 250) {
-            delete dir[keys[0]];
-          }
-          usersDirectoryMemoryCache = dir;
-          localStorage.setItem('si_users_directory', sealLocalJson('users_directory', dir));
-        } catch (_) {}
+    const safeForStorage = sanitizeProfileForStorage(merged);
+    const serialized = sealLocalJson(`user_profile_${user.uid}`, safeForStorage);
+    if (window.localStorage) {
+      localStorage.setItem(`si_u_${user.uid}`, serialized);
+      if (merged.username) {
+        localStorage.setItem(`si_un_${merged.username.trim().toLowerCase()}`, user.uid);
       }
-      if (window.sessionStorage) {
-        sessionStorage.setItem(`si_u_${user.uid}`, serialized);
-        if (merged.username) {
-          sessionStorage.setItem(`si_un_${merged.username.trim().toLowerCase()}`, user.uid);
-        }
+      const dir = usersDirectoryMemoryCache || { ...(readUsersDirectory() || {}) };
+      dir[user.uid] = {
+        displayName: merged.displayName || merged.username || 'User',
+        username: merged.username || '',
+        photoURL: merged.photoURL || '',
+        followersCount: merged.followersCount || 0,
+        country: merged.country || 'India',
+        isVerified: isUserVerified(merged)
+      };
+      const keys = Object.keys(dir);
+      if (keys.length > 250) {
+        delete dir[keys[0]];
+      }
+      usersDirectoryMemoryCache = dir;
+      scheduleDirectoryFlush();
+    } else if (window.sessionStorage) {
+      sessionStorage.setItem(`si_u_${user.uid}`, serialized);
+      if (merged.username) {
+        sessionStorage.setItem(`si_un_${merged.username.trim().toLowerCase()}`, user.uid);
       }
     }
   } catch (_) {}

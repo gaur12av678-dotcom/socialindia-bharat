@@ -67,6 +67,8 @@ function persistToStorage() {
 
 let lastFirestoreSyncTime = 0;
 let lastFirestoreSyncVideoId = '';
+let lastLocalPersistTime = 0;
+let lastLocalPersistVideoId = '';
 
 export const playbackProgressService = {
   MAX_RESUMABLE_VIDEOS,
@@ -91,31 +93,43 @@ export const playbackProgressService = {
     const isBarelyStarted = roundedSeconds < 5;
 
     if (isFinished || isBarelyStarted) {
-      this.clearProgress(videoId, userUid);
+      if (progressCache.has(videoId)) {
+        this.clearProgress(videoId, userUid);
+      }
       return;
     }
 
+    const existing = progressCache.get(videoId);
+    if (existing && existing.progressSeconds === roundedSeconds) {
+      return;
+    }
+
+    const now = Date.now();
     const item: VideoPlaybackProgress = {
       videoId,
       progressSeconds: roundedSeconds,
       duration: roundedDuration,
-      updatedAt: Date.now()
+      updatedAt: now
     };
 
     progressCache.set(videoId, item);
     pruneToRecentLimit(MAX_RESUMABLE_VIDEOS);
-    persistToStorage();
 
-    // Notify components like VideoCard or sidebar to update red progress bar in real time
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('socialindia:playback-progress-updated', {
-        detail: { videoId, progressSeconds: roundedSeconds, duration: roundedDuration }
-      }));
+    // Throttle synchronous localStorage JSON writes & CustomEvent broadcasts to >=3s (prevents 4x/sec main-thread jank during playback)
+    if (lastLocalPersistVideoId !== videoId || now - lastLocalPersistTime >= 3000) {
+      lastLocalPersistTime = now;
+      lastLocalPersistVideoId = videoId;
+      persistToStorage();
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('socialindia:playback-progress-updated', {
+          detail: { videoId, progressSeconds: roundedSeconds, duration: roundedDuration }
+        }));
+      }
     }
 
     // Sync to Firestore for logged-in users (throttled to at most once every 6 seconds or video switch)
     if (userUid) {
-      const now = Date.now();
       if (lastFirestoreSyncVideoId !== videoId || (now - lastFirestoreSyncTime > 6000)) {
         lastFirestoreSyncTime = now;
         lastFirestoreSyncVideoId = videoId;

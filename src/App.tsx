@@ -258,16 +258,37 @@ function MainAppContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Warm Watch, Shorts, Chat, and MobileMenu chunks while online so transitions & offline playback never stall
+  // Warm Watch, Shorts, Chat, and MobileMenu chunks gently during browser idle so initial mobile boot stays fast
   useEffect(() => {
     if (typeof window === 'undefined' || !navigator.onLine) return;
-    const timer = window.setTimeout(() => {
+    const conn = (navigator as any).connection;
+    if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') {
+      return;
+    }
+
+    let idleHandle: number | null = null;
+    const warmChunks = () => {
       void import('./pages/Watch').catch(() => {});
       void import('./pages/Shorts').catch(() => {});
-      void import('./pages/Chat').catch(() => {});
       void import('./pages/MobileMenu').catch(() => {});
-    }, 1200);
-    return () => window.clearTimeout(timer);
+    };
+
+    const timer = window.setTimeout(() => {
+      const ric = (window as any).requestIdleCallback as ((cb: () => void, opts?: { timeout: number }) => number) | undefined;
+      if (typeof ric === 'function') {
+        idleHandle = ric(warmChunks, { timeout: 3000 });
+      } else {
+        warmChunks();
+      }
+    }, 3500);
+
+    return () => {
+      window.clearTimeout(timer);
+      const cic = (window as any).cancelIdleCallback as ((id: number) => void) | undefined;
+      if (idleHandle !== null && typeof cic === 'function') {
+        cic(idleHandle);
+      }
+    };
   }, []);
 
   // Scroll to top on route change, EXCEPT when returning to Home (preserves Home scroll position like YouTube)

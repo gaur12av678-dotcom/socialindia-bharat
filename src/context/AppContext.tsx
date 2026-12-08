@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo, ReactNode } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
 import { auth } from '../firebase';
 import { authService } from '../services/authService';
@@ -163,11 +163,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const toastTimeoutsRef = useRef<Record<string, any>>({});
   const themeRef = useRef(theme);
   const authStateSequenceRef = useRef(0);
+  const notificationsRef = useRef<Notification[]>([]);
 
   // Keep themeRef in sync with actual theme state changes
   useEffect(() => {
     themeRef.current = theme;
   }, [theme]);
+
+  useEffect(() => {
+    notificationsRef.current = notifications;
+  }, [notifications]);
 
   // Remove Toast with callback to avoid stale refs & clear timers cleanly
   const removeToast = useCallback((id: string) => {
@@ -321,7 +326,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const markNotificationsAsRead = useCallback(async () => {
     const uid = authService.getCurrentUserUid();
     if (uid) {
-      const previousNotifications = notifications;
+      const previousNotifications = notificationsRef.current;
       setNotifications((current) => current.map((notification) => ({ ...notification, read: true })));
       setUnreadCount(0);
       try {
@@ -332,7 +337,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         setUnreadCount(previousNotifications.filter((notification) => !notification.read).length);
       }
     }
-  }, [notifications]);
+  }, []);
 
   const logout = useCallback(async () => {
     setLoading(true);
@@ -595,36 +600,60 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     };
   }, [currentUser?.uid, isOfficialAccount]);
 
-  const safeCurrentUserProfile = currentUser?.uid
-    ? (currentUserProfile?.uid === currentUser.uid ? currentUserProfile : readCachedProfile(currentUser.uid))
-    : null;
+  const safeCurrentUserProfile = useMemo(() => (
+    currentUser?.uid
+      ? (currentUserProfile?.uid === currentUser.uid ? currentUserProfile : readCachedProfile(currentUser.uid))
+      : null
+  ), [currentUser?.uid, currentUserProfile]);
+
+  const contextValue = useMemo<AppContextType>(() => ({
+    currentUser,
+    currentUserProfile: safeCurrentUserProfile,
+    loading,
+    theme,
+    setTheme,
+    language,
+    setLanguage,
+    t,
+    notifications,
+    unreadCount,
+    refreshProfile,
+    updateUserProfileState,
+    refreshNotifications,
+    toasts,
+    addToast,
+    removeToast,
+    markNotificationsAsRead,
+    isSwitchAccountOpen,
+    openSwitchAccount,
+    closeSwitchAccount,
+    logout,
+  }), [
+    currentUser,
+    safeCurrentUserProfile,
+    loading,
+    theme,
+    setTheme,
+    language,
+    setLanguage,
+    t,
+    notifications,
+    unreadCount,
+    refreshProfile,
+    updateUserProfileState,
+    refreshNotifications,
+    toasts,
+    addToast,
+    removeToast,
+    markNotificationsAsRead,
+    isSwitchAccountOpen,
+    openSwitchAccount,
+    closeSwitchAccount,
+    logout,
+  ]);
 
   return (
-    <AppContext.Provider
-      value={{
-        currentUser,
-        currentUserProfile: safeCurrentUserProfile,
-        loading,
-        theme,
-        setTheme,
-        language,
-        setLanguage,
-        t,
-        notifications,
-        unreadCount,
-        refreshProfile,
-        updateUserProfileState,
-        refreshNotifications,
-        toasts,
-        addToast,
-        removeToast,
-        markNotificationsAsRead,
-        isSwitchAccountOpen,
-        openSwitchAccount,
-        closeSwitchAccount,
-        logout,
-      }}
-    >
+    <AppContext.Provider value={contextValue}>
       {children}
       <SwitchAccountModal isOpen={isSwitchAccountOpen} onClose={closeSwitchAccount} />
     </AppContext.Provider>

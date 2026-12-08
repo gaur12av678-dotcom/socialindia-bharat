@@ -1002,9 +1002,16 @@ export const Shorts: React.FC = () => {
       return map;
     };
 
-    const offlineMapPromise = buildOfflineShortMap();
+    let cachedOfflineMapPromise: Promise<Map<string, Video>> | null = null;
+    const getOfflineShortMap = (): Promise<Map<string, Video>> => {
+      if (!cachedOfflineMapPromise) {
+        cachedOfflineMapPromise = buildOfflineShortMap();
+      }
+      return cachedOfflineMapPromise;
+    };
 
-    const applyOfflineMediaWithMap = (item: Video, offlineMap: Map<string, Video>): Video => {
+    const applyOfflineMediaWithMap = (item: Video, offlineMap?: Map<string, Video>): Video => {
+      if (!offlineMap) return item;
       const offline = offlineMap.get(item.videoId);
       if (!offline) return item;
       return {
@@ -1016,7 +1023,7 @@ export const Shorts: React.FC = () => {
 
     // Short-circuit immediately when offline so downloaded Clips play with zero network delay
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      const offlineShortMap = await offlineMapPromise;
+      const offlineShortMap = await getOfflineShortMap();
       const offlineList = Array.from(offlineShortMap.values());
       allShortsPoolRef.current = offlineList;
       if (offlineList.length > 0) {
@@ -1043,26 +1050,27 @@ export const Shorts: React.FC = () => {
     }
 
     try {
-      // Profile-scoped Clips mode: fetch creator clips + offline map concurrently
+      // Profile-scoped Clips mode: fetch creator clips directly without scanning all IndexedDB blobs while online
       if (scopedCreatorId) {
         const includePrivate = currentUser?.uid === scopedCreatorId;
-        const [creatorVideos, offlineShortMap] = await Promise.all([
-          videoService.getCreatorVideos(scopedCreatorId, undefined, includePrivate),
-          offlineMapPromise,
-        ]);
+        const creatorVideos = await videoService.getCreatorVideos(scopedCreatorId, undefined, includePrivate);
         const creatorMap = new Map<string, Video>();
         creatorVideos
           .filter(v => v.isShort)
-          .forEach(v => creatorMap.set(v.videoId, applyOfflineMediaWithMap(v, offlineShortMap)));
-        offlineShortMap.forEach((v, id) => {
-          if (!creatorMap.has(id)) creatorMap.set(id, v);
-        });
+          .forEach(v => creatorMap.set(v.videoId, v));
 
         if (targetShortId && !creatorMap.has(targetShortId)) {
           const singleShort = await videoService.getVideo(targetShortId);
           if (singleShort && singleShort.isShort && singleShort.creatorId === scopedCreatorId) {
-            creatorMap.set(singleShort.videoId, applyOfflineMediaWithMap(singleShort, offlineShortMap));
+            creatorMap.set(singleShort.videoId, singleShort);
           }
+        }
+
+        if (creatorMap.size === 0) {
+          const offlineShortMap = await getOfflineShortMap();
+          offlineShortMap.forEach((v, id) => {
+            if (!creatorMap.has(id)) creatorMap.set(id, v);
+          });
         }
 
         const creatorShorts = sortCreatorClips(Array.from(creatorMap.values()));
@@ -1076,11 +1084,8 @@ export const Shorts: React.FC = () => {
       }
 
       // Chunked fetch (limit: 25) prevents UI lag and network choking
-      const [data, offlineShortMap] = await Promise.all([
-        videoService.getVideos({ isShort: true, limit: 25 }),
-        offlineMapPromise,
-      ]);
-      const hydratedData = data.map(item => applyOfflineMediaWithMap(item, offlineShortMap));
+      const data = await videoService.getVideos({ isShort: true, limit: 25 });
+      const hydratedData = data;
       allShortsPoolRef.current = hydratedData;
 
       if (hydratedData.length > 0) {
@@ -1091,12 +1096,12 @@ export const Shorts: React.FC = () => {
         });
 
         // Keep currently loaded queue intact while hydrating fresh metadata & appending unseen clips
-        if (hasInitialShorts || (targetShortId && offlineShortMap.has(targetShortId))) {
+        if (hasInitialShorts) {
           setShorts(prev => {
             if (prev.length === 0) return ranked.slice(0, 8);
             const mergedPrev = prev.map(item => {
               const live = hydratedData.find(h => h.videoId === item.videoId);
-              return live ? applyOfflineMediaWithMap(live, offlineShortMap) : item;
+              return live ? applyOfflineMediaWithMap(live) : item;
             });
             const existingIds = new Set(mergedPrev.map(s => s.videoId));
             const newTail = ranked.filter(s => !existingIds.has(s.videoId)).slice(0, 8);
@@ -1107,7 +1112,7 @@ export const Shorts: React.FC = () => {
 
         // If route specifies a short ID, put it first
         if (targetShortId) {
-          const target = hydratedData.find(s => s.videoId === targetShortId) || offlineShortMap.get(targetShortId);
+          const target = hydratedData.find(s => s.videoId === targetShortId);
           if (target) {
             const others = ranked.filter(s => s.videoId !== targetShortId).slice(0, 8);
             setShorts([target, ...others]);
@@ -1116,10 +1121,17 @@ export const Shorts: React.FC = () => {
             const singleShort = await videoService.getVideo(targetShortId);
             if (singleShort && singleShort.isShort) {
               const others = ranked.filter(s => s.videoId !== singleShort.videoId).slice(0, 8);
-              setShorts([applyOfflineMediaWithMap(singleShort, offlineShortMap), ...others]);
+              setShorts([singleShort, ...others]);
               if (!userNavigatedRef.current) setCurrentIndex(0);
             } else {
-              setShorts(ranked.slice(0, 8));
+              const offlineShortMap = await getOfflineShortMap();
+              const offlineTarget = offlineShortMap.get(targetShortId);
+              if (offlineTarget) {
+                const others = ranked.filter(s => s.videoId !== offlineTarget.videoId).slice(0, 8);
+                setShorts([offlineTarget, ...others]);
+              } else {
+                setShorts(ranked.slice(0, 8));
+              }
               if (!userNavigatedRef.current) setCurrentIndex(0);
             }
           }
@@ -1127,22 +1139,25 @@ export const Shorts: React.FC = () => {
           setShorts(ranked.slice(0, 8));
           if (!userNavigatedRef.current) setCurrentIndex(0);
         }
-      } else if (offlineShortMap.size > 0) {
-        const offlineList = Array.from(offlineShortMap.values());
-        if (targetShortId && offlineShortMap.has(targetShortId)) {
-          const target = offlineShortMap.get(targetShortId)!;
-          setShorts([target, ...offlineList.filter(s => s.videoId !== targetShortId)]);
-        } else {
-          setShorts(offlineList);
+      } else {
+        const offlineShortMap = await getOfflineShortMap();
+        if (offlineShortMap.size > 0) {
+          const offlineList = Array.from(offlineShortMap.values());
+          if (targetShortId && offlineShortMap.has(targetShortId)) {
+            const target = offlineShortMap.get(targetShortId)!;
+            setShorts([target, ...offlineList.filter(s => s.videoId !== targetShortId)]);
+          } else {
+            setShorts(offlineList);
+          }
+          if (!userNavigatedRef.current) setCurrentIndex(0);
+        } else if (!hasInitialShorts) {
+          setShorts([]);
+          setCurrentIndex(0);
         }
-        if (!userNavigatedRef.current) setCurrentIndex(0);
-      } else if (!hasInitialShorts) {
-        setShorts([]);
-        setCurrentIndex(0);
       }
     } catch (err) {
       console.error(err);
-      const offlineShortMap = await offlineMapPromise;
+      const offlineShortMap = await getOfflineShortMap();
       if (offlineShortMap.size > 0) {
         const offlineList = Array.from(offlineShortMap.values());
         if (scopedCreatorId) {
@@ -1368,7 +1383,7 @@ export const Shorts: React.FC = () => {
       }).catch(console.error);
     }
 
-    userService.getUserProfile(activeShort.creatorId, true).then(crProfile => {
+    userService.getUserProfile(activeShort.creatorId, false).then(crProfile => {
       if (clipSyncVersionRef.current !== clipSyncVersion || !crProfile) return;
       setCreator(crProfile);
       if (activeShort.creatorPhotoURL !== crProfile.photoURL ||
@@ -2202,7 +2217,7 @@ export const Shorts: React.FC = () => {
                 )}
               </div>
             )}
-            {settledVideoId === activeShort.videoId && isMediaReady && shorts[currentIndex + 1] && (() => {
+            {settledVideoId === activeShort.videoId && isMediaReady && shorts[currentIndex + 1] && (typeof window === 'undefined' || window.innerWidth >= 768) && (() => {
               const nextParsed = parseVideoUrl(shorts[currentIndex + 1].videoUrl);
               if (nextParsed.type !== 'direct') return null;
               const nextSrc = getOptimizedVideoStreamUrl(nextParsed.embedUrl, {

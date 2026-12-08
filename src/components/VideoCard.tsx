@@ -39,7 +39,7 @@ const getFreshCreatorProfile = (uid: string) => {
   const pending = creatorProfileRefreshes.get(uid);
   if (pending) return pending;
 
-  const request = userService.getUserProfile(uid, true).finally(() => {
+  const request = userService.getUserProfile(uid, false).finally(() => {
     creatorProfileRefreshes.delete(uid);
   });
   creatorProfileRefreshes.set(uid, request);
@@ -93,7 +93,13 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
 
   useEffect(() => {
     return downloadService.subscribeDownloads((items) => {
-      setDownloadState(items.find((d) => d.videoId === video.videoId));
+      const next = items.find((d) => d.videoId === video.videoId);
+      setDownloadState((prev) => {
+        if (prev === next) return prev;
+        if (!prev && !next) return prev;
+        if (prev && next && prev.status === next.status && prev.progress === next.progress) return prev;
+        return next;
+      });
     });
   }, [video.videoId]);
 
@@ -123,7 +129,8 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
   useEffect(() => {
     const onProgressUpdated = (e: any) => {
       if (!e.detail?.videoId || e.detail.videoId === video.videoId) {
-        setWatchProgressPercent(playbackProgressService.getProgressPercent(video.videoId, video.duration));
+        const nextPct = playbackProgressService.getProgressPercent(video.videoId, video.duration);
+        setWatchProgressPercent((prev) => (prev === nextPct ? prev : nextPct));
       }
     };
     window.addEventListener('socialindia:playback-progress-updated', onProgressUpdated);
@@ -175,8 +182,8 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
     }
 
     const cached = creatorVerificationCache[video.creatorId];
-    if (cached?.verified && cached.expiry > now) {
-      setIsVerified(true);
+    if (cached && cached.expiry > now) {
+      setIsVerified(cached.verified);
       return;
     }
 
@@ -187,14 +194,10 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
     let active = true;
     getFreshCreatorProfile(video.creatorId).then(profile => {
       const verified = isUserVerified(profile);
-      if (verified) {
-        creatorVerificationCache[video.creatorId] = {
-          verified: true,
-          expiry: Date.now() + 10 * 60 * 1000
-        };
-      } else {
-        delete creatorVerificationCache[video.creatorId];
-      }
+      creatorVerificationCache[video.creatorId] = {
+        verified,
+        expiry: Date.now() + (verified ? 10 : 5) * 60 * 1000
+      };
       if (active) setIsVerified(verified);
     }).catch(error => {
       console.error(`Could not load verification status for creator ${video.creatorId}:`, error);
@@ -234,7 +237,9 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
     navigate('creator', video.creatorUsername || video.creatorId);
   };
 
-  const handleCardPointerDown = () => {
+  const handleCardPointerDown = (e: React.PointerEvent) => {
+    // On mobile touch screens, pointerdown fires on every scroll swipe; skip prewarming during touch scroll
+    if (e.pointerType === 'touch') return;
     videoService.cacheVideo(video);
     prewarmVideoPlayback(video.videoUrl, {
       isShort: video.isShort,

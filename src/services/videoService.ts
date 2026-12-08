@@ -1000,6 +1000,26 @@ export const videoService = {
     }
   },
 
+  // Fast in-memory-only warm-up during bulk feed fetches (avoids N synchronous storage writes on scroll/boot)
+  cacheVideoLight(video: Video) {
+    if (!video || !video.videoId) return;
+    memoryVideoDetailCache.set(video.videoId, { data: video, timestamp: Date.now() });
+    if (video.creatorId && !userService.getCachedUserProfile(video.creatorId)) {
+      userService.cacheUserProfile({
+        uid: video.creatorId,
+        username: video.creatorUsername || '',
+        displayName: video.creatorDisplayName || '',
+        photoURL: video.creatorPhotoURL || '',
+        role: 'user',
+        isVerified: false,
+        isPro: false,
+        status: 'active',
+        createdAt: video.createdAt || new Date().toISOString(),
+        updatedAt: video.updatedAt || new Date().toISOString()
+      });
+    }
+  },
+
   // Cache a video object in memory and sessionStorage for 0ms transitions
   cacheVideo(video: Video) {
     if (!video || !video.videoId) return;
@@ -1024,7 +1044,7 @@ export const videoService = {
         isPro: existing?.isPro || false,
         status: existing?.status || 'active',
         createdAt: existing?.createdAt || video.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        updatedAt: existing?.updatedAt || video.createdAt || new Date().toISOString()
       });
     }
   },
@@ -1273,10 +1293,10 @@ export const videoService = {
           }
         }
 
-        // Pre-populate individual video caches and creator user profiles
+        // Pre-populate individual video caches in RAM without blocking UI thread
         sorted.forEach(v => {
           if (v.videoId) {
-            this.cacheVideo(v);
+            this.cacheVideoLight(v);
           }
         });
 
@@ -1331,7 +1351,7 @@ export const videoService = {
     });
 
     sorted.forEach(v => {
-      if (v.videoId) this.cacheVideo(v);
+      if (v.videoId) this.cacheVideoLight(v);
     });
 
     if (!filters?.creatorId && (!filters?.category || filters.category === 'All') && sorted.length > 0) {
@@ -1408,7 +1428,7 @@ export const videoService = {
 
       if (fastSorted.length > 0) {
         fastSorted.forEach(v => {
-          if (v.videoId) this.cacheVideo(v);
+          if (v.videoId) this.cacheVideoLight(v);
         });
         if (onBatch) {
           onBatch(fastSorted, true);
@@ -1459,7 +1479,7 @@ export const videoService = {
       }
 
       fullSorted.forEach(v => {
-        if (v.videoId) this.cacheVideo(v);
+        if (v.videoId) this.cacheVideoLight(v);
       });
 
       if (onBatch) {

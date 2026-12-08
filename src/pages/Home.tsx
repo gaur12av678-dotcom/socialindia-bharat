@@ -11,7 +11,7 @@ import { Flame, Zap, ArrowRight, Play, RotateCw, ArrowDown, ChevronLeft, Chevron
 import { useTranslation } from '../i18n';
 import { ShortsLogo } from '../components/ShortsLogo';
 import { Subscriptions } from './Subscriptions';
-import { getVideoUrlDuration, parseVideoUrl, prewarmVideoPlayback } from '../utils/videoUtils';
+import { prewarmVideoPlayback } from '../utils/videoUtils';
 import { ActiveDownloadItem, downloadService } from '../services/downloadService';
 import { savedVideoService } from '../services/savedVideoService';
 import { playlistService } from '../services/playlistService';
@@ -90,8 +90,6 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
 }) => {
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
-  const [resolvedDuration, setResolvedDuration] = useState(0);
-  const [shouldResolveDuration, setShouldResolveDuration] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [openMenuUpward, setOpenMenuUpward] = useState(false);
@@ -105,7 +103,13 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
 
   useEffect(() => {
     return downloadService.subscribeDownloads((items) => {
-      setDownloadState(items.find((d) => d.videoId === short.videoId));
+      const next = items.find((d) => d.videoId === short.videoId);
+      setDownloadState((prev) => {
+        if (prev === next) return prev;
+        if (!prev && !next) return prev;
+        if (prev && next && prev.status === next.status && prev.progress === next.progress) return prev;
+        return next;
+      });
     });
   }, [short.videoId]);
 
@@ -135,53 +139,8 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
     return () => window.removeEventListener('click', handleOutsideClick);
   }, [showMenu]);
 
-  useEffect(() => {
-    const node = clipCardRef.current;
-    if (!node) return;
-    if (!('IntersectionObserver' in window)) {
-      setShouldResolveDuration(true);
-      return;
-    }
-
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        setShouldResolveDuration(true);
-        observer.disconnect();
-      }
-    }, { rootMargin: '300px' });
-    observer.observe(node);
-
-    return () => observer.disconnect();
-  }, [short.videoId]);
-
-  useEffect(() => {
-    const savedDuration = Number(short.duration);
-    if (Number.isFinite(savedDuration) && savedDuration > 0) {
-      setResolvedDuration(savedDuration);
-      return;
-    }
-
-    setResolvedDuration(0);
-    if (!shouldResolveDuration || !short.videoUrl || parseVideoUrl(short.videoUrl).type !== 'direct') return;
-
-    let active = true;
-    getVideoUrlDuration(short.videoUrl)
-      .then(duration => {
-        if (active) setResolvedDuration(Math.round(duration));
-      })
-      .catch(error => {
-        console.warn(`Could not resolve duration for clip ${short.videoId}:`, error);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [short.videoId, short.videoUrl, short.duration, shouldResolveDuration]);
-
   const savedDuration = Number(short.duration);
-  const displayDuration = Number.isFinite(savedDuration) && savedDuration > 0
-    ? savedDuration
-    : resolvedDuration;
+  const displayDuration = Number.isFinite(savedDuration) && savedDuration > 0 ? savedDuration : 0;
 
   const clipUrl = `/clips/${encodeURIComponent(short.videoId)}`;
   const handleClipClick = (e: React.MouseEvent) => {
@@ -203,7 +162,8 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
         href={clipUrl}
         draggable={true}
         title={short.title}
-        onPointerDown={() => {
+        onPointerDown={(e) => {
+          if (e.pointerType === 'touch') return;
           videoService.cacheVideo(short);
           prewarmVideoPlayback(short.videoUrl, {
             isShort: true,
@@ -587,10 +547,13 @@ export const Home: React.FC = () => {
     };
   }, [shorts.length, activeAds.length]);
 
-  // Mobile Pull-to-Refresh Gesture States
-  const [pullDistance, setPullDistance] = useState(0);
+  // Mobile Pull-to-Refresh Gesture Refs/States (DOM-driven to avoid 60Hz full-feed React re-renders)
   const [isPulling, setIsPulling] = useState(false);
   const touchStartY = useRef(0);
+  const pullDistanceRef = useRef(0);
+  const pullIndicatorRef = useRef<HTMLDivElement>(null);
+  const pullArrowRef = useRef<HTMLDivElement>(null);
+  const pullRafRef = useRef<number | null>(null);
 
   // Category Filter Chips Horizontal Scroll State (YouTube Style)
   const filterScrollRef = useRef<HTMLDivElement>(null);
@@ -1016,7 +979,7 @@ export const Home: React.FC = () => {
   const handleRefreshFeed = async (_showToast = false) => {
     if (isRefreshing) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setPullDistance(0);
+      pullDistanceRef.current = 0;
       setIsPulling(false);
       addToast(isHindi ? 'आप ऑफ़लाइन हैं। अपना कनेक्शन जांचें।' : "You're offline. Check your connection.", 'info');
       return;
@@ -1034,7 +997,7 @@ export const Home: React.FC = () => {
       await fetchHomeShorts(true);
     } finally {
       setIsRefreshing(false);
-      setPullDistance(0);
+      pullDistanceRef.current = 0;
       setIsPulling(false);
     }
   };
@@ -1270,40 +1233,58 @@ export const Home: React.FC = () => {
     }
   }, [loadingShorts, shorts.length]);
 
-  // Touch handlers for Mobile Pull-to-Refresh
+  // Touch handlers for Mobile Pull-to-Refresh (zero React re-renders during drag)
+  const applyPullTransform = () => {
+    if (pullRafRef.current !== null) return;
+    pullRafRef.current = requestAnimationFrame(() => {
+      pullRafRef.current = null;
+      const d = pullDistanceRef.current;
+      if (pullIndicatorRef.current) {
+        pullIndicatorRef.current.style.transform = `translate3d(-50%, ${d}px, 0)`;
+        pullIndicatorRef.current.style.opacity = d > 6 || isRefreshing ? '1' : '0';
+      }
+      if (pullArrowRef.current) {
+        pullArrowRef.current.style.transform = `rotate(${Math.min(d * 4, 180)}deg)`;
+      }
+    });
+  };
+
   const handleTouchStart = (e: React.TouchEvent) => {
-    if (window.scrollY <= 2) {
+    const scrollContainer = e.currentTarget.closest('main');
+    const topPos = Math.max(window.scrollY || 0, scrollContainer ? scrollContainer.scrollTop : 0);
+    if (topPos <= 2) {
       touchStartY.current = e.touches[0].clientY;
-      setIsPulling(true);
+      pullDistanceRef.current = 0;
     } else {
-      setIsPulling(false);
+      touchStartY.current = 0;
     }
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    if (!isPulling || isRefreshing) return;
-    if (window.scrollY > 2) {
-      setPullDistance(0);
-      return;
-    }
+    if (!touchStartY.current || isRefreshing) return;
     const currentY = e.touches[0].clientY;
     const diff = currentY - touchStartY.current;
-    if (diff > 0) {
-      const damped = Math.min(diff * 0.45, 80);
-      setPullDistance(damped);
-    } else {
-      setPullDistance(0);
+    if (diff > 10) {
+      if (!isPulling) setIsPulling(true);
+      const damped = Math.min((diff - 10) * 0.45, 80);
+      pullDistanceRef.current = damped;
+      applyPullTransform();
+    } else if (pullDistanceRef.current > 0) {
+      pullDistanceRef.current = 0;
+      applyPullTransform();
     }
   };
 
   const handleTouchEnd = () => {
-    if (!isPulling || isRefreshing) return;
-    if (pullDistance >= 55) {
+    if (!touchStartY.current || isRefreshing) return;
+    const finalDist = pullDistanceRef.current;
+    touchStartY.current = 0;
+    if (finalDist >= 55) {
       handleRefreshFeed(true);
     } else {
-      setPullDistance(0);
+      pullDistanceRef.current = 0;
+      setIsPulling(false);
     }
-    setIsPulling(false);
   };
 
   const isFollowingFeed = isMobileViewport && mobileFeedTab === 'following';
@@ -1379,24 +1360,6 @@ export const Home: React.FC = () => {
       }
     };
 
-    const revealMoreOnScroll = () => {
-      if (selectedCategory !== 'All') return;
-
-      const bounds = sentinel.getBoundingClientRect();
-      const containerBounds = scrollContainer.getBoundingClientRect();
-      if (bounds.top > containerBounds.bottom + 900) return;
-
-      const currentScrollY = scrollContainer.scrollTop;
-      const previousScrollY = lastMoreRevealScrollYRef.current;
-      if (previousScrollY >= 0 && currentScrollY < previousScrollY) {
-        lastMoreRevealScrollYRef.current = currentScrollY;
-        return;
-      }
-      if (previousScrollY >= 0 && currentScrollY - previousScrollY < 280) return;
-      lastMoreRevealScrollYRef.current = currentScrollY;
-      loadNextBatch();
-    };
-
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries[0] || !entries[0].isIntersecting) return;
@@ -1413,10 +1376,8 @@ export const Home: React.FC = () => {
       { root: scrollContainer, rootMargin: '900px 0px' }
     );
     observer.observe(sentinel);
-    scrollContainer.addEventListener('scroll', revealMoreOnScroll, { passive: true });
     return () => {
       observer.disconnect();
-      scrollContainer.removeEventListener('scroll', revealMoreOnScroll);
     };
   }, [
     isFollowingFeed,
@@ -1438,26 +1399,26 @@ export const Home: React.FC = () => {
       className="relative min-h-screen"
     >
       {/* YouTube-style Pull to Refresh Spinner Indicator */}
-      {(pullDistance > 0 || isRefreshing) && (
+      {(isPulling || isRefreshing) && (
         <div 
-          style={{ transform: `translateY(${pullDistance}px)` }}
-          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-transform duration-100 ease-out"
+          ref={pullIndicatorRef}
+          style={{ transform: `translate3d(-50%, ${isRefreshing ? 36 : pullDistanceRef.current}px, 0)` }}
+          className="fixed top-16 left-1/2 z-50 pointer-events-none transition-opacity duration-100 ease-out"
         >
           <div className="w-10 h-10 rounded-full bg-white dark:bg-[#1f2024] shadow-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-[#2563eb]">
             {isRefreshing ? (
               <RotateCw className="w-5 h-5 animate-spin" />
             ) : (
-              <ArrowDown 
-                className="w-5 h-5 transition-transform" 
-                style={{ transform: `rotate(${Math.min(pullDistance * 4, 180)}deg)` }} 
-              />
+              <div ref={pullArrowRef}>
+                <ArrowDown className="w-5 h-5" />
+              </div>
             )}
           </div>
         </div>
       )}
 
       {/* Top Filter Bar: Mobile Instagram-style All/Following tabs | Desktop YouTube-style Category Chips */}
-      <div className="si-filter-bar sticky top-0 z-20 bg-white/95 dark:bg-[#0f0f0f] backdrop-blur-md border-b border-[#e5e5e5] dark:border-[#262626] transition-colors shadow-2xs">
+      <div className="si-filter-bar sticky top-0 z-20 bg-white/98 dark:bg-[#0f0f0f]/98 md:bg-white/95 md:dark:bg-[#0f0f0f] md:backdrop-blur-md border-b border-[#e5e5e5] dark:border-[#262626] transition-colors shadow-2xs">
         <div className="relative max-w-7xl mx-auto px-3 sm:px-6">
           {/* Mobile Only: Instagram-style All & Following Tabs (replaces category filter chips on mobile) */}
           <div

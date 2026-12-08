@@ -122,6 +122,18 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     };
   }, []);
 
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobileViewport(window.innerWidth < 768);
+    };
+    window.addEventListener('resize', handleResize, { passive: true });
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
   const [isAmbientMode, setIsAmbientMode] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('socialindia_ambient_mode');
@@ -131,11 +143,13 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     }
   });
 
+  const effectiveAmbientMode = isAmbientMode && !isMobileViewport;
+
   useEffect(() => {
     try {
-      window.dispatchEvent(new CustomEvent('socialindia:ambient-mode-change', { detail: { enabled: isAmbientMode } }));
+      window.dispatchEvent(new CustomEvent('socialindia:ambient-mode-change', { detail: { enabled: effectiveAmbientMode } }));
     } catch {}
-  }, [isAmbientMode]);
+  }, [effectiveAmbientMode]);
 
   const [ambientIntensity, setAmbientIntensity] = useState<'subtle' | 'balanced' | 'ultra'>(() => {
     try {
@@ -195,6 +209,10 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(video.duration || 0);
+  const controlsVisibleRef = useRef(true);
+  const lastUiTimeUpdateRef = useRef(0);
+  const lastOnProgressCallRef = useRef(0);
+  const lastDurationSetRef = useRef(video.duration || 0);
   const [activePartIndex, setActivePartIndex] = useState(0);
   const [partDurations, setPartDurations] = useState<number[]>(() => {
     if (!videoParts) return [];
@@ -288,7 +306,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     const cachedProfile = userService.getCachedUserProfile(video.creatorId);
     setIsCreatorVerified(isUserVerified(cachedProfile));
 
-    userService.getUserProfile(video.creatorId, !isUserVerified(cachedProfile))
+    userService.getUserProfile(video.creatorId, false)
       .then(profile => {
         if (active) setIsCreatorVerified(isUserVerified(profile));
       })
@@ -326,7 +344,11 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     setIsBuffering(false);
     setIsPlaying(false);
     setCurrentTime(0);
-    setDuration(video.duration || 0);
+    lastUiTimeUpdateRef.current = 0;
+    lastOnProgressCallRef.current = 0;
+    const initDur = video.duration || 0;
+    lastDurationSetRef.current = initDur;
+    setDuration(initDur);
     setShowControls(true);
     setIsScreenLocked(false);
     setShowUnlockPill(false);
@@ -418,7 +440,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         }
         if (shouldPlayAfterSeek && !isUserPausedRef.current) {
           ytPlayerRef.current.playVideo?.();
-          if (isAmbientMode) ytAmbientPlayerRef.current?.playVideo?.();
+          if (effectiveAmbientMode) ytAmbientPlayerRef.current?.playVideo?.();
           setIsPlaying(true);
         }
       } catch (err) {
@@ -449,7 +471,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
               videoRef.current?.pause();
               return;
             }
-            if (isAmbientMode) ambientVideoRef.current?.play().catch(() => {});
+            if (effectiveAmbientMode) ambientVideoRef.current?.play().catch(() => {});
             setIsPlaying(true);
           }).catch(() => {});
         }
@@ -476,12 +498,12 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             videoRef.current?.pause();
             return;
           }
-          if (isAmbientMode) ambientVideoRef.current?.play().catch(() => {});
+          if (effectiveAmbientMode) ambientVideoRef.current?.play().catch(() => {});
           setIsPlaying(true);
         }).catch(() => {});
       }
     }
-  }, [parsedMedia.type, videoParts, partOffsets, partDurations, activePartIndex, isAmbientMode]);
+  }, [parsedMedia.type, videoParts, partOffsets, partDurations, activePartIndex, effectiveAmbientMode]);
 
   // Apply initial resume seek ONCE before playback progresses (never hijack active playback on background history hydration)
   useEffect(() => {
@@ -553,7 +575,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   useEffect(() => {
     const amb = ambientVideoRef.current;
     if (!amb) return;
-    if (isPlaying && isAmbientMode && !isUserPausedRef.current) {
+    if (isPlaying && effectiveAmbientMode && !isUserPausedRef.current) {
       if (videoRef.current) {
         amb.currentTime = videoRef.current.currentTime;
       }
@@ -561,7 +583,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     } else {
       amb.pause();
     }
-  }, [isPlaying, isAmbientMode]);
+  }, [isPlaying, effectiveAmbientMode]);
 
   // Handle explicit timestamp clicks from video title/description without causing extra seeks on initial load
   useEffect(() => {
@@ -941,14 +963,14 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       if (parsedMedia.type === 'youtube' && ytPlayerRef.current) {
         try {
           ytPlayerRef.current.playVideo?.();
-          if (isAmbientMode) ytAmbientPlayerRef.current?.playVideo?.();
+          if (effectiveAmbientMode) ytAmbientPlayerRef.current?.playVideo?.();
           setIsPlaying(true);
         } catch (_) {}
       } else if (videoRef.current) {
         attemptDirectPlay();
       }
     }
-  }, [parsedMedia.type, isAmbientMode, attemptDirectPlay]);
+  }, [parsedMedia.type, effectiveAmbientMode, attemptDirectPlay]);
 
   // Advance ad timer smoothly for both image ads and fallback safety when video ad plays
   useEffect(() => {
@@ -1164,7 +1186,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
   // Only initialize Ambient YouTube Player when Ambient Mode is explicitly enabled (prevents 2x bandwidth waste!)
   useEffect(() => {
-    if (!isAmbientMode || parsedMedia.type !== 'youtube' || !parsedMedia.youtubeId) {
+    if (!effectiveAmbientMode || parsedMedia.type !== 'youtube' || !parsedMedia.youtubeId) {
       if (ytAmbientPlayerRef.current) {
         try {
           ytAmbientPlayerRef.current.pauseVideo?.();
@@ -1249,7 +1271,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         ytAmbientPlayerRef.current = null;
       }
     };
-  }, [isAmbientMode, parsedMedia.type, parsedMedia.youtubeId, video.videoId]);
+  }, [effectiveAmbientMode, parsedMedia.type, parsedMedia.youtubeId, video.videoId]);
 
   // Track YouTube Player Progress & trigger optional Mid-Roll ads
   useEffect(() => {
@@ -1265,12 +1287,15 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             setCurrentTime(cur);
             if (onProgress) onProgress(cur);
           }
-          if (dur) setDuration(dur);
+          if (dur && Math.abs(lastDurationSetRef.current - dur) > 0.5) {
+            lastDurationSetRef.current = dur;
+            setDuration(dur);
+          }
         } catch (e) {
           // ignore
         }
       }
-    }, 500);
+    }, 900);
 
     return () => clearInterval(interval);
   }, [parsedMedia.type, isLiveStream, video.videoId]);
@@ -1311,9 +1336,9 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     }
   }, [currentTime, duration, videoAdsConfig, isLiveStream, activePlayerAd, video, viewerProfile, activeAds]);
 
-  // Real-time Canvas Frame Sampling for authentic Ambient Light (Direct Videos)
+  // Real-time Canvas Frame Sampling for authentic Ambient Light (Direct Videos, desktop only)
   useEffect(() => {
-    if (!isAmbientMode || parsedMedia.type !== 'direct') return;
+    if (!effectiveAmbientMode || parsedMedia.type !== 'direct') return;
 
     let animId: number;
     const canvas = ambientCanvasRef.current;
@@ -1343,7 +1368,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     return () => {
       if (animId) cancelAnimationFrame(animId);
     };
-  }, [isAmbientMode, isPlaying, parsedMedia.type]);
+  }, [effectiveAmbientMode, isPlaying, parsedMedia.type]);
 
   // Direct HTML5 Video Handlers (supports both single MP4 and seamless multi-part segments)
   const handleDirectTimeUpdate = () => {
@@ -1362,13 +1387,22 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       const totalDur = videoParts
         ? (totalMultiPartDuration || video.duration || videoRef.current.duration || 0)
         : (videoRef.current.duration || video.duration || 0);
-      if (!isDraggingTimelineRef.current) {
+      const now = Date.now();
+      const uiThrottleMs = controlsVisibleRef.current ? 250 : 1000;
+      if (!isDraggingTimelineRef.current && now - lastUiTimeUpdateRef.current >= uiThrottleMs) {
+        lastUiTimeUpdateRef.current = now;
         setCurrentTime(globalCur);
       }
-      setDuration(totalDur);
-      if (onProgress) onProgress(globalCur);
+      if (Math.abs(lastDurationSetRef.current - totalDur) > 0.5) {
+        lastDurationSetRef.current = totalDur;
+        setDuration(totalDur);
+      }
+      if (onProgress && now - lastOnProgressCallRef.current >= 1000) {
+        lastOnProgressCallRef.current = now;
+        onProgress(globalCur);
+      }
 
-      if (ambientVideoRef.current && isAmbientMode) {
+      if (ambientVideoRef.current && effectiveAmbientMode) {
         const diff = Math.abs(ambientVideoRef.current.currentTime - localCur);
         if (diff > 0.35) {
           ambientVideoRef.current.currentTime = localCur;
@@ -1390,7 +1424,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         isUserPausedRef.current = false;
         try {
           ytPlayerRef.current.playVideo();
-          if (isAmbientMode) {
+          if (effectiveAmbientMode) {
             ytAmbientPlayerRef.current?.playVideo();
           }
         } catch (_) {}
@@ -1410,7 +1444,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             ambientVideoRef.current?.pause();
             return;
           }
-          if (isAmbientMode) {
+          if (effectiveAmbientMode) {
             ambientVideoRef.current?.play().catch(() => {});
           }
           setIsPlaying(true);
@@ -1752,6 +1786,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     isMediaReady &&
     !isScreenLocked &&
     !activePlayerAd;
+  controlsVisibleRef.current = controlsVisible;
 
   const displayedTimelineTime = dragPreviewTime !== null ? dragPreviewTime : currentTime;
   const displayedProgressPercent = Math.min(100, Math.max(0, (displayedTimelineTime / (duration || 1)) * 100));
@@ -1769,23 +1804,24 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             : 'aspect-video w-full max-h-[calc(100vh-169px)] min-h-[220px] sm:min-h-[360px]'
       }`}
     >
-      {/* REAL AMBIENT LIGHT BACKDROP (Radiates into the page and up behind the Watch header) */}
+      {/* REAL AMBIENT LIGHT BACKDROP (Desktop only to prevent dual-decoder mobile lag) */}
+      {effectiveAmbientMode && (
       <div 
         className={`absolute pointer-events-none select-none z-0 transition-all duration-700 ease-out ${
           isFullscreen || isTheaterMode ? 'inset-0 overflow-hidden' : `${ambientConfig.spreadClass} overflow-visible`
-        } ${isAmbientMode ? 'opacity-100' : 'opacity-0'}`}
+        } opacity-100`}
         style={{
-          opacity: isAmbientMode ? ambientConfig.opacity : 0,
+          opacity: ambientConfig.opacity,
           filter: `${ambientConfig.blur} ${ambientConfig.saturate}`,
           transform: `${ambientConfig.scale} translateZ(0)`,
           willChange: 'filter, transform, opacity'
         }}
       >
-        {isAmbientMode && parsedMedia.type === 'youtube' ? (
+        {parsedMedia.type === 'youtube' ? (
           <div className="w-full h-full scale-125 overflow-hidden flex items-center justify-center opacity-90">
             <div id={`si-ambient-player-${video.videoId}`} className="w-full h-full pointer-events-none" />
           </div>
-        ) : isAmbientMode && parsedMedia.type === 'direct' ? (
+        ) : parsedMedia.type === 'direct' ? (
           <div className="w-full h-full scale-125 overflow-hidden flex items-center justify-center">
             <video
               ref={ambientVideoRef}
@@ -1797,7 +1833,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
               className="w-full h-full object-cover pointer-events-none"
             />
           </div>
-        ) : isAmbientMode && video.thumbnailUrl ? (
+        ) : video.thumbnailUrl ? (
           <img
             src={video.thumbnailUrl}
             alt=""
@@ -1806,6 +1842,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         ) : null}
         <canvas ref={ambientCanvasRef} className="hidden" width={64} height={36} />
       </div>
+      )}
 
       {/* INNER VIDEO BOX */}
       <div 
@@ -1831,7 +1868,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -12, scale: 0.95 }}
             transition={{ duration: 0.2 }}
-            className="absolute top-14 left-3 sm:top-16 sm:left-4 z-40 bg-black/90 backdrop-blur-md text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-2 shadow-2xl border border-white/20 select-none"
+            className="absolute top-14 left-3 sm:top-16 sm:left-4 z-40 bg-black/90 sm:backdrop-blur-md text-white text-xs px-3 py-1.5 rounded-xl flex items-center gap-2 shadow-2xl border border-white/20 select-none"
           >
             <Clock className="w-3.5 h-3.5 text-blue-400 shrink-0" />
             <span className="font-semibold text-[11px] sm:text-xs">
@@ -1879,7 +1916,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
               e.stopPropagation();
               toggleMute();
             }}
-            className="absolute top-14 right-3 sm:top-16 sm:right-4 z-45 px-3 py-1.5 rounded-full bg-black/85 hover:bg-black text-white text-xs font-extrabold border border-white/25 backdrop-blur-md shadow-2xl flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform"
+            className="absolute top-14 right-3 sm:top-16 sm:right-4 z-45 px-3 py-1.5 rounded-full bg-black/85 hover:bg-black text-white text-xs font-extrabold border border-white/25 sm:backdrop-blur-md shadow-2xl flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform"
           >
             <VolumeX className="w-3.5 h-3.5 text-blue-400" />
             <span>{isHindi ? 'आवाज़ चालू करें' : 'Tap to unmute'}</span>
@@ -2170,7 +2207,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 }
                 setIsPlaying(true);
                 setMediaError(null);
-                if (isAmbientMode) {
+                if (effectiveAmbientMode) {
                   ambientVideoRef.current?.play().catch(() => {});
                 }
               }}
@@ -2428,7 +2465,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           keepControlsVisible(3600);
         }}
         className={`absolute top-0 inset-x-0 z-30 p-2.5 sm:p-4 ${
-          isAmbientMode
+          effectiveAmbientMode
             ? 'bg-[linear-gradient(to_bottom,rgba(0,0,0,0.7),transparent)] backdrop-blur-[2px]'
             : 'bg-[linear-gradient(to_bottom,rgba(0,0,0,0.7),transparent)]'
         } flex items-center justify-between transition-opacity duration-200 ease-out ${
@@ -2550,7 +2587,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             triggerFeedback('left', 10);
             keepControlsVisible(3600);
           }}
-          className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center border border-white/25 backdrop-blur-sm shadow-lg active:scale-95 transition-transform cursor-pointer ${
+          className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/55 hover:bg-black/75 text-white flex items-center justify-center border border-white/25 sm:backdrop-blur-sm shadow-lg active:scale-95 transition-transform cursor-pointer ${
             controlsVisible && !isBuffering ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
           title="Rewind 10 seconds"
@@ -2567,7 +2604,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             togglePlay();
             keepControlsVisible(3600);
           }}
-          className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/55 hover:bg-black/80 text-white flex items-center justify-center shadow-2xl border border-white/30 backdrop-blur-sm active:scale-95 transition-transform cursor-pointer ${
+          className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/65 hover:bg-black/80 text-white flex items-center justify-center shadow-2xl border border-white/30 sm:backdrop-blur-sm active:scale-95 transition-transform cursor-pointer ${
             controlsVisible && !isBuffering ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
           title={isPlaying ? "Pause" : "Play"}
@@ -2588,7 +2625,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             triggerFeedback('right', 10);
             keepControlsVisible(3600);
           }}
-          className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/70 text-white flex items-center justify-center border border-white/25 backdrop-blur-sm shadow-lg active:scale-95 transition-transform cursor-pointer ${
+          className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/55 hover:bg-black/75 text-white flex items-center justify-center border border-white/25 sm:backdrop-blur-sm shadow-lg active:scale-95 transition-transform cursor-pointer ${
             controlsVisible && !isBuffering ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
           title="Forward 10 seconds"
@@ -2610,7 +2647,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           keepControlsVisible(3600);
         }}
         className={`absolute bottom-0 inset-x-0 z-30 px-3 sm:px-4 pt-5 pb-2 sm:py-3 ${
-          isAmbientMode
+          effectiveAmbientMode
             ? 'bg-gradient-to-t from-black/70 via-black/35 to-transparent backdrop-blur-[2px]'
             : 'bg-gradient-to-t from-black/95 via-black/60 to-transparent'
         } space-y-1.5 transition-opacity duration-200 ease-out ${

@@ -967,7 +967,7 @@ export const Watch: React.FC = () => {
           }
         }
 
-        userService.getUserProfile(mergedVideo.creatorId, true).then(crProfile => {
+        userService.getUserProfile(mergedVideo.creatorId, false).then(crProfile => {
           if (isMounted && crProfile) {
             setCreator(crProfile);
             
@@ -989,8 +989,9 @@ export const Watch: React.FC = () => {
           if (isMounted) setIsDownloaded(isD || Boolean(offlineVideoFallback));
         }).catch(console.error);
 
-        // Fetch full library of public videos for sidebar recommendation algorithm
-        videoService.getVideos({ isShort: false, limit: 120 }).then(pool => {
+        // Fetch public videos for sidebar recommendation algorithm (smaller batch on mobile)
+        const sidebarFetchLimit = typeof window !== 'undefined' && window.innerWidth < 768 ? 45 : 80;
+        videoService.getVideos({ isShort: false, limit: sidebarFetchLimit }).then(pool => {
           if (isMounted && pool.length > 0) {
             setCandidateVideoPool(pool);
           }
@@ -2046,7 +2047,7 @@ export const Watch: React.FC = () => {
                           <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">{pIdx + 1}</span>
                         )}
                       </div>
-                      <img src={pVid.thumbnailUrl} alt={pVid.title} className="w-16 aspect-video rounded-lg object-cover shrink-0 border border-slate-200 dark:border-slate-800" />
+                      <img src={pVid.thumbnailUrl} alt={pVid.title} loading="lazy" decoding="async" className="w-16 aspect-video rounded-lg object-cover shrink-0 border border-slate-200 dark:border-slate-800" />
                       <div className="min-w-0 flex-1">
                         <p className={`text-xs truncate ${isCurrent ? 'text-blue-600 dark:text-blue-400 font-black' : 'text-slate-900 dark:text-slate-100 font-bold'}`}>
                           {pVid.title}
@@ -2986,7 +2987,8 @@ export const Watch: React.FC = () => {
                   return (
                     <div
                       key={pVid.videoId}
-                      onPointerDown={() => {
+                      onPointerDown={(e) => {
+                        if (e.pointerType === 'touch') return;
                         videoService.cacheVideo(pVid);
                         prewarmVideoPlayback(pVid.videoUrl, { fileSizeBytes: pVid.fileSizeBytes, duration: pVid.duration });
                       }}
@@ -3022,6 +3024,8 @@ export const Watch: React.FC = () => {
                         <img 
                           src={pVid.thumbnailUrl} 
                           alt={pVid.title} 
+                          loading="lazy"
+                          decoding="async"
                           draggable={false}
                           className="w-full h-full object-cover pointer-events-none select-none" 
                         />
@@ -3167,7 +3171,8 @@ export const Watch: React.FC = () => {
                     href={relWatchUrl}
                     draggable={true}
                     title={v.title}
-                    onPointerDown={() => {
+                    onPointerDown={(e) => {
+                      if (e.pointerType === 'touch') return;
                       videoService.cacheVideo(v);
                       if (isOnline) {
                         prewarmVideoPlayback(v.videoUrl, { fileSizeBytes: v.fileSizeBytes, duration: v.duration });
@@ -3185,6 +3190,8 @@ export const Watch: React.FC = () => {
                       <img 
                         src={v.thumbnailUrl} 
                         alt={v.title} 
+                        loading="lazy"
+                        decoding="async"
                         draggable={false}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 pointer-events-none select-none" 
                       />

@@ -276,7 +276,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     }
   }, [activeUid]);
 
-  // Listen to real-time unread chat messages count and pre-warm chat directory for 0ms WhatsApp-style open
+  // Listen to real-time unread chat messages count; defer Chat chunk/directory warming to idle time so Home boot doesn't lag
   useEffect(() => {
     const authUid = currentUser?.uid;
     if (!authUid) {
@@ -284,13 +284,26 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       return;
     }
     const unsubscribe = chatService.listenToUnreadCount(authUid, setUnreadChatCount);
+    let idleHandle: number | null = null;
     const warmTimer = window.setTimeout(() => {
-      void import('../pages/Chat').catch(() => {});
-      void chatService.warmUserChats(authUid);
-    }, 250);
+      const runWarm = () => {
+        void import('../pages/Chat').catch(() => {});
+        void chatService.warmUserChats(authUid);
+      };
+      const ric = (window as any).requestIdleCallback as ((cb: () => void, opts?: { timeout: number }) => number) | undefined;
+      if (typeof ric === 'function') {
+        idleHandle = ric(runWarm, { timeout: 3000 });
+      } else {
+        runWarm();
+      }
+    }, 4000);
     return () => {
       unsubscribe();
       window.clearTimeout(warmTimer);
+      const cic = (window as any).cancelIdleCallback as ((id: number) => void) | undefined;
+      if (idleHandle !== null && typeof cic === 'function') {
+        cic(idleHandle);
+      }
     };
   }, [currentUser?.uid]);
 
@@ -1819,10 +1832,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       </div>
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <nav className={`${shouldHideBottomNav ? 'hidden' : 'block md:hidden'} fixed ${hasBottomConnectivityBar ? 'bottom-7' : 'bottom-0 pb-safe'} left-0 right-0 z-40 select-none transition-all duration-300 backdrop-blur-xl ${
+      <nav className={`${shouldHideBottomNav ? 'hidden' : 'block md:hidden'} fixed ${hasBottomConnectivityBar ? 'bottom-7' : 'bottom-0 pb-safe'} left-0 right-0 z-40 select-none transition-colors duration-200 ${
         isShortsPage
-          ? 'border-t border-white/10 bg-[#080a0f]/95 text-white shadow-[0_-8px_24px_rgba(0,0,0,0.24)]'
-          : 'border-t border-slate-200/80 bg-white/95 text-slate-900 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] dark:border-slate-800/90 dark:bg-[#0e0f12]/95 dark:text-slate-100'
+          ? 'border-t border-white/10 bg-[#080a0f]/98 text-white shadow-[0_-4px_16px_rgba(0,0,0,0.22)]'
+          : 'border-t border-slate-200/80 bg-white/98 text-slate-900 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] dark:border-slate-800/90 dark:bg-[#0e0f12]/98 dark:text-slate-100'
       }`}>
         <div className="mx-auto flex h-[68px] w-full max-w-2xl items-stretch justify-around gap-1 px-2 sm:px-3">
 

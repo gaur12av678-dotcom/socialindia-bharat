@@ -64,6 +64,8 @@ function getPersistedAvatar(uid: string): { photoURL: string; displayName: strin
   return null;
 }
 
+const avatarUidSubscribers = new Map<string, Set<(detail: { uid: string; photoURL: string; displayName: string }) => void>>();
+
 export function updateUserAvatarCache(uid: string, photoURL: string, displayName: string = '') {
   if (!uid) return;
   const existing = getPersistedAvatar(uid);
@@ -80,9 +82,11 @@ export function updateUserAvatarCache(uid: string, photoURL: string, displayName
       if (window.localStorage) {
         localStorage.setItem(`si_av_${uid}`, JSON.stringify(nextEntry));
       }
-      window.dispatchEvent(new CustomEvent('si_user_avatar_updated', {
-        detail: { uid, ...nextEntry }
-      }));
+      const subs = avatarUidSubscribers.get(uid);
+      if (subs) {
+        const detail = { uid, ...nextEntry };
+        subs.forEach((cb) => cb(detail));
+      }
     }
   } catch (_) {}
 }
@@ -230,11 +234,10 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
     setIsImgLoaded(Boolean(nextPhoto));
   }, [resolvedOwnerKey, uid, fallbackPhotoURL, fallbackDisplayName, isCurrentLoggedInUser]);
 
-  // Listen for global user avatar updates
+  // Listen for scoped user avatar updates (only notifies instances with matching uid)
   useEffect(() => {
     if (!uid) return;
-    const handleAvatarUpdate = (e: any) => {
-      const detail = e.detail;
+    const handleAvatarUpdate = (detail: { uid: string; photoURL: string; displayName: string }) => {
       if (detail && detail.uid === uid) {
         setLiveState((prev) => ({
           ownerKey: resolvedOwnerKey,
@@ -248,9 +251,20 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
       }
     };
 
-    window.addEventListener('si_user_avatar_updated', handleAvatarUpdate);
+    let subs = avatarUidSubscribers.get(uid);
+    if (!subs) {
+      subs = new Set();
+      avatarUidSubscribers.set(uid, subs);
+    }
+    subs.add(handleAvatarUpdate);
     return () => {
-      window.removeEventListener('si_user_avatar_updated', handleAvatarUpdate);
+      const currentSubs = avatarUidSubscribers.get(uid);
+      if (currentSubs) {
+        currentSubs.delete(handleAvatarUpdate);
+        if (currentSubs.size === 0) {
+          avatarUidSubscribers.delete(uid);
+        }
+      }
     };
   }, [uid, resolvedOwnerKey]);
 
@@ -427,7 +441,7 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
           ref={imgRef}
           src={effectivePhoto} 
           alt={effectiveDisplayName} 
-          loading="eager"
+          loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
           crossOrigin="anonymous"
