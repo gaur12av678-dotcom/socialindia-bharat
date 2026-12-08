@@ -501,9 +501,12 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     }
   }, [seekToTime, parsedMedia.type, seekToGlobalTime]);
 
-  // Monitor network connectivity for automatic buffering indication
+  // Monitor network connectivity for automatic buffering indication (skip local offline blobs)
   useEffect(() => {
-    const handleOffline = () => setIsBuffering(true);
+    const handleOffline = () => {
+      if (activePartSrc?.startsWith('blob:') || rawActivePartSrc?.startsWith('blob:')) return;
+      setIsBuffering(true);
+    };
     const handleOnline = () => {
       if (isPlaying) setIsBuffering(false);
     };
@@ -513,7 +516,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [isPlaying]);
+  }, [isPlaying, activePartSrc, rawActivePartSrc]);
 
   // Dynamic ambient glow spread, blur, and opacity settings based on user-chosen intensity
   const ambientConfig = React.useMemo(() => {
@@ -650,6 +653,22 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     retrySeed,
     attemptDirectPlay,
   ]);
+
+  // Immediately sync readyState for fast local offline blobs whose events may fire synchronously on mount
+  useEffect(() => {
+    if (parsedMedia.type !== 'direct') return;
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (vid.readyState >= 2) {
+      clearBufferingTimer();
+      setIsMediaReady(true);
+      setIsBuffering(false);
+      setMediaError(null);
+      if (!hasStartedInitialAutoplayRef.current && !isUserPausedRef.current && !pendingPartSeekRef.current) {
+        attemptDirectPlay();
+      }
+    }
+  }, [parsedMedia.type, activePartSrc, retrySeed, clearBufferingTimer, attemptDirectPlay]);
 
   // Custom Timeline & Controls State
   const timelineRef = useRef<HTMLDivElement>(null);
@@ -2065,7 +2084,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         ) : (
           <>
             <video
-              key={`${video.videoId}-${activePartIndex}-${retrySeed}`}
+              key={`${video.videoId}-${activePartIndex}-${retrySeed}-${activePartSrc}`}
               ref={videoRef}
               src={activePartSrc}
               autoPlay={!isUserPausedRef.current}

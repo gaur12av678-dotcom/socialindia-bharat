@@ -949,8 +949,13 @@ export const Shorts: React.FC = () => {
         for (const d of allDownloads) {
           if (!d.isShort && d.videoId !== targetShortId) continue;
           if (scopedCreatorId && d.creatorId !== scopedCreatorId) continue;
-          const blobVideoUrl = d.videoBlob ? URL.createObjectURL(d.videoBlob) : (d.videoUrl || '');
-          if (d.videoBlob) offlineBlobUrlsRef.current.push(blobVideoUrl);
+          let blobVideoUrl = d.videoUrl || '';
+          if (d.videoBlob && d.videoBlob.size > 0) {
+            const mime = d.videoBlob.type && d.videoBlob.type.startsWith('video/') ? d.videoBlob.type : 'video/mp4';
+            const playable = mime === d.videoBlob.type ? d.videoBlob : new Blob([d.videoBlob], { type: mime });
+            blobVideoUrl = URL.createObjectURL(playable);
+            offlineBlobUrlsRef.current.push(blobVideoUrl);
+          }
           let blobThumbUrl = d.thumbnailUrl || '';
           if (d.thumbnailBlob) {
             blobThumbUrl = URL.createObjectURL(d.thumbnailBlob);

@@ -10,7 +10,7 @@ import { savedVideoService } from '../services/savedVideoService';
 import { historyService } from '../services/historyService';
 import { notificationService } from '../services/notificationService';
 import { reportService } from '../services/reportService';
-import { downloadService } from '../services/downloadService';
+import { downloadService, createPlayableVideoBlobUrl } from '../services/downloadService';
 import { paidVideoService } from '../services/paidVideoService';
 import { adService } from '../services/adService';
 import { adminService } from '../services/adminService';
@@ -79,8 +79,9 @@ export const Watch: React.FC = () => {
 
   const activeUid = currentUser?.uid || currentUserProfile?.uid || '';
 
-  // Instant synchronous cache resolution (0ms, no loading spinner flash!)
-  const cachedInitialVid = videoService.getCachedVideo(videoId);
+  // Instant synchronous cache resolution online; offline waits for local IndexedDB blob first
+  const isInitiallyOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  const cachedInitialVid = isInitiallyOffline ? null : videoService.getCachedVideo(videoId);
   const [video, setVideo] = useState<Video | null>(() => cachedInitialVid);
   const [creator, setCreator] = useState<User | null>(() => {
     if (cachedInitialVid?.creatorId) {
@@ -101,6 +102,7 @@ export const Watch: React.FC = () => {
   const [visibleCommentsCount, setVisibleCommentsCount] = useState<number>(COMMENTS_PAGE_SIZE);
   const [newCommentText, setNewCommentText] = useState('');
   const [candidateVideoPool, setCandidateVideoPool] = useState<Video[]>(() => {
+    if (isInitiallyOffline) return [];
     return videoService.getCachedVideos({ isShort: false });
   });
   const [sidebarDisplayCount, setSidebarDisplayCount] = useState<number>(8);
@@ -275,12 +277,62 @@ export const Watch: React.FC = () => {
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
 
   useEffect(() => {
+    const loadOfflineOnlyPool = () => {
+      downloadService.getAllDownloads().then((allDownloads) => {
+        const offlinePool: Video[] = allDownloads
+          .filter((d) => !d.isShort && d.videoId !== videoId && Boolean(d.videoBlob && d.videoBlob.size > 0))
+          .map((d) => {
+            let thumbUrl = d.thumbnailUrl || '';
+            if (d.thumbnailBlob) {
+              thumbUrl = URL.createObjectURL(d.thumbnailBlob);
+              offlineBlobUrlsRef.current.push(thumbUrl);
+            }
+            return {
+              videoId: d.videoId,
+              title: d.title,
+              description: d.description || '',
+              videoUrl: d.videoUrl || '',
+              thumbnailUrl: thumbUrl,
+              duration: d.duration || 0,
+              creatorId: d.creatorId,
+              creatorUsername: d.creatorUsername,
+              creatorDisplayName: d.creatorDisplayName,
+              creatorPhotoURL: d.creatorPhotoURL,
+              category: d.category || 'General',
+              tags: [],
+              visibility: 'public',
+              viewsCount: 0,
+              likesCount: 0,
+              commentsCount: 0,
+              sharesCount: 0,
+              isShort: false,
+              status: 'published',
+              createdAt: d.downloadedAt,
+              updatedAt: d.downloadedAt,
+            };
+          });
+        setCandidateVideoPool(offlinePool);
+      }).catch(() => {
+        setCandidateVideoPool([]);
+      });
+    };
+
     const handleOnline = () => {
       setIsOnline(true);
+      setSelectedCategoryFilter('All');
       adService.getActiveAds(5).then(setActiveAds).catch(() => {});
       adminService.getVideoAdsConfig().then(setVideoAdsConfig).catch(() => {});
+      videoService.getVideos({ isShort: false, limit: 120 }).then((pool) => {
+        if (pool.length > 0) setCandidateVideoPool(pool);
+      }).catch(() => {});
     };
-    const handleOffline = () => setIsOnline(false);
+
+    const handleOffline = () => {
+      setIsOnline(false);
+      setSelectedCategoryFilter('All');
+      loadOfflineOnlyPool();
+    };
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     if (typeof navigator === 'undefined' || navigator.onLine) {
@@ -291,7 +343,7 @@ export const Watch: React.FC = () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
+  }, [videoId]);
 
   // Listen for live broadcast completion to transition to normal recorded video immediately
   useEffect(() => {
@@ -663,7 +715,8 @@ export const Watch: React.FC = () => {
         (typeof navigator === 'undefined' || navigator.onLine)
       );
 
-      if (cached) {
+      const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
+      if (cached && !isOfflineNow) {
         setVideo(cached);
         setLoading(false);
         if (cached.creatorId) {
@@ -671,7 +724,7 @@ export const Watch: React.FC = () => {
           if (cr) setCreator(cr);
         }
       } else {
-        // Do not leave the previous video's details visible while a new route loads.
+        // When offline, resolve IndexedDB blob before mounting player so remote URL never stalls first
         setVideo(null);
         setCreator(null);
         setLoading(true);
@@ -688,13 +741,17 @@ export const Watch: React.FC = () => {
         let blobVideoUrl: string | null = null;
         let thumbUrl: string | undefined = offlineRecord.thumbnailUrl;
 
-        if (offlineRecord.videoBlob) {
-          blobVideoUrl = URL.createObjectURL(offlineRecord.videoBlob);
+        if (offlineRecord.videoBlob && offlineRecord.videoBlob.size > 0) {
+          blobVideoUrl = createPlayableVideoBlobUrl(offlineRecord.videoBlob);
           offlineBlobUrlsRef.current.push(blobVideoUrl);
         }
         if (offlineRecord.thumbnailBlob) {
           thumbUrl = URL.createObjectURL(offlineRecord.thumbnailBlob);
           offlineBlobUrlsRef.current.push(thumbUrl);
+        }
+
+        if (isOfflineNow && !blobVideoUrl) {
+          return null;
         }
 
         const fallback: Video = {
@@ -703,6 +760,8 @@ export const Watch: React.FC = () => {
           title: offlineRecord.title,
           description: offlineRecord.description || cached?.description || '',
           videoUrl: blobVideoUrl || offlineRecord.videoUrl || cached?.videoUrl || '',
+          videoParts: blobVideoUrl ? undefined : cached?.videoParts,
+          videoPartDurations: blobVideoUrl ? undefined : cached?.videoPartDurations,
           thumbnailUrl: thumbUrl || cached?.thumbnailUrl || '',
           duration: Number.isFinite(offlineRecord.duration) ? offlineRecord.duration : (cached?.duration || 0),
           creatorId: offlineRecord.creatorId,
@@ -734,11 +793,50 @@ export const Watch: React.FC = () => {
         return null;
       });
 
-      const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
       if (isOfflineNow) {
         const offlineResult = await offlinePromise;
         if (!isMounted) return;
         if (offlineResult?.redirectedToShort) return;
+
+        downloadService.getAllDownloads().then((allDownloads) => {
+          if (!isMounted) return;
+          const offlinePool: Video[] = allDownloads
+            .filter((d) => !d.isShort && d.videoId !== videoId && Boolean(d.videoBlob && d.videoBlob.size > 0))
+            .map((d) => {
+              let thumbUrl = d.thumbnailUrl || '';
+              if (d.thumbnailBlob) {
+                thumbUrl = URL.createObjectURL(d.thumbnailBlob);
+                offlineBlobUrlsRef.current.push(thumbUrl);
+              }
+              return {
+                videoId: d.videoId,
+                title: d.title,
+                description: d.description || '',
+                videoUrl: d.videoUrl || '',
+                thumbnailUrl: thumbUrl,
+                duration: d.duration || 0,
+                creatorId: d.creatorId,
+                creatorUsername: d.creatorUsername,
+                creatorDisplayName: d.creatorDisplayName,
+                creatorPhotoURL: d.creatorPhotoURL,
+                category: d.category || 'General',
+                tags: [],
+                visibility: 'public',
+                viewsCount: 0,
+                likesCount: 0,
+                commentsCount: 0,
+                sharesCount: 0,
+                isShort: false,
+                status: 'published',
+                createdAt: d.downloadedAt,
+                updatedAt: d.downloadedAt
+              };
+            });
+          // Strictly replace sidebar with actual downloaded videos only (even if empty [])
+          setCandidateVideoPool(offlinePool);
+        }).catch(() => {
+          if (isMounted) setCandidateVideoPool([]);
+        });
 
         if (offlineResult?.fallback) {
           const offlineFallback = offlineResult.fallback;
@@ -751,50 +849,10 @@ export const Watch: React.FC = () => {
           }
           setComments([]);
           setCommentsLoading(false);
-          downloadService.getAllDownloads().then((allDownloads) => {
-            if (!isMounted) return;
-            const offlinePool: Video[] = allDownloads
-              .filter((d) => !d.isShort && d.videoId !== videoId)
-              .map((d) => {
-                let thumbUrl = d.thumbnailUrl || '';
-                if (d.thumbnailBlob) {
-                  thumbUrl = URL.createObjectURL(d.thumbnailBlob);
-                  offlineBlobUrlsRef.current.push(thumbUrl);
-                }
-                return {
-                  videoId: d.videoId,
-                  title: d.title,
-                  description: d.description || '',
-                  videoUrl: d.videoUrl || '',
-                  thumbnailUrl: thumbUrl,
-                  duration: d.duration || 0,
-                  creatorId: d.creatorId,
-                  creatorUsername: d.creatorUsername,
-                  creatorDisplayName: d.creatorDisplayName,
-                  creatorPhotoURL: d.creatorPhotoURL,
-                  category: d.category || 'General',
-                  tags: [],
-                  visibility: 'public',
-                  viewsCount: 0,
-                  likesCount: 0,
-                  commentsCount: 0,
-                  sharesCount: 0,
-                  isShort: false,
-                  status: 'published',
-                  createdAt: d.downloadedAt,
-                  updatedAt: d.downloadedAt
-                };
-              });
-            if (offlinePool.length > 0) {
-              setCandidateVideoPool(offlinePool);
-            }
-          }).catch(() => {});
           return;
         }
 
-        if (!cached) {
-          setVideo(null);
-        }
+        setVideo(null);
         setLoading(false);
         setCommentsLoading(false);
         setCheckingUnlock(false);
@@ -829,6 +887,8 @@ export const Watch: React.FC = () => {
           ? {
               ...vid,
               videoUrl: offlineVideoUrl,
+              videoParts: undefined,
+              videoPartDurations: undefined,
               thumbnailUrl: offlineThumbUrl || vid.thumbnailUrl
             }
           : vid;
@@ -973,7 +1033,7 @@ export const Watch: React.FC = () => {
       setSubscribed(subscriptionService.isSubscribedSync(activeUid, video.creatorId, video.creatorUsername));
     }
 
-    if (currentUser?.uid) {
+    if (currentUser?.uid && (typeof navigator === 'undefined' || navigator.onLine)) {
       if (video) {
         if (!isPlaylistPlayback && !video.isLive) {
           // Fetch history BEFORE calling addToHistory so older videos aren't promoted into top 3 before checking resume
@@ -3023,26 +3083,28 @@ export const Watch: React.FC = () => {
             />
           )}
 
-        {/* Category Filter Pills (YouTube Style - Web/Desktop only) */}
-        <div className="hidden md:flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-          {categoryPills.map((pill) => {
-            const isActive = selectedCategoryFilter === pill.id;
-            return (
-              <button
-                type="button"
-                key={pill.id}
-                onClick={() => handleCategoryFilterChange(pill.id)}
-                className={`px-3.5 py-1.5 rounded-xl border text-xs shrink-0 transition-colors cursor-pointer ${
-                  isActive
-                    ? 'si-chip-active shadow-xs'
-                    : 'si-chip-inactive'
-                }`}
-              >
-                {pill.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Category Filter Pills (YouTube Style - online or when offline downloads exist) */}
+        {(isOnline || displayedSidebarVideos.length > 0) && (
+          <div className="hidden md:flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+            {categoryPills.map((pill) => {
+              const isActive = selectedCategoryFilter === pill.id;
+              return (
+                <button
+                  type="button"
+                  key={pill.id}
+                  onClick={() => handleCategoryFilterChange(pill.id)}
+                  className={`px-3.5 py-1.5 rounded-xl border text-xs shrink-0 transition-colors cursor-pointer ${
+                    isActive
+                      ? 'si-chip-active shadow-xs'
+                      : 'si-chip-inactive'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* External Native / Iframe Ad Banner (300x250 above Suggested videos) */}
         {isOnline && (
@@ -3052,28 +3114,47 @@ export const Watch: React.FC = () => {
           />
         )}
 
-        <div className="px-1 pb-1 text-xs font-bold text-slate-600 dark:text-slate-300">
-          {!isOnline
-            ? (isHindi ? 'ऑफ़लाइन डाउनलोड्स' : 'Offline downloads')
-            : (isHindi ? 'सुझाए गए वीडियो' : 'Suggested videos')}
-        </div>
+        {(isOnline || displayedSidebarVideos.length > 0) && (
+          <div className="px-1 pb-1 text-xs font-bold text-slate-600 dark:text-slate-300">
+            {!isOnline
+              ? (isHindi ? 'ऑफ़लाइन डाउनलोड्स' : 'Offline downloads')
+              : (isHindi ? 'सुझाए गए वीडियो' : 'Suggested videos')}
+          </div>
+        )}
         
         {/* Related Videos List with YouTube-style Dynamic Algorithm & Infinite Scroll */}
         <div className="space-y-5 md:space-y-2.5">
           {displayedSidebarVideos.length === 0 ? (
-            <div className="py-8 px-4 text-center bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800">
-              <p className="text-xs text-slate-500 font-medium">
-                {isHindi ? 'इस श्रेणी में कोई संबंधित वीडियो नहीं है।' : 'No related videos in this category.'}
-              </p>
-              {selectedCategoryFilter !== 'All' && (
+            !isOnline ? (
+              <div className="py-6 px-4 text-center bg-slate-50 dark:bg-white/[0.04] rounded-xl border border-slate-200/80 dark:border-white/[0.08] space-y-2.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                  {isHindi
+                    ? 'कोई अन्य ऑफ़लाइन डाउनलोड वीडियो उपलब्ध नहीं है।'
+                    : 'No other downloaded videos available offline.'}
+                </p>
                 <button
-                  onClick={() => handleCategoryFilterChange('All')}
-                  className="mt-2 text-xs text-blue-600 dark:text-blue-400 font-bold hover:underline cursor-pointer"
+                  type="button"
+                  onClick={() => navigate('downloads')}
+                  className="px-4 py-1.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-[#0f0f0f] text-xs font-semibold cursor-pointer"
                 >
-                  {isHindi ? 'सभी वीडियो देखें' : 'View all videos'}
+                  {isHindi ? 'डाउनलोड्स खोलें' : 'Open Downloads'}
                 </button>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div className="py-8 px-4 text-center bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800">
+                <p className="text-xs text-slate-500 font-medium">
+                  {isHindi ? 'इस श्रेणी में कोई संबंधित वीडियो नहीं है।' : 'No related videos in this category.'}
+                </p>
+                {selectedCategoryFilter !== 'All' && (
+                  <button
+                    onClick={() => handleCategoryFilterChange('All')}
+                    className="mt-2 text-xs text-blue-600 dark:text-blue-400 font-bold hover:underline cursor-pointer"
+                  >
+                    {isHindi ? 'सभी वीडियो देखें' : 'View all videos'}
+                  </button>
+                )}
+              </div>
+            )
           ) : (
             displayedSidebarVideos.map((v) => {
               const relWatchUrl = `#/watch/${v.videoId}`;
@@ -3090,7 +3171,9 @@ export const Watch: React.FC = () => {
                     title={v.title}
                     onPointerDown={() => {
                       videoService.cacheVideo(v);
-                      prewarmVideoPlayback(v.videoUrl, { fileSizeBytes: v.fileSizeBytes, duration: v.duration });
+                      if (isOnline) {
+                        prewarmVideoPlayback(v.videoUrl, { fileSizeBytes: v.fileSizeBytes, duration: v.duration });
+                      }
                     }}
                     onClick={(e) => {
                       if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -3100,12 +3183,18 @@ export const Watch: React.FC = () => {
                     }}
                     className="relative block w-full md:w-[168px] aspect-video bg-slate-900 shrink-0 rounded-xl md:rounded-lg overflow-hidden cursor-pointer"
                   >
-                    <img 
-                      src={v.thumbnailUrl || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=60'} 
-                      alt={v.title} 
-                      draggable={false}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 pointer-events-none select-none" 
-                    />
+                    {v.thumbnailUrl ? (
+                      <img 
+                        src={v.thumbnailUrl} 
+                        alt={v.title} 
+                        draggable={false}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 pointer-events-none select-none" 
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-slate-800 to-slate-950 flex items-center justify-center">
+                        <PlayIcon className="w-6 h-6 text-white/35" />
+                      </div>
+                    )}
                     {/* Duration Badge */}
                     {v.duration ? (
                       <span className="duration-badge">
@@ -3154,7 +3243,9 @@ export const Watch: React.FC = () => {
                         title={v.title}
                         onPointerDown={() => {
                           videoService.cacheVideo(v);
-                          prewarmVideoPlayback(v.videoUrl, { fileSizeBytes: v.fileSizeBytes, duration: v.duration });
+                          if (isOnline) {
+                            prewarmVideoPlayback(v.videoUrl, { fileSizeBytes: v.fileSizeBytes, duration: v.duration });
+                          }
                         }}
                         onClick={(e) => {
                           if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;

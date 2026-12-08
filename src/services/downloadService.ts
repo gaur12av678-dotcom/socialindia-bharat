@@ -64,6 +64,21 @@ function isAllowedMediaUrl(rawUrl?: string): boolean {
   }
 }
 
+export function normalizeVideoMimeType(rawType?: string | null): string {
+  const cleaned = (rawType || '').split(';')[0].trim().toLowerCase();
+  if (cleaned.startsWith('video/')) return cleaned;
+  return 'video/mp4';
+}
+
+export function createPlayableVideoBlobUrl(blob: Blob): string {
+  const targetMime = normalizeVideoMimeType(blob.type);
+  const playableBlob =
+    blob.type && blob.type.toLowerCase().startsWith('video/')
+      ? blob
+      : new Blob([blob], { type: targetMime });
+  return URL.createObjectURL(playableBlob);
+}
+
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof window === 'undefined' || !window.indexedDB) {
@@ -238,13 +253,21 @@ export const downloadService = {
           throw new Error(`Failed to download stream: HTTP ${response.status}`);
         }
 
+        const contentTypeHeader = response.headers.get('content-type') || '';
+        if (contentTypeHeader.toLowerCase().includes('text/html')) {
+          throw new Error('This video source cannot be downloaded for offline playback.');
+        }
+
         const contentLength = response.headers.get('content-length');
         const totalBytes = contentLength ? parseInt(contentLength, 10) : 0;
 
         if (!response.body || totalBytes === 0) {
           startPulseProgress();
           try {
-            videoBlob = await response.blob();
+            const rawBlob = await response.blob();
+            const safeMime = normalizeVideoMimeType(rawBlob.type || contentTypeHeader);
+            videoBlob =
+              rawBlob.type === safeMime ? rawBlob : new Blob([rawBlob], { type: safeMime });
           } finally {
             stopPulseProgress();
           }
@@ -265,7 +288,7 @@ export const downloadService = {
             }
           }
 
-          videoBlob = new Blob(chunks, { type: response.headers.get('content-type') || 'video/mp4' });
+          videoBlob = new Blob(chunks, { type: normalizeVideoMimeType(contentTypeHeader) });
           emitProgress(96);
         }
       } catch (fetchErr) {
@@ -276,15 +299,21 @@ export const downloadService = {
           if (!res.ok) {
             throw fetchErr instanceof Error ? fetchErr : new Error(`HTTP ${res.status}`);
           }
-          videoBlob = await res.blob();
+          const ct = res.headers.get('content-type') || '';
+          if (ct.toLowerCase().includes('text/html')) {
+            throw new Error('This video source cannot be downloaded for offline playback.');
+          }
+          const rawBlob = await res.blob();
+          const safeMime = normalizeVideoMimeType(rawBlob.type || ct);
+          videoBlob = rawBlob.type === safeMime ? rawBlob : new Blob([rawBlob], { type: safeMime });
         } finally {
           stopPulseProgress();
         }
         emitProgress(96);
       }
 
-      if (!videoBlob || videoBlob.size === 0) {
-        throw new Error('Downloaded file was empty.');
+      if (!videoBlob || videoBlob.size < 1024) {
+        throw new Error('Downloaded file was empty or incomplete.');
       }
 
       // 2. Fetch thumbnail blob for 100% offline poster display
