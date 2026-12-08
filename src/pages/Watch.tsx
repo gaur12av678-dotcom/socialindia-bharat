@@ -1106,9 +1106,7 @@ export const Watch: React.FC = () => {
       <div className="w-full max-w-[1750px] 2xl:max-w-[1800px] mx-auto p-0 sm:px-4 md:px-6 lg:px-8 pb-12">
         <div className="flex flex-col lg:flex-row gap-6 items-start justify-center">
           <div className="w-full flex-1 min-w-0 max-w-[1280px] space-y-4">
-            <div className="w-full aspect-video max-h-[calc(100vh-169px)] min-h-[220px] sm:min-h-[360px] bg-black rounded-none sm:rounded-2xl flex items-center justify-center p-6 text-center shadow-xl relative overflow-hidden border-none sm:border border-slate-800">
-              <div className="w-14 h-14 rounded-full border-[3.5px] border-white/20 border-t-[#2563eb] animate-spin shadow-lg" />
-            </div>
+            <div className="w-full aspect-video max-h-[calc(100vh-169px)] min-h-[220px] sm:min-h-[360px] bg-slate-900 dark:bg-[#0f0f0f] animate-pulse rounded-none sm:rounded-2xl relative overflow-hidden" />
             <div className="space-y-3 pt-4 px-4 sm:px-0">
               <div className="h-8 bg-slate-100 dark:bg-[#1e293b] rounded-2xl w-3/4 animate-pulse" />
               <div className="flex gap-2">

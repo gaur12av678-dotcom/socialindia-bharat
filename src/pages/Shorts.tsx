@@ -191,9 +191,19 @@ const ShortVideoMedia: React.FC<{
         duration: short.duration,
       });
 
-  // Startup stall watchdog for direct Shorts streams (prevents infinite spinner hangs without resetting active downloads)
+  // Startup stall watchdog for direct Shorts streams (only show spinner if genuinely stalling on slow network)
   useEffect(() => {
     if (parsedMedia.type !== 'direct' || !isPlaying || mediaError || !activeDirectSrc) return;
+
+    const isLocalBlob = activeDirectSrc.startsWith('blob:');
+    const slowStartupTimer = isLocalBlob
+      ? null
+      : window.setTimeout(() => {
+          const vid = videoRef.current;
+          if (vid && isMountedRef.current && isPlayingRef.current && !isFrameReadyRef.current && vid.readyState < 2) {
+            markBuffering(true);
+          }
+        }, 900);
 
     const stallTimer = window.setTimeout(() => {
       const vid = videoRef.current;
@@ -219,9 +229,10 @@ const ShortVideoMedia: React.FC<{
     }, 4500);
 
     return () => {
+      if (slowStartupTimer) window.clearTimeout(slowStartupTimer);
       window.clearTimeout(stallTimer);
     };
-  }, [parsedMedia.type, parsedMedia.embedUrl, activeDirectSrc, forceRaw, isPlaying, mediaError, retryKey, short.videoId]);
+  }, [parsedMedia.type, parsedMedia.embedUrl, activeDirectSrc, forceRaw, isPlaying, mediaError, retryKey, short.videoId, markBuffering]);
 
   // A custom soundtrack is only used when the short explicitly references a non-original sound
   // or an external audio URL that is distinct from the video file itself.
@@ -592,7 +603,7 @@ const ShortVideoMedia: React.FC<{
           className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none"
         />
       )}
-      {((!isFrameReady && isPlaying) || isBuffering) && !mediaError && (
+      {isBuffering && !mediaError && (
         <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none bg-black/25">
           <div className="w-11 h-11 rounded-full bg-black/60 flex items-center justify-center border border-white/15 shadow-lg">
             <Loader2 className="w-5 h-5 text-white animate-spin" />

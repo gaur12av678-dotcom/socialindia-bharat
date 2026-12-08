@@ -164,7 +164,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   };
 
   const [isMediaReady, setIsMediaReady] = useState(false);
-  const [isBuffering, setIsBuffering] = useState(true);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [selectedQuality, setSelectedQuality] = useState('Auto');
   const [forceRawPlayback, setForceRawPlayback] = useState(false);
@@ -186,10 +186,10 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     clearBufferingTimer();
     bufferingTimerRef.current = setTimeout(() => {
       const vid = videoRef.current;
-      if (vid && !isUserPausedRef.current && (vid.readyState < 3 || vid.seeking)) {
+      if (vid && !isUserPausedRef.current && !activeAdRef.current && (vid.readyState < 3 || vid.seeking)) {
         setIsBuffering(true);
       }
-    }, 350);
+    }, 550);
   }, [clearBufferingTimer]);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -323,7 +323,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       setPartDurations([]);
     }
     setIsMediaReady(false);
-    setIsBuffering(true);
+    setIsBuffering(false);
     setIsPlaying(false);
     setCurrentTime(0);
     setDuration(video.duration || 0);
@@ -615,6 +615,22 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   useEffect(() => {
     if (parsedMedia.type !== 'direct' || isMediaReady || mediaError) return;
 
+    const isLocalBlob = Boolean(activePartSrc?.startsWith('blob:') || rawActivePartSrc?.startsWith('blob:'));
+    const slowStartupTimer = isLocalBlob
+      ? null
+      : setTimeout(() => {
+          const vid = videoRef.current;
+          if (
+            isMountedRef.current &&
+            vid &&
+            vid.readyState < 2 &&
+            !isUserPausedRef.current &&
+            !activeAdRef.current
+          ) {
+            setIsBuffering(true);
+          }
+        }, 900);
+
     const fastFallbackTimer = setTimeout(() => {
       const vid = videoRef.current;
       if (!isMountedRef.current || !vid || vid.readyState >= 2 || isUserPausedRef.current) return;
@@ -640,6 +656,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     }, 4500);
 
     return () => {
+      if (slowStartupTimer) clearTimeout(slowStartupTimer);
       clearTimeout(fastFallbackTimer);
     };
   }, [
@@ -1062,6 +1079,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 } catch (_) {}
                 return;
               }
+              clearBufferingTimer();
               setIsMediaReady(true);
               setIsPlaying(true);
               setIsBuffering(false);
@@ -1069,6 +1087,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 ytAmbientPlayerRef.current?.playVideo();
               } catch (_) {}
             } else if (event.data === 2) { // PAUSED
+              clearBufferingTimer();
               setIsMediaReady(true);
               setIsPlaying(false);
               setIsBuffering(false);
@@ -1076,11 +1095,18 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 ytAmbientPlayerRef.current?.pauseVideo();
               } catch (_) {}
             } else if (event.data === -1 || event.data === 5) { // UNSTARTED / CUED (e.g. autoplay blocked on mobile)
+              clearBufferingTimer();
               setIsMediaReady(true);
               setIsBuffering(false);
-            } else if (event.data === 3) { // BUFFERING (Network slow or video stalling)
-              setIsBuffering(true);
+            } else if (event.data === 3) { // BUFFERING (only show spinner if genuinely stalling > 600ms)
+              clearBufferingTimer();
+              bufferingTimerRef.current = setTimeout(() => {
+                if (isMounted && !isUserPausedRef.current && !activeAdRef.current) {
+                  setIsBuffering(true);
+                }
+              }, 600);
             } else if (event.data === 0) { // ENDED
+              clearBufferingTimer();
               setIsPlaying(false);
               setIsBuffering(false);
               try {
