@@ -15,6 +15,7 @@ import {
   AndroidAppUpdateConfig,
   CHECK_APP_UPDATE_EVENT,
   NATIVE_MANIFEST_UPDATED_EVENT,
+  OPEN_AND_START_APP_UPDATE_EVENT,
   NativeUpdateProgress,
   dismissUpdatePrompt,
   fetchLatestApkReleaseInfo,
@@ -127,14 +128,40 @@ export const AppUpdateModal: React.FC = () => {
     return undefined;
   }, [checkUpdates]);
 
-  // Listen for manual "Check for updates" triggers from Settings or other screens
+  // Listen for manual "Check for updates" and direct "Update Now" triggers from Settings
   useEffect(() => {
     const handleManualTrigger = () => {
       void checkUpdates(true);
     };
+    const handleOpenAndStart = async () => {
+      const currentInfo = getInstalledAndroidAppInfo();
+      setInstalledInfo(currentInfo);
+      if (!currentInfo.isAndroidApk) return;
+      try {
+        const latest = await fetchLatestApkReleaseInfo();
+        setReleaseInfo(latest);
+        if (isUpdateAvailable(currentInfo.versionCode, latest, true)) {
+          setForceCheckRequested(true);
+          setIsOpen(true);
+          setProgressState({
+            status: currentInfo.hasNativeUpdater ? 'downloading' : 'installing',
+            progress: currentInfo.hasNativeUpdater ? 2 : 100,
+            versionName: latest.latestVersionName,
+          });
+          triggerApkInstall(latest.apkUrl, latest.latestVersionName);
+        } else {
+          void checkUpdates(true);
+        }
+      } catch {
+        void checkUpdates(true);
+      }
+    };
+
     window.addEventListener(CHECK_APP_UPDATE_EVENT, handleManualTrigger);
+    window.addEventListener(OPEN_AND_START_APP_UPDATE_EVENT, handleOpenAndStart);
     return () => {
       window.removeEventListener(CHECK_APP_UPDATE_EVENT, handleManualTrigger);
+      window.removeEventListener(OPEN_AND_START_APP_UPDATE_EVENT, handleOpenAndStart);
     };
   }, [checkUpdates]);
 

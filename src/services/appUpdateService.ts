@@ -5,6 +5,7 @@ export const DEFAULT_RELEASE_APK_URL =
 
 export const NATIVE_MANIFEST_UPDATED_EVENT = 'socialindia:native-manifest-updated';
 export const CHECK_APP_UPDATE_EVENT = 'socialindia:check-app-update';
+export const OPEN_AND_START_APP_UPDATE_EVENT = 'socialindia:open-and-start-app-update';
 
 export interface AndroidAppUpdateConfig {
   enabled?: boolean;

@@ -329,6 +329,19 @@ public class MainActivity extends AppCompatActivity {
         // Expose native Google Sign-In & Custom Tab OAuth bridge to WebView JS
         webView.addJavascriptInterface(new AndroidAuthBridge(), "SocialIndiaAndroid");
 
+        // Intercept APK downloads natively inside app instead of opening external browser
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
+            if (url != null && isAllowedApkDownloadUrl(url)
+                    && (url.toLowerCase(Locale.ROOT).contains(".apk")
+                    || "application/vnd.android.package-archive".equalsIgnoreCase(mimetype))) {
+                runOnUiThread(() -> startNativeApkUpdate(url, ""));
+            } else if (url != null) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception ignored) {}
+            }
+        });
+
         // Set WebViewClient
         webView.setWebViewClient(new SocialIndiaWebViewClient());
 
@@ -699,6 +712,12 @@ public class MainActivity extends AppCompatActivity {
                                 lastReportedProgress = pct;
                                 dispatchUpdateProgress("downloading", pct, versionName, "");
                             }
+                        } else {
+                            int estPct = (int) Math.min(95, Math.max(5, downloaded / (120 * 1024)));
+                            if (estPct >= lastReportedProgress + 4) {
+                                lastReportedProgress = estPct;
+                                dispatchUpdateProgress("downloading", estPct, versionName, "");
+                            }
                         }
                     }
                     out.getFD().sync();
@@ -945,6 +964,12 @@ public class MainActivity extends AppCompatActivity {
 
             // Keep internal website URLs within WebView
             if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                String path = uri.getPath();
+                if (path != null && path.toLowerCase(Locale.ROOT).endsWith(".apk")
+                        && isAllowedApkDownloadUrl(uri.toString())) {
+                    runOnUiThread(() -> startNativeApkUpdate(uri.toString(), ""));
+                    return true;
+                }
                 if (isInternalHost(host)) {
                     return false;
                 }

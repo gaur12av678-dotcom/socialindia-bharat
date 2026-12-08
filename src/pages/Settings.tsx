@@ -62,6 +62,7 @@ import { verificationService } from '../services/verificationService';
 import {
   AndroidAppUpdateConfig,
   CHECK_APP_UPDATE_EVENT,
+  OPEN_AND_START_APP_UPDATE_EVENT,
   fetchLatestApkReleaseInfo,
   getInstalledAndroidAppInfo,
   isUpdateAvailable,
@@ -3030,7 +3031,9 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                       {hasUpdate ? (
                         <button
                           type="button"
-                          onClick={() => triggerApkInstall(resolvedApkUrl, latestVersionName)}
+                          onClick={() =>
+                            window.dispatchEvent(new CustomEvent(OPEN_AND_START_APP_UPDATE_EVENT))
+                          }
                           className="w-full py-4 px-6 bg-[#065fd4] hover:bg-[#0552b5] text-white font-black text-sm sm:text-base rounded-2xl shadow-xl shadow-blue-500/25 flex items-center justify-center gap-3 cursor-pointer active:scale-95 transition-all text-center"
                         >
                           <Download className="w-5 h-5 stroke-[2.5]" />
@@ -3051,19 +3054,32 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                         </button>
                       )}
 
-                      <a
-                        href={resolvedApkUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>
-                          {isHindi
-                            ? 'सीधा APK डाउनलोड लिंक खोलें'
-                            : 'Download Release APK directly'}
-                        </span>
-                      </a>
+                      {installedAppInfo.hasNativeUpdater ? (
+                        <button
+                          type="button"
+                          onClick={() => triggerApkInstall(resolvedApkUrl, latestVersionName)}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>
+                            {isHindi ? 'ऐप में फिर से डाउनलोड करें' : 'Download APK inside app'}
+                          </span>
+                        </button>
+                      ) : (
+                        <a
+                          href={resolvedApkUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>
+                            {isHindi
+                              ? 'सीधा APK डाउनलोड लिंक खोलें'
+                              : 'Download Release APK directly'}
+                          </span>
+                        </a>
+                      )}
                     </>
                   ) : (
                     <a
