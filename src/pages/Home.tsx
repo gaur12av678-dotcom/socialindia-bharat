@@ -550,6 +550,8 @@ export const Home: React.FC = () => {
   // Mobile Pull-to-Refresh Gesture Refs/States (DOM-driven to avoid 60Hz full-feed React re-renders)
   const [isPulling, setIsPulling] = useState(false);
   const touchStartY = useRef(0);
+  const touchStartX = useRef(0);
+  const pullEligibleRef = useRef(false);
   const pullDistanceRef = useRef(0);
   const pullIndicatorRef = useRef<HTMLDivElement>(null);
   const pullArrowRef = useRef<HTMLDivElement>(null);
@@ -1249,36 +1251,109 @@ export const Home: React.FC = () => {
     });
   };
 
+  const resetPullGesture = () => {
+    touchStartY.current = 0;
+    touchStartX.current = 0;
+    pullEligibleRef.current = false;
+    pullDistanceRef.current = 0;
+    setIsPulling(false);
+    if (pullIndicatorRef.current) {
+      pullIndicatorRef.current.style.transform = 'translate3d(-50%, 0px, 0)';
+      pullIndicatorRef.current.style.opacity = '0';
+    }
+  };
+
   const handleTouchStart = (e: React.TouchEvent) => {
+    if (isRefreshing || e.touches.length !== 1) {
+      resetPullGesture();
+      return;
+    }
+
+    const targetEl = e.target instanceof Element ? e.target : null;
+    if (
+      targetEl &&
+      targetEl.closest(
+        '[role="dialog"], [aria-modal="true"], [data-no-pull-refresh], .overflow-x-auto, input, textarea, select'
+      )
+    ) {
+      pullEligibleRef.current = false;
+      touchStartY.current = 0;
+      return;
+    }
+
     const scrollContainer = e.currentTarget.closest('main');
-    const topPos = Math.max(window.scrollY || 0, scrollContainer ? scrollContainer.scrollTop : 0);
-    if (topPos <= 2) {
+    const docScrollTop = document.documentElement ? document.documentElement.scrollTop : 0;
+    const topPos = Math.max(
+      window.scrollY || 0,
+      docScrollTop || 0,
+      scrollContainer ? scrollContainer.scrollTop : 0
+    );
+
+    if (topPos <= 0) {
       touchStartY.current = e.touches[0].clientY;
+      touchStartX.current = e.touches[0].clientX;
+      pullEligibleRef.current = true;
       pullDistanceRef.current = 0;
     } else {
+      pullEligibleRef.current = false;
       touchStartY.current = 0;
+      touchStartX.current = 0;
     }
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    if (!touchStartY.current || isRefreshing) return;
+    if (!pullEligibleRef.current || !touchStartY.current || isRefreshing) return;
+    if (e.touches.length !== 1) {
+      resetPullGesture();
+      return;
+    }
+
+    const scrollContainer = e.currentTarget.closest('main');
+    const docScrollTop = document.documentElement ? document.documentElement.scrollTop : 0;
+    const topPos = Math.max(
+      window.scrollY || 0,
+      docScrollTop || 0,
+      scrollContainer ? scrollContainer.scrollTop : 0
+    );
+    if (topPos > 0) {
+      resetPullGesture();
+      return;
+    }
+
     const currentY = e.touches[0].clientY;
-    const diff = currentY - touchStartY.current;
-    if (diff > 10) {
+    const currentX = e.touches[0].clientX;
+    const diffY = currentY - touchStartY.current;
+    const diffX = Math.abs(currentX - touchStartX.current);
+
+    // If user is swiping horizontally or scrolling down the feed, cancel pull-to-refresh immediately
+    if (diffY <= 0 || (!isPulling && diffX > Math.max(8, diffY * 0.75))) {
+      if (diffX > 12 || diffY < -6) {
+        pullEligibleRef.current = false;
+      }
+      if (pullDistanceRef.current > 0) {
+        pullDistanceRef.current = 0;
+        applyPullTransform();
+      }
+      return;
+    }
+
+    if (diffY > 22) {
       if (!isPulling) setIsPulling(true);
-      const damped = Math.min((diff - 10) * 0.45, 80);
+      const damped = Math.min((diffY - 22) * 0.45, 80);
       pullDistanceRef.current = damped;
-      applyPullTransform();
-    } else if (pullDistanceRef.current > 0) {
-      pullDistanceRef.current = 0;
       applyPullTransform();
     }
   };
 
   const handleTouchEnd = () => {
-    if (!touchStartY.current || isRefreshing) return;
+    if (!touchStartY.current || isRefreshing) {
+      pullEligibleRef.current = false;
+      return;
+    }
     const finalDist = pullDistanceRef.current;
     touchStartY.current = 0;
+    touchStartX.current = 0;
+    pullEligibleRef.current = false;
     if (finalDist >= 55) {
       handleRefreshFeed(true);
     } else {
@@ -1396,6 +1471,7 @@ export const Home: React.FC = () => {
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={resetPullGesture}
       className="relative min-h-screen"
     >
       {/* YouTube-style Pull to Refresh Spinner Indicator */}

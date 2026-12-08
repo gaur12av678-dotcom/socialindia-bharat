@@ -46,11 +46,14 @@
     color: var(--text-main);
   }
 
-  /* PAGE KABHI BHI HORIZONTAL SCROLL NA KARE
-     (fixed width elements se web layout fix) */
   html, body {
     overflow-x: clip;
     max-width: 100vw;
+    overscroll-behavior-y: contain;
+  }
+
+  main {
+    overscroll-behavior-y: contain;
   }
 
   html.light, html:not(.dark) {

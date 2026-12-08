@@ -51,6 +51,7 @@ import {
   renderEditedClipFile,
   ClipOverlayExportItem,
 } from '../../utils/clipExport';
+import { STOP_ALL_MEDIA_EVENT } from '../../utils/videoUtils';
 
 interface MobileShortsStudioProps {
   isOpen: boolean;
@@ -148,6 +149,10 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   const [showRuleOfThirds, setShowRuleOfThirds] = useState(false);
   const [showRecordFilters, setShowRecordFilters] = useState(false);
 
+  const [cameraFeedReady, setCameraFeedReady] = useState(false);
+  const [isSourcePortrait916, setIsSourcePortrait916] = useState(true);
+  const [recordedNeedsMirror, setRecordedNeedsMirror] = useState(false);
+
   // Sound States
   const [selectedSound, setSelectedSound] = useState<SoundTrack | null>(initialSound || null);
   const [soundModalOpen, setSoundModalOpen] = useState(false);
@@ -159,6 +164,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   // DOM & Blob Lifecycle Refs
   const liveVideoRef = useRef<HTMLVideoElement>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
+  const recordCanvasStreamRef = useRef<MediaStream | null>(null);
+  const recordRafRef = useRef<number | null>(null);
   const cameraRequestIdRef = useRef(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -176,7 +183,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   const [trimStart, setTrimStart] = useState<number>(0);
   const [trimEnd, setTrimEnd] = useState<number>(15);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
-  const [fitMode, setFitMode] = useState<'contain' | 'cover'>('contain');
+  const [fitMode, setFitMode] = useState<'contain' | 'cover'>('cover');
   const [videoVolume, setVideoVolume] = useState<number>(100);
   const [soundVolume, setSoundVolume] = useState<number>(100);
   const [editTab, setEditTab] = useState<'none' | 'trim' | 'sound' | 'text' | 'filter' | 'stickers' | 'speed'>('trim');
@@ -234,16 +241,47 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     setThumbnailPreviewUrl(nextUrl);
   }, []);
 
-  // Stop & release camera
+  // Stop & release camera & any canvas recording stream
   const stopCamera = useCallback(() => {
     cameraRequestIdRef.current += 1;
+    if (recordRafRef.current !== null) {
+      cancelAnimationFrame(recordRafRef.current);
+      recordRafRef.current = null;
+    }
+    recordCanvasStreamRef.current?.getTracks().forEach((track) => track.stop());
+    recordCanvasStreamRef.current = null;
     cameraStreamRef.current?.getTracks().forEach((track) => {
       track.onended = null;
       track.stop();
     });
     cameraStreamRef.current = null;
     setCameraStream(null);
+    setCameraFeedReady(false);
     setTorchOn(false);
+  }, []);
+
+  // Stop all studio audio on global media stop event (route change / pagehide)
+  useEffect(() => {
+    const handleGlobalStop = () => {
+      if (soundAudioRef.current) {
+        try {
+          soundAudioRef.current.pause();
+        } catch {}
+      }
+      if (editVideoRef.current) {
+        try {
+          editVideoRef.current.pause();
+        } catch {}
+      }
+      setIsVideoPlaying(false);
+      setPlayingPreviewSoundId(null);
+    };
+    window.addEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
+    window.addEventListener('pagehide', handleGlobalStop);
+    return () => {
+      window.removeEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
+      window.removeEventListener('pagehide', handleGlobalStop);
+    };
   }, []);
 
   // Reset all studio state cleanly on close
@@ -260,7 +298,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       }
       if (soundAudioRef.current) {
         soundAudioRef.current.pause();
-        soundAudioRef.current.src = '';
+        soundAudioRef.current.removeAttribute('src');
+        soundAudioRef.current.load();
       }
       stopCamera();
       setManagedPreviewUrl('');
@@ -274,7 +313,9 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       setActiveFilterId('normal');
       setRecordingSpeed(1);
       setPlaybackSpeed(1);
-      setFitMode('contain');
+      setFitMode('cover');
+      setIsSourcePortrait916(true);
+      setRecordedNeedsMirror(false);
       setVideoVolume(100);
       setSoundVolume(100);
       setOverlays([]);
@@ -300,9 +341,10 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     }
   }, [isOpen, initialSound, currentUserProfile?.allowComments, stopCamera, setManagedPreviewUrl, setManagedThumbnailUrl]);
 
-  // Camera setup with progressive fallbacks
+  // Camera setup with natural unzoomed sensor FOV & progressive fallbacks
   const startCamera = useCallback(async (targetFacing: 'user' | 'environment' = facingMode) => {
     const requestId = ++cameraRequestIdRef.current;
+    setCameraFeedReady(false);
     cameraStreamRef.current?.getTracks().forEach((track) => {
       track.onended = null;
       track.stop();
@@ -326,15 +368,16 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
 
       let stream: MediaStream | null = null;
       let lastError: any = null;
+      const audioConstraint: MediaTrackConstraints | boolean = selectedSound
+        ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+        : true;
 
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: targetFacing },
-            width: { ideal: 720 },
-            height: { ideal: 1280 },
           },
-          audio: true,
+          audio: audioConstraint,
         });
       } catch (err1) {
         lastError = err1;
@@ -402,6 +445,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
           if (cameraStreamRef.current !== stream) return;
           cameraStreamRef.current = null;
           setCameraStream(null);
+          setCameraFeedReady(false);
           setPermissionState('error');
           setPermissionError(
             isHindi
@@ -411,6 +455,15 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         };
         const capabilities = (videoTrack.getCapabilities && videoTrack.getCapabilities()) as any;
         setHasTorchSupport(Boolean(capabilities && capabilities.torch));
+        if (capabilities && capabilities.zoom && typeof capabilities.zoom.min === 'number') {
+          try {
+            await (videoTrack as any).applyConstraints({
+              advanced: [{ zoom: capabilities.zoom.min }],
+            });
+          } catch {
+            // Ignore devices that reject zoom constraint
+          }
+        }
       }
     } catch (err: any) {
       if (requestId !== cameraRequestIdRef.current) return;
@@ -425,7 +478,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
           : err.message || (isHindi ? 'कैमरा शुरू करने में समस्या आई।' : 'Unable to access camera.')
       );
     }
-  }, [facingMode, isHindi, micEnabled]);
+  }, [facingMode, isHindi, micEnabled, selectedSound]);
 
   const toggleFacingMode = () => {
     const nextFacing = facingMode === 'user' ? 'environment' : 'user';
@@ -488,12 +541,31 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     };
   }, [isOpen, phase]);
 
+  const ensureSoundElement = useCallback(() => {
+    if (!soundAudioRef.current) {
+      const el = document.createElement('audio');
+      el.setAttribute('playsinline', 'true');
+      el.setAttribute('webkit-playsinline', 'true');
+      el.preload = 'auto';
+      soundAudioRef.current = el;
+    }
+    return soundAudioRef.current;
+  }, []);
+
+  // Preload selected sound immediately when chosen so recording starts music with zero lag
+  useEffect(() => {
+    if (!isOpen || !selectedSound?.audioUrl) return;
+    const audio = ensureSoundElement();
+    if (audio.src !== selectedSound.audioUrl) {
+      audio.src = selectedSound.audioUrl;
+      audio.preload = 'auto';
+      audio.load();
+    }
+  }, [isOpen, selectedSound?.audioUrl, ensureSoundElement]);
+
   // Sync background sound playback in Record & Edit modes
   useEffect(() => {
-    if (!soundAudioRef.current) {
-      soundAudioRef.current = new Audio();
-    }
-    const audio = soundAudioRef.current;
+    const audio = ensureSoundElement();
 
     if (!isOpen) {
       audio.pause();
@@ -505,10 +577,19 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         if (audio.src !== selectedSound.audioUrl) {
           audio.src = selectedSound.audioUrl;
         }
+        audio.muted = false;
         audio.volume = 1;
-        audio.currentTime = 0;
+        audio.loop = true;
         audio.playbackRate = recordingSpeed;
-        audio.play().catch(() => {});
+        if (audio.paused) {
+          audio.currentTime = 0;
+          audio.play().catch(() => {
+            addToast(
+              isHindi ? 'संगीत चलाने के लिए स्क्रीन पर टैप करें' : 'Tap anywhere to enable track audio',
+              'info'
+            );
+          });
+        }
       } else if (!playingPreviewSoundId) {
         audio.pause();
       }
@@ -520,6 +601,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         if (audio.src !== selectedSound.audioUrl) {
           audio.src = selectedSound.audioUrl;
         }
+        audio.muted = false;
         audio.volume = Math.max(0, Math.min(1, soundVolume / 100));
         audio.playbackRate = playbackSpeed;
         audio.loop = true;
@@ -545,6 +627,9 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     soundVolume,
     playbackSpeed,
     playingPreviewSoundId,
+    ensureSoundElement,
+    addToast,
+    isHindi,
   ]);
 
   // Load selected/recorded video into Editor
@@ -600,6 +685,10 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         canvas.height = tempVideo.videoHeight || 1280;
         const ctx = canvas.getContext('2d');
         if (ctx) {
+          if (recordedNeedsMirror) {
+            ctx.translate(canvas.width, 0);
+            ctx.scale(-1, 1);
+          }
           ctx.drawImage(tempVideo, 0, 0, canvas.width, canvas.height);
           canvas.toBlob(
             (b) => {
@@ -618,19 +707,27 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     };
 
     setPlaybackSpeed(recordingSpeed === 3 ? 2 : recordingSpeed);
+    setFitMode('cover');
     setEditTab(typeof window !== 'undefined' && window.innerWidth >= 768 ? 'trim' : 'none');
     setIsVideoPlaying(true);
     setPhase('edit');
   };
 
-  // Start / Stop Recording
+  // Start / Stop Recording (always records 720x1280 vertical 9:16 matching preview 1:1)
   const stopRecording = () => {
     if (recordingIntervalRef.current) {
       clearInterval(recordingIntervalRef.current);
       recordingIntervalRef.current = null;
     }
+    if (recordRafRef.current !== null) {
+      cancelAnimationFrame(recordRafRef.current);
+      recordRafRef.current = null;
+    }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
+    }
+    if (soundAudioRef.current && !playingPreviewSoundId) {
+      soundAudioRef.current.pause();
     }
     if (recordingStartedAtRef.current !== null) {
       setRecordedSeconds(Math.min(maxDuration, (Date.now() - recordingStartedAtRef.current) / 1000));
@@ -638,15 +735,90 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     setIsRecording(false);
   };
 
+  const playSelectedSoundForRecord = () => {
+    if (!selectedSound?.audioUrl) return;
+    const audio = ensureSoundElement();
+    if (audio.src !== selectedSound.audioUrl) {
+      audio.src = selectedSound.audioUrl;
+    }
+    audio.muted = false;
+    audio.volume = 1;
+    audio.loop = true;
+    audio.currentTime = 0;
+    audio.playbackRate = recordingSpeed;
+    audio.play().catch(() => {});
+  };
+
   const startRecording = () => {
     const stream = cameraStreamRef.current || cameraStream;
     if (!stream) {
-      addToast('Camera stream is not active. Please grant camera permission.', 'error');
+      addToast(
+        isHindi ? 'कैमरा सक्रिय नहीं है। कृपया कैमरा अनुमति दें।' : 'Camera stream is not active. Please grant camera permission.',
+        'error'
+      );
       return;
     }
 
     recordedChunksRef.current = [];
     setRecordedSeconds(0);
+    playSelectedSoundForRecord();
+
+    let recordingStream: MediaStream = stream;
+    let usingPortraitCanvas = false;
+    const liveVid = liveVideoRef.current;
+
+    if (
+      liveVid &&
+      liveVid.readyState >= 2 &&
+      typeof document !== 'undefined'
+    ) {
+      try {
+        const recordCanvas = document.createElement('canvas');
+        recordCanvas.width = 720;
+        recordCanvas.height = 1280;
+        const rCtx = recordCanvas.getContext('2d');
+        if (rCtx && typeof (recordCanvas as any).captureStream === 'function') {
+          const mirrorSelfie = facingMode === 'user';
+          const drawCameraFrame = () => {
+            if (!liveVideoRef.current || !cameraStreamRef.current) return;
+            const vw = liveVideoRef.current.videoWidth || 720;
+            const vh = liveVideoRef.current.videoHeight || 1280;
+            rCtx.save();
+            rCtx.fillStyle = '#000000';
+            rCtx.fillRect(0, 0, 720, 1280);
+            if (mirrorSelfie) {
+              rCtx.translate(720, 0);
+              rCtx.scale(-1, 1);
+            }
+            const scale = Math.max(720 / vw, 1280 / vh);
+            const dw = vw * scale;
+            const dh = vh * scale;
+            const dx = (720 - dw) / 2;
+            const dy = (1280 - dh) / 2;
+            rCtx.drawImage(liveVideoRef.current, dx, dy, dw, dh);
+            rCtx.restore();
+            recordRafRef.current = requestAnimationFrame(drawCameraFrame);
+          };
+
+          // Draw first frame immediately before capturing stream
+          drawCameraFrame();
+          const canvasStream: MediaStream = (recordCanvas as any).captureStream(30);
+          const combined = new MediaStream();
+          canvasStream.getVideoTracks().forEach((t) => combined.addTrack(t));
+          if (micEnabled) {
+            stream.getAudioTracks().forEach((t) => combined.addTrack(t));
+          }
+          recordCanvasStreamRef.current = combined;
+          recordingStream = combined;
+          usingPortraitCanvas = true;
+        }
+      } catch {
+        usingPortraitCanvas = false;
+      }
+    }
+
+    setIsSourcePortrait916(usingPortraitCanvas);
+    setRecordedNeedsMirror(!usingPortraitCanvas && facingMode === 'user');
 
     const mimeTypes = [
       'video/webm;codecs=vp8,opus',
@@ -659,8 +831,10 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     ) || '';
 
     try {
-      const options: MediaRecorderOptions = selectedMime ? { mimeType: selectedMime } : {};
-      const recorder = new MediaRecorder(stream, options);
+      const options: MediaRecorderOptions = selectedMime
+        ? { mimeType: selectedMime, videoBitsPerSecond: 2_600_000 }
+        : {};
+      const recorder = new MediaRecorder(recordingStream, options);
 
       recorder.ondataavailable = (event) => {
         if (event.data && event.data.size > 0) {
@@ -669,6 +843,15 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       };
 
       recorder.onstop = () => {
+        if (recordRafRef.current !== null) {
+          cancelAnimationFrame(recordRafRef.current);
+          recordRafRef.current = null;
+        }
+        recordCanvasStreamRef.current?.getTracks().forEach((t) => {
+          if (t.kind === 'video') t.stop();
+        });
+        recordCanvasStreamRef.current = null;
+
         const mime = selectedMime || 'video/webm';
         const blob = new Blob(recordedChunksRef.current, { type: mime });
         setRecordedBlob(blob);
@@ -730,7 +913,28 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     }
     if (isRecording) {
       stopRecording();
-    } else if (countdownTimer > 0) {
+      return;
+    }
+
+    // Unlock selected sound synchronously inside user tap gesture (handles mobile autoplay locks)
+    if (selectedSound?.audioUrl) {
+      const audio = ensureSoundElement();
+      if (audio.src !== selectedSound.audioUrl) {
+        audio.src = selectedSound.audioUrl;
+      }
+      if (countdownTimer > 0) {
+        audio.muted = true;
+        audio.play().then(() => {
+          audio.pause();
+          audio.currentTime = 0;
+          audio.muted = false;
+        }).catch(() => {
+          audio.muted = false;
+        });
+      }
+    }
+
+    if (countdownTimer > 0) {
       runCountdown(countdownTimer);
     } else {
       startRecording();
@@ -743,6 +947,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     setRecordedSeconds(0);
     setManagedPreviewUrl('');
     setFilmstripFrames([]);
+    setIsSourcePortrait916(true);
+    setRecordedNeedsMirror(false);
   };
 
   const handleGallerySelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -752,6 +958,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       addToast('Please select a valid video file from your gallery.', 'error');
       return;
     }
+    setIsSourcePortrait916(false);
+    setRecordedNeedsMirror(false);
     setVideoFile(file);
     setRecordedBlob(file);
     handleLoadedVideo(file, file);
@@ -1002,9 +1210,20 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     if (!vid) return;
     if (vid.paused) {
       vid.play().catch(() => {});
+      if (selectedSound && soundVolume > 0 && !playingPreviewSoundId) {
+        const audio = ensureSoundElement();
+        if (audio.src !== selectedSound.audioUrl) audio.src = selectedSound.audioUrl;
+        audio.muted = false;
+        audio.volume = Math.max(0, Math.min(1, soundVolume / 100));
+        audio.playbackRate = playbackSpeed;
+        audio.play().catch(() => {});
+      }
       setIsVideoPlaying(true);
     } else {
       vid.pause();
+      if (soundAudioRef.current && !playingPreviewSoundId) {
+        soundAudioRef.current.pause();
+      }
       setIsVideoPlaying(false);
     }
   };
@@ -1034,6 +1253,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       playbackSpeed,
       videoVolume,
       fitMode,
+      isSourcePortrait916,
+      mirrorHorizontally: recordedNeedsMirror,
       overlays,
     });
 
@@ -1060,6 +1281,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
           playbackSpeed,
           videoVolume,
           fitMode,
+          isSourcePortrait916,
+          mirrorHorizontally: recordedNeedsMirror,
           overlays,
           onProgress: (pct) => {
             const mapped = Math.min(25, Math.max(2, Math.round(pct * 0.25)));
@@ -1689,7 +1912,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
             )}
           </div>
 
-          {/* STAGE VIEWPORT (Edge-to-edge on mobile, crisp 9:16 monitor frame on desktop) */}
+          {/* STAGE VIEWPORT (Crisp 9:16 portrait frame matching Editor 1:1) */}
           <div className="relative flex-1 flex items-center justify-center overflow-hidden px-0 md:px-6 min-h-0">
             <div className="relative w-full h-full md:w-auto md:h-[min(100%,760px)] md:aspect-[9/16] md:rounded-2xl md:border md:border-white/15 bg-black overflow-hidden flex items-center justify-center shadow-2xl">
               <video
@@ -1698,11 +1921,16 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 playsInline
                 muted
                 onLoadedMetadata={() => liveVideoRef.current?.play().catch(() => {})}
-                onCanPlay={() => liveVideoRef.current?.play().catch(() => {})}
+                onLoadedData={() => setCameraFeedReady(true)}
+                onPlaying={() => setCameraFeedReady(true)}
+                onCanPlay={() => {
+                  liveVideoRef.current?.play().catch(() => {});
+                  setCameraFeedReady(true);
+                }}
                 style={{ filter: activeFilter }}
-                className={`absolute inset-0 w-full h-full object-cover pointer-events-none transition-opacity duration-200 ${
+                className={`absolute inset-0 w-full h-full object-cover pointer-events-none transition-opacity duration-150 ${
                   facingMode === 'user' ? 'scale-x-[-1]' : ''
-                } ${permissionState === 'granted' ? 'opacity-100 visible' : 'opacity-0 invisible'}`}
+                } ${permissionState === 'granted' && cameraFeedReady ? 'opacity-100 visible' : 'opacity-0 invisible'}`}
               />
 
               {/* Rule of Thirds Alignment Grid */}
@@ -1718,6 +1946,14 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
               {activeFilterId !== 'normal' && permissionState === 'granted' && (
                 <div className="absolute bottom-3 left-3 z-15 px-2.5 py-1 rounded-md bg-black/65 border border-white/15 text-[11px] font-semibold text-white pointer-events-none">
                   {FILTER_PRESETS.find((f) => f.id === activeFilterId)?.name}
+                </div>
+              )}
+
+              {/* Active Music Status During Recording */}
+              {isRecording && selectedSound && (
+                <div className="absolute top-3 left-3 z-15 max-w-[75%] px-2.5 py-1 rounded-full bg-black/65 border border-white/15 text-[11px] font-semibold text-white flex items-center gap-1.5 pointer-events-none">
+                  <Music className="w-3 h-3 text-rose-400 animate-pulse shrink-0" />
+                  <span className="truncate">{selectedSound.title}</span>
                 </div>
               )}
 
@@ -1756,15 +1992,6 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                       <span>{isHindi ? 'गैलरी से वीडियो चुनें' : 'Choose from Gallery'}</span>
                     </button>
                   </div>
-                </div>
-              )}
-
-              {permissionState === 'prompt' && (
-                <div className="relative z-10 w-full max-w-[260px] flex flex-col items-center justify-center space-y-2.5 p-5 text-center bg-black/75 rounded-2xl border border-white/10">
-                  <Loader2 className="w-7 h-7 animate-spin text-blue-500" />
-                  <p className="text-xs font-semibold text-slate-200">
-                    {isHindi ? 'कैमरा शुरू हो रहा है...' : 'Starting camera...'}
-                  </p>
                 </div>
               )}
 
@@ -2090,7 +2317,9 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                   loop
                   playsInline
                   style={{ filter: activeFilter }}
-                  className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'}`}
+                  className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'} ${
+                    recordedNeedsMirror ? 'scale-x-[-1]' : ''
+                  }`}
                 />
 
                 {/* Center Alignment Snap Crosshairs while dragging */}
@@ -3043,8 +3272,12 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                     <button
                       type="button"
                       onClick={() => {
+                        const audio = ensureSoundElement();
+                        audio.pause();
+                        audio.src = sound.audioUrl;
+                        audio.preload = 'auto';
+                        audio.load();
                         setSelectedSound(sound);
-                        soundAudioRef.current?.pause();
                         setPlayingPreviewSoundId(null);
                         setSoundModalOpen(false);
                         addToast(`Selected: ${sound.title}`, 'success');

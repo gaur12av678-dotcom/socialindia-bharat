@@ -512,3 +512,42 @@ export function getInitials(name: string): string {
   const match = clean.match(/[a-zA-Z0-9\u0900-\u097F]/);
   return (match ? match[0] : clean[0]).toUpperCase();
 }
+
+export const STOP_ALL_MEDIA_EVENT = 'socialindia:stop-all-media';
+
+export function stopAllMediaPlayback(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  try {
+    window.dispatchEvent(new CustomEvent(STOP_ALL_MEDIA_EVENT));
+  } catch {}
+
+  try {
+    document.querySelectorAll('video, audio').forEach((el) => {
+      const media = el as HTMLMediaElement;
+      try {
+        media.pause();
+        media.muted = true;
+      } catch {}
+    });
+  } catch {}
+
+  try {
+    document.querySelectorAll('iframe').forEach((iframe) => {
+      const src = iframe.getAttribute('src') || '';
+      if (src.includes('youtube.com/embed') || src.includes('youtube-nocookie.com/embed')) {
+        try {
+          iframe.contentWindow?.postMessage(
+            JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }),
+            '*'
+          );
+          iframe.contentWindow?.postMessage(
+            JSON.stringify({ event: 'command', func: 'stopVideo', args: [] }),
+            '*'
+          );
+        } catch {}
+      }
+    });
+  } catch {}
+}
+

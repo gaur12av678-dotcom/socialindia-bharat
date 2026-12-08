@@ -110,6 +110,7 @@ public class MainActivity extends AppCompatActivity {
     private String pendingAuthError = null;
     private String pendingUpdateManifestJson = null;
     private volatile boolean isDownloadingUpdate = false;
+    private volatile boolean allowNativePullToRefresh = false;
     private File pendingInstallApkFile = null;
     private final ExecutorService backgroundExecutor = Executors.newCachedThreadPool();
     private ConnectivityManager.NetworkCallback networkCallback = null;
@@ -219,9 +220,16 @@ public class MainActivity extends AppCompatActivity {
         layoutError = findViewById(R.id.layoutError);
         btnRetry = findViewById(R.id.btnRetry);
 
-        // Configure Swipe to Refresh
+        // Configure Swipe to Refresh (disabled by default; SPA controls pull-to-refresh)
         swipeRefreshLayout.setColorSchemeColors(ContextCompat.getColor(this, R.color.primary));
+        swipeRefreshLayout.setEnabled(false);
+        swipeRefreshLayout.setOnChildScrollUpCallback((parent, child) ->
+                !allowNativePullToRefresh || webView == null || webView.getScrollY() > 0);
         swipeRefreshLayout.setOnRefreshListener(() -> {
+            if (!allowNativePullToRefresh) {
+                swipeRefreshLayout.setRefreshing(false);
+                return;
+            }
             if (isNetworkAvailable()) {
                 updateWebViewCacheMode(true);
                 webView.reload();
@@ -323,7 +331,7 @@ public class MainActivity extends AppCompatActivity {
 
         // Scroll listener to disable pull-to-refresh when scrolled inside webpage
         webView.getViewTreeObserver().addOnScrollChangedListener(() -> {
-            swipeRefreshLayout.setEnabled(webView.getScrollY() == 0);
+            swipeRefreshLayout.setEnabled(allowNativePullToRefresh && webView.getScrollY() == 0);
         });
 
         // Expose native Google Sign-In & Custom Tab OAuth bridge to WebView JS
@@ -547,6 +555,20 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void checkNativeReleaseManifest() {
             fetchLatestReleaseManifestFromGitHub();
+        }
+
+        @JavascriptInterface
+        public void setPullToRefreshAllowed(boolean allowed) {
+            allowNativePullToRefresh = allowed;
+            runOnUiThread(() -> {
+                if (swipeRefreshLayout != null && webView != null) {
+                    boolean enable = allowed && webView.getScrollY() == 0;
+                    swipeRefreshLayout.setEnabled(enable);
+                    if (!enable && swipeRefreshLayout.isRefreshing()) {
+                        swipeRefreshLayout.setRefreshing(false);
+                    }
+                }
+            });
         }
     }
 

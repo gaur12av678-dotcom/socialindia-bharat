@@ -19,6 +19,7 @@ import {
   formatViews,
   getOptimizedVideoStreamUrl,
   markCloudinaryTransformFailed,
+  STOP_ALL_MEDIA_EVENT,
 } from '../utils/videoUtils';
 import { isUserVerified } from '../utils/userUtils';
 import { UserAvatar } from '../components/UserAvatar';
@@ -92,6 +93,7 @@ const ShortVideoMedia: React.FC<{
   const playerRef = useRef<any>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const soundAudioRef = useRef<HTMLAudioElement>(null);
+  const driveIframeRef = useRef<HTMLIFrameElement>(null);
   const isMountedRef = useRef(true);
   const isPlayingRef = useRef(isPlaying);
   const isMutedRef = useRef(isMuted);
@@ -107,30 +109,61 @@ const ShortVideoMedia: React.FC<{
   onPlaybackStateChangeRef.current = onPlaybackStateChange;
   onAutoMuteFallbackRef.current = onAutoMuteFallback;
 
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-      const vid = videoRef.current;
-      if (vid) {
-        try {
-          vid.pause();
-          vid.muted = true;
+  const stopShortMedia = useCallback((unloadSrc: boolean) => {
+    const vid = videoRef.current;
+    if (vid) {
+      try {
+        vid.pause();
+        vid.muted = true;
+        if (unloadSrc) {
           vid.removeAttribute('src');
           vid.load();
-        } catch (_) {}
-      }
-      const aud = soundAudioRef.current;
-      if (aud) {
-        try {
-          aud.pause();
-          aud.muted = true;
+        }
+      } catch (_) {}
+    }
+    const aud = soundAudioRef.current;
+    if (aud) {
+      try {
+        aud.pause();
+        aud.muted = true;
+        if (unloadSrc) {
           aud.removeAttribute('src');
           aud.load();
-        } catch (_) {}
-      }
+        }
+      } catch (_) {}
+    }
+    if (playerRef.current) {
+      try {
+        playerRef.current.mute?.();
+        playerRef.current.pauseVideo?.();
+        if (unloadSrc) {
+          playerRef.current.stopVideo?.();
+          playerRef.current.destroy?.();
+          playerRef.current = null;
+        }
+      } catch (_) {}
+    }
+    if (unloadSrc && driveIframeRef.current) {
+      try {
+        driveIframeRef.current.src = 'about:blank';
+      } catch (_) {}
+    }
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const handleGlobalStop = () => {
+      stopShortMedia(false);
     };
-  }, [short.videoId, short.videoUrl]);
+    window.addEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
+    window.addEventListener('pagehide', handleGlobalStop);
+    return () => {
+      isMountedRef.current = false;
+      window.removeEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
+      window.removeEventListener('pagehide', handleGlobalStop);
+      stopShortMedia(true);
+    };
+  }, [short.videoId, short.videoUrl, stopShortMedia]);
 
   const [isFrameReady, setIsFrameReady] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -323,17 +356,26 @@ const ShortVideoMedia: React.FC<{
     }
   }, [volume, isMuted]);
 
-  // Sync play/pause for attached sound track
+  // Sync play/pause for attached sound track with unmount/pause race protection
   useEffect(() => {
-    if (soundAudioRef.current && resolvedSoundAudioUrl) {
-      if (isPlaying && !isMuted) {
-        soundAudioRef.current.play().catch(e => {
-          console.warn('Autoplay sound audio pending interaction:', e);
-        });
-      } else {
-        soundAudioRef.current.pause();
-      }
+    const audio = soundAudioRef.current;
+    if (!audio || !resolvedSoundAudioUrl) return;
+    let cancelled = false;
+    if (isPlaying && !isMuted) {
+      audio.play().then(() => {
+        if (cancelled || !isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
+          audio.pause();
+        }
+      }).catch(e => {
+        console.warn('Autoplay sound audio pending interaction:', e);
+      });
+    } else {
+      audio.pause();
     }
+    return () => {
+      cancelled = true;
+      audio.pause();
+    };
   }, [isPlaying, isMuted, resolvedSoundAudioUrl]);
 
   // Sync for YouTube
@@ -437,7 +479,7 @@ const ShortVideoMedia: React.FC<{
         },
         events: {
           onReady: (event: any) => {
-            if (!isMounted) {
+            if (!isMounted || !isMountedRef.current) {
               try {
                 event.target.mute?.();
                 event.target.pauseVideo?.();
@@ -637,8 +679,13 @@ const ShortVideoMedia: React.FC<{
           playsInline
           preload="auto"
           onCanPlay={() => {
-            if (isPlaying && !isMuted && soundAudioRef.current) {
-              soundAudioRef.current.play().catch(() => {});
+            const aud = soundAudioRef.current;
+            if (isMountedRef.current && isPlayingRef.current && !isMutedRef.current && aud) {
+              aud.play().then(() => {
+                if (!isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
+                  aud.pause();
+                }
+              }).catch(() => {});
             }
           }}
         />
@@ -650,6 +697,7 @@ const ShortVideoMedia: React.FC<{
         </div>
       ) : parsedMedia.type === 'drive' ? (
         <iframe
+          ref={driveIframeRef}
           src={`${parsedMedia.embedUrl}?autoplay=1`}
           title={short.title}
           frameBorder="0"

@@ -180,6 +180,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     }
   }, [route.path]);
 
+  // Keep native Android SwipeRefreshLayout disabled inside the SPA (Home provides its own top-only pull-to-refresh)
+  useEffect(() => {
+    try {
+      (window as any).SocialIndiaAndroid?.setPullToRefreshAllowed?.(false);
+    } catch {}
+  }, [route.path, mobileShortsStudioOpen, createActionSheetOpen]);
+
   // Close sidebar on mobile navigation or when entering Watch page (YouTube behavior)
   useEffect(() => {
     if (typeof window !== 'undefined') {

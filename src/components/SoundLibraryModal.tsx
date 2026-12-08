@@ -3,6 +3,7 @@ import { SoundTrack } from '../types';
 import { soundService } from '../services/soundService';
 import { useTranslation } from '../i18n';
 import { Play, Pause, Music, Search, Check, X, Sparkles, Volume2, Flame } from 'lucide-react';
+import { STOP_ALL_MEDIA_EVENT } from '../utils/videoUtils';
 
 interface SoundLibraryModalProps {
   isOpen: boolean;
@@ -69,11 +70,31 @@ export const SoundLibraryModal: React.FC<SoundLibraryModalProps> = ({
     }
   };
 
-  useEffect(() => {
-    return () => {
-      if (audioRef.current) {
+  const stopPreviewAudio = () => {
+    if (audioRef.current) {
+      try {
         audioRef.current.pause();
-      }
+        audioRef.current.currentTime = 0;
+        audioRef.current.removeAttribute('src');
+      } catch {}
+      audioRef.current = null;
+    }
+    setPlayingSoundId(null);
+  };
+
+  useEffect(() => {
+    if (!isOpen) {
+      stopPreviewAudio();
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    window.addEventListener(STOP_ALL_MEDIA_EVENT, stopPreviewAudio);
+    window.addEventListener('pagehide', stopPreviewAudio);
+    return () => {
+      window.removeEventListener(STOP_ALL_MEDIA_EVENT, stopPreviewAudio);
+      window.removeEventListener('pagehide', stopPreviewAudio);
+      stopPreviewAudio();
     };
   }, []);
 

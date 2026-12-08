@@ -388,6 +388,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
       setBio(currentUserProfile.bio || '');
       setPhotoURL(currentUserProfile.photoURL || '');
       setBannerURL(currentUserProfile.bannerURL || '');
+      setGender((currentUserProfile as any).gender || 'Prefer not to say');
       const cleanC = (currentUserProfile.country || 'India').replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim() || 'India';
       setCountry(cleanC);
       setAge(currentUserProfile.age || 'Not selected');
@@ -566,6 +567,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
       const updates: Record<string, any> = {
         displayName: cleanDisplayName,
         bio: bio.trim(),
+        gender,
         socialLinks: {
           website: cleanLink
         }
@@ -994,7 +996,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
       items: [
         { id: 'general', label: isHindi ? 'सामान्य सेटिंग्स' : 'General', icon: Sun },
         { id: 'appearance', label: isHindi ? 'दिखावट' : 'Appearance', icon: Sun, mobileOnly: true },
-        { id: 'profile', label: isHindi ? 'चैनल प्रोफ़ाइल' : 'Profile', icon: User },
+        { id: 'profile', label: isHindi ? 'प्रोफ़ाइल संपादित करें' : 'Edit profile', icon: User },
         { id: 'privacy', label: isHindi ? 'गोपनीयता' : 'Privacy', icon: Shield },
         { id: 'language', label: isHindi ? 'भाषा (Language)' : 'Language', icon: Globe, badge: isHindi ? 'हिंदी' : 'English', badgeType: 'blue' },
       ]
@@ -1443,161 +1445,128 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           {/* Banner, Picture, Name, Handle (@username), Bio, Links  */}
           {/* ====================================================== */}
           {(activeTab === 'profile' || activeTab === 'avatar_cover') && (
-            <form onSubmit={handleSaveProfile} className="space-y-7">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800">
-                <div>
-                  <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                    {isHindi ? 'चैनल प्रोफ़ाइल' : 'Channel Profile'}
-                  </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    {isHindi
-                      ? 'बैनर, प्रोफ़ाइल फ़ोटो, नाम, @हैंडल और विवरण एक ही जगह से अपडेट करें।'
-                      : 'Customize your banner image, picture, name, handle, and channel info in one place.'}
-                  </p>
-                </div>
+            <form onSubmit={handleSaveProfile} className="max-w-xl mx-auto space-y-6">
+              {/* Top Instagram-style Header */}
+              <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200/80 dark:border-slate-800">
+                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+                  {isHindi ? 'प्रोफ़ाइल संपादित करें' : 'Edit profile'}
+                </h2>
 
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex items-center gap-2 shrink-0">
                   {username && (
                     <button
                       type="button"
                       onClick={() => navigate('creator', username)}
-                      className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs sm:text-sm rounded-full transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                      className="min-h-[40px] px-3 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer flex items-center gap-1.5"
                     >
+                      <span>{isHindi ? 'प्रोफ़ाइल देखें' : 'View profile'}</span>
                       <ExternalLink className="w-3.5 h-3.5" />
-                      <span>{isHindi ? 'चैनल देखें' : 'View channel'}</span>
                     </button>
                   )}
                   <button
                     type="submit"
                     disabled={savingStatus === 'saving' || handleStatus === 'taken' || handleStatus === 'invalid' || handleStatus === 'checking'}
-                    className="px-6 py-2.5 bg-[#065fd4] hover:bg-[#054fb1] dark:bg-[#3ea6ff] dark:hover:bg-[#65b8ff] disabled:opacity-50 disabled:cursor-not-allowed text-white dark:text-[#0f0f0f] font-bold text-xs sm:text-sm rounded-full shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                    className="hidden sm:inline-flex min-h-[40px] px-5 bg-[#0095f6] hover:bg-[#1877f2] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-xl transition-colors cursor-pointer items-center gap-1.5"
                   >
                     {savingStatus === 'saving' ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>{isHindi ? 'सहेजा जा रहा है...' : 'Publishing...'}</span>
+                        <span>{isHindi ? 'सहेजा जा रहा है...' : 'Saving...'}</span>
                       </>
                     ) : (
-                      <>
-                        <Check className="w-4 h-4 stroke-[3]" />
-                        <span>{isHindi ? 'प्रकाशित करें' : 'Publish'}</span>
-                      </>
+                      <span>{isHindi ? 'सहेजें' : 'Save'}</span>
                     )}
                   </button>
                 </div>
               </div>
 
               {saveMsg && (
-                <div className={`p-3.5 text-xs font-bold rounded-xl border ${
-                  savingStatus === 'error'
-                    ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400'
-                    : 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 text-[#2563EB] dark:text-blue-400'
-                }`}>
-                  {saveMsg}
+                <div
+                  className={`px-4 py-3 text-xs sm:text-sm font-medium rounded-xl border flex items-center gap-2 ${
+                    savingStatus === 'error'
+                      ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400'
+                      : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                  }`}
+                >
+                  {savingStatus === 'error' ? (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{saveMsg}</span>
                 </div>
               )}
 
-              {/* 1. Banner Image (YouTube Customization Style) */}
-              <div className="space-y-2.5 pb-6 border-b border-slate-100 dark:border-slate-800">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    {isHindi ? 'बैनर इमेज' : 'Banner image'}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {isHindi
-                      ? 'यह इमेज आपके चैनल पेज के सबसे ऊपर दिखाई देगी।'
-                      : 'This image will appear across the top of your channel.'}
-                  </p>
-                </div>
-
-                <div className="flex flex-col sm:flex-row sm:items-center gap-4 pt-1">
-                  <div className="w-full sm:w-64 aspect-[16/6] rounded-xl bg-slate-100 dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 overflow-hidden flex items-center justify-center shrink-0">
-                    {bannerURL ? (
-                      <img src={bannerURL} alt={isHindi ? 'चैनल बैनर' : 'Channel banner'} className="w-full h-full object-cover" />
-                    ) : (
-                      <div className="flex flex-col items-center gap-1 text-slate-400">
-                        <ImageIcon className="w-6 h-6" />
-                        <span className="text-[11px] font-medium">{isHindi ? 'कोई बैनर नहीं' : 'No banner set'}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-3">
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-md">
-                      {isHindi
-                        ? 'सभी डिवाइस पर बेहतरीन दिखावट के लिए कम से कम 2048 x 1152 पिक्सल की इमेज उपयोग करें।'
-                        : 'For the best results on all devices, use an image that’s at least 2048 × 1152 pixels.'}
-                    </p>
-                    <div className="flex items-center gap-2.5 flex-wrap">
+              {/* Instagram-style Centered Photo & Quick Cover Strip */}
+              <div className="rounded-2xl bg-slate-50/90 dark:bg-[#0f172a]/70 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+                {/* Subtle Cover Banner Preview Strip */}
+                <div className="relative h-24 sm:h-28 w-full bg-slate-200/70 dark:bg-slate-800/80 overflow-hidden">
+                  {bannerURL ? (
+                    <img
+                      src={bannerURL}
+                      alt={isHindi ? 'कवर फ़ोटो' : 'Cover photo'}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-r from-slate-200 via-slate-100 to-slate-200 dark:from-slate-800 dark:via-slate-900 dark:to-slate-800" />
+                  )}
+                  <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => bannerInputRef.current?.click()}
+                      className="min-h-[34px] px-3 rounded-lg bg-black/60 hover:bg-black/75 text-white text-xs font-medium backdrop-blur-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>{bannerURL ? (isHindi ? 'कवर बदलें' : 'Edit cover') : (isHindi ? 'कवर जोड़ें' : 'Add cover')}</span>
+                    </button>
+                    {bannerURL && (
                       <button
                         type="button"
-                        onClick={() => bannerInputRef.current?.click()}
-                        className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white text-xs font-bold rounded-full cursor-pointer transition-colors flex items-center gap-1.5"
+                        onClick={async () => {
+                          setBannerURL('');
+                          if (currentUser) {
+                            updateUserProfileState({ bannerURL: '' });
+                            await userService.updateProfile(currentUser.uid, { bannerURL: '' });
+                            await refreshProfile();
+                          }
+                        }}
+                        className="min-h-[34px] px-2.5 rounded-lg bg-black/60 hover:bg-rose-600 text-white text-xs font-medium backdrop-blur-xs transition-colors cursor-pointer"
+                        title={isHindi ? 'कवर हटाएं' : 'Remove cover'}
                       >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>{bannerURL ? (isHindi ? 'बैनर बदलें' : 'Change') : (isHindi ? 'अपलोड करें' : 'Upload')}</span>
+                        {isHindi ? 'हटाएं' : 'Remove'}
                       </button>
-                      {bannerURL && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setBannerURL('');
-                            if (currentUser) {
-                              updateUserProfileState({ bannerURL: '' });
-                              await userService.updateProfile(currentUser.uid, { bannerURL: '' });
-                              await refreshProfile();
-                            }
-                          }}
-                          className="px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
-                        >
-                          {isHindi ? 'हटाएं' : 'Remove'}
-                        </button>
-                      )}
-                    </div>
+                    )}
                   </div>
                 </div>
-              </div>
 
-              {/* 2. Picture / Avatar (YouTube Customization Style) */}
-              <div className="space-y-2.5 pb-6 border-b border-slate-100 dark:border-slate-800">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    {isHindi ? 'प्रोफ़ाइल फ़ोटो (Avatar)' : 'Picture'}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {isHindi
-                      ? 'आपकी प्रोफ़ाइल फ़ोटो वीडियो, कमेंट और चैनल पेज के पास दिखाई देगी।'
-                      : 'Your profile picture appears where your channel is presented on SocialIndia, like next to your videos and comments.'}
-                  </p>
-                </div>
-
-                <div className="flex flex-col sm:flex-row sm:items-center gap-4 pt-1">
-                  <div className="w-full sm:w-64 py-4 rounded-xl bg-slate-100/70 dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
+                {/* Centered Avatar Overlap + Blue Text CTA */}
+                <div className="px-5 pb-5 -mt-11 flex flex-col items-center text-center">
+                  <button
+                    type="button"
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="relative group rounded-full p-1 bg-white dark:bg-[#1E293B] shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0095f6]"
+                    aria-label={isHindi ? 'प्रोफ़ाइल फ़ोटो बदलें' : 'Change profile photo'}
+                  >
                     <UserAvatar
                       uid={currentUser?.uid}
                       fallbackPhotoURL={photoURL}
                       fallbackDisplayName={displayName || username || 'User'}
                       size="xl"
-                      className="w-20 h-20 min-w-[80px] min-h-[80px] text-2xl shadow-sm"
+                      className="w-20 h-20 min-w-[80px] min-h-[80px] text-2xl"
                     />
-                  </div>
+                  </button>
 
-                  <div className="space-y-3">
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-md">
-                      {isHindi
-                        ? 'चौकोर (1:1) इमेज अपलोड करें। यह अपने-आप ऑप्टिमाइज़ होकर सभी वीडियो पर अपडेट हो जाएगी।'
-                        : 'Recommended square (1:1) photo. Changes sync automatically across your channel and videos.'}
-                    </p>
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => avatarInputRef.current?.click()}
-                        className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white text-xs font-bold rounded-full cursor-pointer transition-colors flex items-center gap-1.5"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>{photoURL ? (isHindi ? 'फ़ोटो बदलें' : 'Change') : (isHindi ? 'अपलोड करें' : 'Upload')}</span>
-                      </button>
-                      {photoURL && (
+                  <div className="mt-2.5 flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => avatarInputRef.current?.click()}
+                      className="text-sm font-semibold text-[#0095f6] hover:text-[#1877f2] dark:text-[#3ea6ff] cursor-pointer py-1"
+                    >
+                      {isHindi ? 'फ़ोटो या अवतार बदलें' : 'Edit picture or avatar'}
+                    </button>
+                    {photoURL && (
+                      <>
+                        <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
                         <button
                           type="button"
                           onClick={async () => {
@@ -1610,146 +1579,153 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                               await refreshProfile();
                             }
                           }}
-                          className="px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+                          className="text-xs font-medium text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 cursor-pointer py-1"
                         >
                           {isHindi ? 'हटाएं' : 'Remove'}
                         </button>
-                      )}
-                    </div>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
 
-              {/* 3. Name, Handle (@username), Description & Link */}
-              <div className="space-y-5 max-w-2xl">
+              {/* Clean Instagram-style Stacked Fields */}
+              <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-bold text-slate-900 dark:text-white mb-1">
+                  <label htmlFor="edit-profile-name" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
                     {isHindi ? 'नाम' : 'Name'}
                   </label>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
-                    {isHindi
-                      ? 'ऐसा चैनल नाम चुनें जो आपको और आपके कंटेंट को दर्शाता हो।'
-                      : 'Choose a channel name that represents you and your content.'}
-                  </p>
                   <input
+                    id="edit-profile-name"
                     type="text"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder={isHindi ? 'उदा. Rahul Tech India' : 'e.g. Rahul Tech India'}
-                    className="w-full h-11 px-4 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563EB]"
+                    placeholder={isHindi ? 'आपका नाम' : 'Your name'}
+                    className="w-full h-12 px-4 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700/90 rounded-xl text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:border-[#0095f6] transition-colors"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-slate-900 dark:text-white mb-1">
-                    {isHindi ? 'हैंडल (यूज़रनेम)' : 'Handle'}
+                  <label htmlFor="edit-profile-username" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                    {isHindi ? 'यूज़रनेम' : 'Username'}
                   </label>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
-                    {isHindi
-                      ? '3–20 अक्षरों का अनोखा हैंडल चुनें (केवल अक्षर, नंबर और _ )।'
-                      : 'Choose your unique handle using letters, numbers, or underscores (3–20 characters).'}
-                  </p>
                   <div className="relative flex items-center">
-                    <span className="absolute left-4 text-sm font-bold text-slate-400 select-none">@</span>
+                    <span className="absolute left-4 text-sm font-semibold text-slate-400 select-none">@</span>
                     <input
+                      id="edit-profile-username"
                       type="text"
                       value={username}
                       maxLength={20}
                       onChange={(e) => setUsername(e.target.value.replace(/^@+/, '').toLowerCase())}
-                      placeholder={isHindi ? 'rahul_tech' : 'rahul_tech'}
-                      className={`w-full h-11 pl-9 pr-10 bg-white dark:bg-[#0F172A] border rounded-xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none transition-colors ${
+                      placeholder="username"
+                      className={`w-full h-12 pl-8 pr-10 bg-white dark:bg-[#0F172A] border rounded-xl text-sm font-medium text-slate-900 dark:text-white focus:outline-none transition-colors ${
                         handleStatus === 'taken' || handleStatus === 'invalid'
                           ? 'border-rose-500 focus:border-rose-500'
                           : handleStatus === 'available'
                           ? 'border-emerald-500 focus:border-emerald-500'
-                          : 'border-slate-200 dark:border-slate-700 focus:border-[#2563EB]'
+                          : 'border-slate-200 dark:border-slate-700/90 focus:border-[#0095f6]'
                       }`}
                     />
                     <div className="absolute right-3.5 flex items-center pointer-events-none">
                       {handleStatus === 'checking' && <Loader2 className="w-4 h-4 text-slate-400 animate-spin" />}
-                      {(handleStatus === 'available' || handleStatus === 'current') && (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                      )}
+                      {handleStatus === 'available' && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
                       {(handleStatus === 'taken' || handleStatus === 'invalid') && (
                         <AlertCircle className="w-4 h-4 text-rose-500" />
                       )}
                     </div>
                   </div>
+                  {(handleStatus === 'checking' || handleStatus === 'available' || handleStatus === 'taken' || handleStatus === 'invalid') && (
+                    <p
+                      className={`mt-1.5 text-xs font-medium ${
+                        handleStatus === 'available'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : handleStatus === 'checking'
+                          ? 'text-slate-500 dark:text-slate-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {handleStatus === 'checking'
+                        ? (isHindi ? 'जांचा जा रहा है...' : 'Checking availability...')
+                        : handleStatus === 'available'
+                        ? (isHindi ? `@${username.replace(/^@+/, '').trim().toLowerCase()} उपलब्ध है` : `@${username.replace(/^@+/, '').trim().toLowerCase()} is available`)
+                        : handleStatus === 'taken'
+                        ? (isHindi ? 'यह यूज़रनेम पहले से उपयोग में है।' : 'This username is already taken.')
+                        : (isHindi ? 'केवल 3–20 छोटे अक्षर (a-z), नंबर या _ उपयोग करें।' : 'Use 3–20 lowercase letters, numbers, or underscores.')}
+                    </p>
+                  )}
+                </div>
 
-                  {/* Live Handle Availability Feedback */}
-                  <div className="mt-1.5 space-y-1">
-                    {handleStatus === 'checking' && (
-                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                        {isHindi ? 'हैंडल की उपलब्धता जांची जा रही है...' : 'Checking handle availability...'}
-                      </p>
-                    )}
-                    {handleStatus === 'available' && (
-                      <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                        {isHindi
-                          ? `@${username.replace(/^@+/, '').trim().toLowerCase()} उपलब्ध है`
-                          : `@${username.replace(/^@+/, '').trim().toLowerCase()} is available`}
-                      </p>
-                    )}
-                    {handleStatus === 'taken' && (
-                      <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
-                        {isHindi
-                          ? 'यह हैंडल पहले से लिया जा चुका है। कृपया कोई दूसरा हैंडल चुनें।'
-                          : 'This handle is already taken. Please choose a different handle.'}
-                      </p>
-                    )}
-                    {handleStatus === 'invalid' && (
-                      <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">
-                        {isHindi
-                          ? 'हैंडल 3–20 अक्षरों का होना चाहिए (केवल a-z, 0-9 और _ )।'
-                          : 'Handle must be 3–20 characters using lowercase letters (a-z), numbers (0-9), or underscores (_).'}
-                      </p>
-                    )}
-                    {username.trim() && handleStatus !== 'invalid' && (
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                        {isHindi ? 'आपका चैनल लिंक: ' : 'Channel URL: '}
-                        <span className="text-slate-700 dark:text-slate-200 font-semibold">
-                          socialindia.web.app/@{username.replace(/^@+/, '').trim().toLowerCase()}
-                        </span>
-                      </p>
-                    )}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label htmlFor="edit-profile-bio" className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      {isHindi ? 'बायो (Bio)' : 'Bio'}
+                    </label>
+                    <span className={`text-[11px] font-medium tabular-nums ${bio.length > 150 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'}`}>
+                      {bio.length} / 150
+                    </span>
+                  </div>
+                  <textarea
+                    id="edit-profile-bio"
+                    rows={3}
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder={isHindi ? 'अपने बारे में कुछ लिखें...' : 'Write a short bio...'}
+                    className="w-full px-4 py-3 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700/90 rounded-xl text-sm font-normal text-slate-900 dark:text-white focus:outline-none focus:border-[#0095f6] transition-colors resize-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="edit-profile-link" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                    {isHindi ? 'लिंक' : 'Link'}
+                  </label>
+                  <div className="relative flex items-center">
+                    <Globe className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
+                    <input
+                      id="edit-profile-link"
+                      type="text"
+                      value={website}
+                      onChange={(e) => setWebsite(e.target.value)}
+                      placeholder={isHindi ? 'वेबसाइट या सोशल लिंक जोड़ें' : 'Add website or link'}
+                      className="w-full h-12 pl-10 pr-4 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700/90 rounded-xl text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:border-[#0095f6] transition-colors"
+                    />
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-sm font-bold text-slate-900 dark:text-white mb-1">
-                    {isHindi ? 'विवरण (Description)' : 'Description'}
+                {/* Personal Information (Gender) */}
+                <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800">
+                  <label htmlFor="edit-profile-gender" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+                    {isHindi ? 'लिंग (Gender)' : 'Gender'}
                   </label>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
-                    {isHindi
-                      ? 'दर्शकों को बताएं कि वे आपके चैनल पर किस तरह के वीडियो देख सकते हैं।'
-                      : 'Tell viewers about your channel and what kind of videos you share.'}
-                  </p>
-                  <textarea
-                    rows={4}
-                    value={bio}
-                    onChange={(e) => setBio(e.target.value)}
-                    placeholder={isHindi ? 'दर्शकों को अपने चैनल के बारे में बताएं...' : 'Tell viewers about your channel...'}
-                    className="w-full p-3.5 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:border-[#2563EB]"
-                  />
+                  <select
+                    id="edit-profile-gender"
+                    value={gender}
+                    onChange={(e) => setGender(e.target.value)}
+                    className="w-full h-12 px-4 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700/90 rounded-xl text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:border-[#0095f6] transition-colors cursor-pointer"
+                  >
+                    <option value="Male">{isHindi ? 'पुरुष (Male)' : 'Male'}</option>
+                    <option value="Female">{isHindi ? 'महिला (Female)' : 'Female'}</option>
+                    <option value="Custom">{isHindi ? 'अन्य (Custom)' : 'Custom'}</option>
+                    <option value="Prefer not to say">{isHindi ? 'नहीं बताना चाहते' : 'Prefer not to say'}</option>
+                  </select>
                 </div>
+              </div>
 
-                <div>
-                  <label className="block text-sm font-bold text-slate-900 dark:text-white mb-1">
-                    {isHindi ? 'लिंक' : 'Link'}
-                  </label>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
-                    {isHindi
-                      ? 'अपनी वेबसाइट या सोशल मीडिया लिंक जोड़ें जो चैनल प्रोफ़ाइल पर दिखेगा।'
-                      : 'Add a website or social link to show on your channel profile.'}
-                  </p>
-                  <input
-                    type="text"
-                    value={website}
-                    onChange={(e) => setWebsite(e.target.value)}
-                    placeholder="https://..."
-                    className="w-full h-11 px-4 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563EB]"
-                  />
-                </div>
+              {/* Mobile Primary Save Button */}
+              <div className="sm:hidden pt-2">
+                <button
+                  type="submit"
+                  disabled={savingStatus === 'saving' || handleStatus === 'taken' || handleStatus === 'invalid' || handleStatus === 'checking'}
+                  className="w-full min-h-[48px] px-5 bg-[#0095f6] hover:bg-[#1877f2] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-2"
+                >
+                  {savingStatus === 'saving' ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>{isHindi ? 'सहेजा जा रहा है...' : 'Saving...'}</span>
+                    </>
+                  ) : (
+                    <span>{isHindi ? 'बदलाव सहेजें' : 'Save changes'}</span>
+                  )}
+                </button>
               </div>
             </form>
           )}

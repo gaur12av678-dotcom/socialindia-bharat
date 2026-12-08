@@ -4,7 +4,8 @@ import { useTranslation } from '../../i18n';
 import {
   getOptimizedVideoStreamUrl,
   markCloudinaryTransformFailed,
-  parseVideoUrl
+  parseVideoUrl,
+  STOP_ALL_MEDIA_EVENT
 } from '../../utils/videoUtils';
 
 interface CommunityVideoPlayerProps {
@@ -98,10 +99,12 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
   const { isHindi } = useTranslation();
   const videoRef = useRef<HTMLVideoElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const driveIframeRef = useRef<HTMLIFrameElement>(null);
   const playerRef = useRef<HTMLDivElement>(null);
   const visibilityRatioRef = useRef(0);
   const userPausedRef = useRef(false);
   const autoplayFallbackMutedRef = useRef(false);
+  const isMountedRef = useRef(true);
   const playerIdRef = useRef(Symbol('community-video-player'));
 
   const parts = useMemo(() => {
@@ -163,16 +166,19 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
   };
 
   const startPlayback = async () => {
+    if (!isMountedRef.current) return;
     if (mediaTypeRef.current === 'youtube') {
       sendYouTubeCommand(globalExploreMuted ? 'mute' : 'unMute');
       sendYouTubeCommand('playVideo');
-      setMuted(globalExploreMuted);
-      setPlaying(true);
+      if (isMountedRef.current) {
+        setMuted(globalExploreMuted);
+        setPlaying(true);
+      }
       return;
     }
 
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !isMountedRef.current) return;
 
     autoplayFallbackMutedRef.current = false;
     video.muted = globalExploreMuted;
@@ -180,8 +186,13 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
 
     try {
       await video.play();
+      if (!isMountedRef.current || activeExplorePlayerId !== playerIdRef.current && explorePlayers.has(playerIdRef.current) && activeExplorePlayerId !== null) {
+        video.pause();
+        return;
+      }
       setPlaying(true);
     } catch (error) {
+      if (!isMountedRef.current) return;
       const errName = error instanceof DOMException ? error.name : '';
       if (!globalExploreMuted && errName === 'NotAllowedError') {
         try {
@@ -189,10 +200,15 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
           video.muted = true;
           setMuted(true);
           await video.play();
+          if (!isMountedRef.current) {
+            video.pause();
+            video.muted = true;
+            return;
+          }
           setPlaying(true);
         } catch {
           autoplayFallbackMutedRef.current = false;
-          setPlaying(false);
+          if (isMountedRef.current) setPlaying(false);
         }
       } else {
         setPlaying(false);
@@ -284,6 +300,39 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
   }, [src, isClip]);
 
   useEffect(() => {
+    isMountedRef.current = true;
+    const stopAll = () => {
+      pausePlaybackRef.current();
+      if (activeExplorePlayerId === playerIdRef.current) {
+        activeExplorePlayerId = null;
+      }
+      if (iframeRef.current) {
+        sendYouTubeCommand('pauseVideo');
+        sendYouTubeCommand('mute');
+      }
+      if (driveIframeRef.current) {
+        try {
+          driveIframeRef.current.src = 'about:blank';
+        } catch {}
+      }
+    };
+
+    window.addEventListener(STOP_ALL_MEDIA_EVENT, stopAll);
+    window.addEventListener('pagehide', stopAll);
+    return () => {
+      isMountedRef.current = false;
+      window.removeEventListener(STOP_ALL_MEDIA_EVENT, stopAll);
+      window.removeEventListener('pagehide', stopAll);
+      stopAll();
+      if (iframeRef.current) {
+        try {
+          iframeRef.current.src = 'about:blank';
+        } catch {}
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     const playerId = playerIdRef.current;
     if (parsedMedia.type === 'drive' || parsedMedia.type === 'unsupported') {
       return;
@@ -317,10 +366,10 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      pausePlaybackRef.current();
       explorePlayers.delete(playerId);
       if (activeExplorePlayerId === playerId) {
         activeExplorePlayerId = null;
-        evaluateBestExplorePlayer();
       }
     };
   }, [parsedMedia.type]);
@@ -400,6 +449,7 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
             title={isHindi ? 'एक्सप्लोर वीडियो' : 'Explore video'}
             allow="autoplay; encrypted-media; picture-in-picture"
             onLoad={() => {
+              if (!isMountedRef.current) return;
               sendYouTubeCommand(globalExploreMuted ? 'mute' : 'unMute');
               if (
                 visibilityRatioRef.current >= 0.55 &&
@@ -418,6 +468,7 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
         </>
       ) : parsedMedia.type === 'drive' && parsedMedia.embedUrl ? (
         <iframe
+          ref={driveIframeRef}
           src={parsedMedia.embedUrl}
           title={isHindi ? 'एक्सप्लोर वीडियो' : 'Explore video'}
           allow="autoplay; encrypted-media; picture-in-picture"

@@ -13,6 +13,7 @@ import {
   DEFAULT_DESCRIPTION,
   applySeoMetadata,
 } from './utils/seo';
+import { stopAllMediaPlayback } from './utils/videoUtils';
 
 // Eager Home and Downloads for 0ms YouTube-style initial boot & guaranteed offline access
 import { Home } from './pages/Home';
@@ -292,10 +293,15 @@ function MainAppContent() {
   }, []);
 
   // Scroll to top on route change, EXCEPT when returning to Home (preserves Home scroll position like YouTube)
+  // Also stop any lingering audio/video/iframe streams from Watch, Clips, or Explore
   useEffect(() => {
+    stopAllMediaPlayback();
     if (route.path !== 'home') {
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     }
+    return () => {
+      stopAllMediaPlayback();
+    };
   }, [route.path, route.param]);
 
   // Dynamically sync Canonical link, robots tag, description, OG/Twitter tags, and Title

@@ -19,6 +19,8 @@ export interface RenderEditedClipOptions {
   playbackSpeed: number;
   videoVolume: number; // 0-100
   fitMode: 'contain' | 'cover';
+  isSourcePortrait916?: boolean;
+  mirrorHorizontally?: boolean;
   overlays: ClipOverlayExportItem[];
   onProgress?: (percent: number, stage: 'rendering') => void;
 }
@@ -203,6 +205,8 @@ export function hasBakeableClipEdits(opts: {
   playbackSpeed: number;
   videoVolume: number;
   fitMode: 'contain' | 'cover';
+  isSourcePortrait916?: boolean;
+  mirrorHorizontally?: boolean;
   overlays: ClipOverlayExportItem[];
 }): boolean {
   const isTrimmed =
@@ -212,8 +216,9 @@ export function hasBakeableClipEdits(opts: {
   const hasSpeed = Math.abs(opts.playbackSpeed - 1) > 0.05;
   const hasOverlays = opts.overlays.length > 0;
   const hasVolumeChange = opts.videoVolume < 98;
-  const hasCoverCrop = opts.fitMode === 'cover';
-  return isTrimmed || hasFilter || hasSpeed || hasOverlays || hasVolumeChange || hasCoverCrop;
+  const hasCoverCrop = opts.fitMode === 'cover' && !opts.isSourcePortrait916;
+  const hasMirror = Boolean(opts.mirrorHorizontally);
+  return isTrimmed || hasFilter || hasSpeed || hasOverlays || hasVolumeChange || hasCoverCrop || hasMirror;
 }
 
 /**
@@ -373,6 +378,11 @@ export async function renderEditedClipFile(opts: RenderEditedClipOptions): Promi
 
           if (opts.cssFilter && opts.cssFilter !== 'none') {
             ctx.filter = opts.cssFilter;
+          }
+
+          if (opts.mirrorHorizontally) {
+            ctx.translate(canvas.width, 0);
+            ctx.scale(-1, 1);
           }
 
           const scale =

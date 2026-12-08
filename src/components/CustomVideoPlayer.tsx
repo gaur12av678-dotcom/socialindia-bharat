@@ -7,6 +7,7 @@ import {
   getInitials,
   getOptimizedVideoStreamUrl,
   markCloudinaryTransformFailed,
+  STOP_ALL_MEDIA_EVENT,
 } from '../utils/videoUtils';
 import { useRouter } from '../hooks/useRouter';
 import { useTranslation } from '../i18n';
@@ -104,6 +105,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const driveIframeRef = useRef<HTMLIFrameElement>(null);
   const ytPlayerRef = useRef<any>(null);
   const isMountedRef = useRef<boolean>(true);
   const isUserPausedRef = useRef<boolean>(false);
@@ -364,29 +366,71 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     setShowResumeBadge(false);
   }, [video.videoId, video.videoUrl, clearBufferingTimer]);
 
-  // Strict media cleanup on unmount or source change so audio never leaks in background
+  // Strict media cleanup on unmount, stop-all event, or source change so audio never leaks in background
+  const stopAllPlayerMedia = React.useCallback((unloadSrc: boolean) => {
+    const cleanEl = (el: HTMLVideoElement | null) => {
+      if (!el) return;
+      try {
+        el.pause();
+        el.muted = true;
+        if (unloadSrc) {
+          el.removeAttribute('src');
+          el.load();
+        }
+      } catch (_) {}
+    };
+    cleanEl(videoRef.current);
+    cleanEl(ambientVideoRef.current);
+    cleanEl(adVideoRef.current);
+
+    if (ytPlayerRef.current) {
+      try {
+        ytPlayerRef.current.mute?.();
+        ytPlayerRef.current.pauseVideo?.();
+        if (unloadSrc) {
+          ytPlayerRef.current.stopVideo?.();
+          ytPlayerRef.current.destroy?.();
+          ytPlayerRef.current = null;
+        }
+      } catch (_) {}
+    }
+    if (ytAmbientPlayerRef.current) {
+      try {
+        ytAmbientPlayerRef.current.mute?.();
+        ytAmbientPlayerRef.current.pauseVideo?.();
+        if (unloadSrc) {
+          ytAmbientPlayerRef.current.stopVideo?.();
+          ytAmbientPlayerRef.current.destroy?.();
+          ytAmbientPlayerRef.current = null;
+        }
+      } catch (_) {}
+    }
+    if (unloadSrc && driveIframeRef.current) {
+      try {
+        driveIframeRef.current.src = 'about:blank';
+      } catch (_) {}
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleGlobalStop = () => {
+      isUserPausedRef.current = true;
+      setIsPlaying(false);
+      stopAllPlayerMedia(false);
+    };
+    window.addEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
+    window.addEventListener('pagehide', handleGlobalStop);
+    return () => {
+      window.removeEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
+      window.removeEventListener('pagehide', handleGlobalStop);
+    };
+  }, [stopAllPlayerMedia]);
+
   useEffect(() => {
     return () => {
-      const vid = videoRef.current;
-      if (vid) {
-        try {
-          vid.pause();
-          vid.muted = true;
-          vid.removeAttribute('src');
-          vid.load();
-        } catch (_) {}
-      }
-      const amb = ambientVideoRef.current;
-      if (amb) {
-        try {
-          amb.pause();
-          amb.muted = true;
-          amb.removeAttribute('src');
-          amb.load();
-        } catch (_) {}
-      }
+      stopAllPlayerMedia(true);
     };
-  }, [video.videoId, parsedMedia.embedUrl]);
+  }, [video.videoId, parsedMedia.embedUrl, stopAllPlayerMedia]);
 
   // Dynamic Live Stream Status (auto-detects when stream ends on YouTube)
   const [isLiveStream, setIsLiveStream] = useState<boolean>(() =>
@@ -1032,7 +1076,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         },
         events: {
           onReady: (event: any) => {
-            if (!isMounted) {
+            if (!isMounted || !isMountedRef.current) {
               try {
                 event.target.mute?.();
                 event.target.pauseVideo?.();
@@ -2130,6 +2174,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           </div>
         ) : parsedMedia.type === 'drive' ? (
           <iframe
+            ref={driveIframeRef}
             src={parsedMedia.embedUrl}
             title={video.title}
             frameBorder="0"
