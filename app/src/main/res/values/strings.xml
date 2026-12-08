@@ -6,6 +6,7 @@
     <string name="retry">Try again</string>
     <string name="still_offline">You\'re offline. Check your connection.</string>
     <string name="offline_bar_text">No connection</string>
+    <string name="update_install_permission">Please allow SocialIndia to install app updates, then return to complete the update.</string>
     <string name="exit_prompt">Press back again to exit</string>
     <string name="google_web_client_id" translatable="false"></string>
 </resources>

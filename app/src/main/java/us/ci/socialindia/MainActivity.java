@@ -5,6 +5,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.net.ConnectivityManager;
@@ -15,6 +16,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -57,17 +59,30 @@ import com.google.android.gms.tasks.Task;
 
 import org.json.JSONObject;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
 
     public static final String TARGET_URL = "https://socialindia.web.app/";
-    private static final String APP_USER_AGENT_SUFFIX = " SocialIndiaApp/1.0";
+    private static final String GITHUB_RELEASE_MANIFEST_URL =
+            "https://github.com/gaur12av678-dotcom/socialindia-bharat/releases/download/latest-apk/version.json";
+    private static final String DEFAULT_RELEASE_APK_URL =
+            "https://github.com/gaur12av678-dotcom/socialindia-bharat/releases/download/latest-apk/app-release.apk";
 
     private WebView webView;
     private SwipeRefreshLayout swipeRefreshLayout;
@@ -88,11 +103,15 @@ public class MainActivity extends AppCompatActivity {
     // Back press tracker
     private long lastBackPressTime = 0;
 
-    // Native Google Sign-In bridge state
+    // Native Google Sign-In & App Update bridge state
     private boolean isPageLoaded = false;
     private String pendingAuthIdToken = null;
     private String pendingAuthAccessToken = null;
     private String pendingAuthError = null;
+    private String pendingUpdateManifestJson = null;
+    private volatile boolean isDownloadingUpdate = false;
+    private File pendingInstallApkFile = null;
+    private final ExecutorService backgroundExecutor = Executors.newCachedThreadPool();
     private ConnectivityManager.NetworkCallback networkCallback = null;
 
     // Native Google Sign-In launcher
@@ -291,9 +310,11 @@ public class MainActivity extends AppCompatActivity {
         // Mixed Content
         webSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
 
-        // User Agent
+        // User Agent (dynamically includes real APK versionName & versionCode)
         String originalUA = webSettings.getUserAgentString();
-        webSettings.setUserAgentString(originalUA + APP_USER_AGENT_SUFFIX);
+        webSettings.setUserAgentString(
+                originalUA + " SocialIndiaApp/" + getInstalledVersionName() + " Build/" + getInstalledVersionCode()
+        );
 
         // Cookie Configuration
         CookieManager cookieManager = CookieManager.getInstance();
@@ -467,7 +488,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     // ==========================================
-    // Native Google Sign-In & Custom Tab Relay
+    // Native Google Sign-In, App Version & Real APK Updater Bridge
     // ==========================================
     private class AndroidAuthBridge {
         @JavascriptInterface
@@ -479,6 +500,306 @@ public class MainActivity extends AppCompatActivity {
         public void startGoogleSignIn() {
             runOnUiThread(() -> launchGoogleSignIn());
         }
+
+        @JavascriptInterface
+        public long getAppVersionCode() {
+            return getInstalledVersionCode();
+        }
+
+        @JavascriptInterface
+        public String getAppVersionName() {
+            return getInstalledVersionName();
+        }
+
+        @JavascriptInterface
+        public boolean isAppUpdateSupported() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean canRequestPackageInstalls() {
+            return canRequestPackageInstallsCompat();
+        }
+
+        @JavascriptInterface
+        public void openInstallPermissionSettings() {
+            runOnUiThread(() -> launchUnknownAppSourcesSettings());
+        }
+
+        @JavascriptInterface
+        public void downloadAndInstallUpdate(String apkUrl, String versionName) {
+            runOnUiThread(() -> startNativeApkUpdate(apkUrl, versionName));
+        }
+
+        @JavascriptInterface
+        public void checkNativeReleaseManifest() {
+            fetchLatestReleaseManifestFromGitHub();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private long getInstalledVersionCode() {
+        try {
+            PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                return pInfo.getLongVersionCode();
+            }
+            return pInfo.versionCode;
+        } catch (Exception e) {
+            return 1L;
+        }
+    }
+
+    private String getInstalledVersionName() {
+        try {
+            PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return pInfo.versionName != null ? pInfo.versionName : "1.0.0";
+        } catch (Exception e) {
+            return "1.0.0";
+        }
+    }
+
+    private boolean canRequestPackageInstallsCompat() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                return getPackageManager().canRequestPackageInstalls();
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void launchUnknownAppSourcesSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                Intent intent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())
+                );
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                Toast.makeText(this, R.string.update_install_permission, Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                dispatchUpdateProgress("error", 0, "", "Could not open install permission settings.");
+            }
+        }
+    }
+
+    private boolean isAllowedApkDownloadUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+        try {
+            Uri uri = Uri.parse(rawUrl.trim());
+            if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
+            String host = uri.getHost();
+            if (host == null) return false;
+            String lower = host.toLowerCase(Locale.ROOT);
+            return isInternalHost(lower)
+                    || lower.equals("github.com")
+                    || lower.endsWith(".github.com")
+                    || lower.endsWith(".githubusercontent.com")
+                    || lower.equals("firebasestorage.googleapis.com")
+                    || lower.equals("storage.googleapis.com");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private HttpURLConnection openConnectionWithRedirects(String initialUrl, int timeoutMs) throws IOException {
+        String currentUrl = initialUrl;
+        for (int i = 0; i < 6; i++) {
+            HttpURLConnection conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(timeoutMs);
+            conn.setReadTimeout(timeoutMs);
+            conn.setRequestProperty("User-Agent", "SocialIndiaApp/" + getInstalledVersionName());
+            int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307
+                    || code == 308) {
+                String location = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (location == null || location.trim().isEmpty()) {
+                    throw new IOException("Redirect without location");
+                }
+                currentUrl = new URL(new URL(currentUrl), location).toString();
+                continue;
+            }
+            return conn;
+        }
+        throw new IOException("Too many redirects");
+    }
+
+    private void dispatchUpdateProgress(String status, int progress, String versionName, String errorMessage) {
+        if (webView == null) return;
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("status", status);
+            payload.put("progress", progress);
+            payload.put("versionName", versionName != null ? versionName : "");
+            payload.put("error", errorMessage != null ? errorMessage : "");
+            String js = "if(window.__onAndroidUpdateProgress){window.__onAndroidUpdateProgress(" + payload.toString() + ");}";
+            webView.post(() -> webView.evaluateJavascript(js, null));
+        } catch (Exception ignored) {}
+    }
+
+    private void startNativeApkUpdate(String rawApkUrl, String versionName) {
+        if (isDownloadingUpdate) return;
+        String resolvedUrl = (rawApkUrl != null && !rawApkUrl.trim().isEmpty())
+                ? rawApkUrl.trim()
+                : DEFAULT_RELEASE_APK_URL;
+        if (!isAllowedApkDownloadUrl(resolvedUrl)) {
+            dispatchUpdateProgress("error", 0, versionName, "Untrusted update download link.");
+            return;
+        }
+        if (!isNetworkAvailable()) {
+            dispatchUpdateProgress("error", 0, versionName, getString(R.string.still_offline));
+            return;
+        }
+
+        isDownloadingUpdate = true;
+        dispatchUpdateProgress("downloading", 1, versionName, "");
+
+        backgroundExecutor.execute(() -> {
+            HttpURLConnection conn = null;
+            File downloadsDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (downloadsDir == null) {
+                downloadsDir = getCacheDir();
+            }
+            File partFile = new File(downloadsDir, "SocialIndia-update.apk.part");
+            File finalFile = new File(downloadsDir, "SocialIndia-update.apk");
+
+            try {
+                if (partFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    partFile.delete();
+                }
+                conn = openConnectionWithRedirects(resolvedUrl, 25000);
+                int statusCode = conn.getResponseCode();
+                if (statusCode < 200 || statusCode >= 300) {
+                    throw new IOException("Download failed (HTTP " + statusCode + ")");
+                }
+
+                long totalBytes = conn.getContentLengthLong();
+                long downloaded = 0L;
+                int lastReportedProgress = 1;
+
+                try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                     FileOutputStream out = new FileOutputStream(partFile)) {
+                    byte[] buffer = new byte[16384];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, read);
+                        downloaded += read;
+                        if (totalBytes > 0) {
+                            int pct = (int) Math.min(99, Math.max(1, (downloaded * 100L) / totalBytes));
+                            if (pct >= lastReportedProgress + 2 || pct == 99) {
+                                lastReportedProgress = pct;
+                                dispatchUpdateProgress("downloading", pct, versionName, "");
+                            }
+                        }
+                    }
+                    out.getFD().sync();
+                }
+
+                if (!partFile.exists() || partFile.length() < 100000L) {
+                    throw new IOException("Downloaded APK appears incomplete.");
+                }
+                if (finalFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    finalFile.delete();
+                }
+                if (!partFile.renameTo(finalFile)) {
+                    throw new IOException("Could not prepare update package.");
+                }
+
+                dispatchUpdateProgress("downloading", 100, versionName, "");
+                runOnUiThread(() -> {
+                    isDownloadingUpdate = false;
+                    if (!canRequestPackageInstallsCompat()) {
+                        pendingInstallApkFile = finalFile;
+                        dispatchUpdateProgress("permission_required", 100, versionName, "");
+                        launchUnknownAppSourcesSettings();
+                    } else {
+                        dispatchUpdateProgress("installing", 100, versionName, "");
+                        launchApkInstaller(finalFile);
+                    }
+                });
+            } catch (Exception e) {
+                isDownloadingUpdate = false;
+                if (partFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    partFile.delete();
+                }
+                dispatchUpdateProgress("error", 0, versionName,
+                        e.getMessage() != null ? e.getMessage() : "Update download failed.");
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+        });
+    }
+
+    private void launchApkInstaller(File apkFile) {
+        try {
+            Uri apkUri = FileProvider.getUriForFile(
+                    this,
+                    getApplicationContext().getPackageName() + ".fileprovider",
+                    apkFile
+            );
+            Intent installIntent = new Intent(Intent.ACTION_VIEW);
+            installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(installIntent);
+        } catch (Exception e) {
+            dispatchUpdateProgress("error", 0, "",
+                    "Could not open Android installer. Try downloading from browser.");
+        }
+    }
+
+    private void fetchLatestReleaseManifestFromGitHub() {
+        if (!isNetworkAvailable()) return;
+        backgroundExecutor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                conn = openConnectionWithRedirects(GITHUB_RELEASE_MANIFEST_URL, 10000);
+                if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return;
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        sb.append(line);
+                    }
+                }
+                String jsonStr = sb.toString().trim();
+                if (jsonStr.startsWith("{")) {
+                    // Validate JSON before forwarding
+                    new JSONObject(jsonStr);
+                    deliverUpdateManifestToWeb(jsonStr);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+        });
+    }
+
+    private void deliverUpdateManifestToWeb(String manifestJson) {
+        if (manifestJson == null || manifestJson.isEmpty()) return;
+        pendingUpdateManifestJson = manifestJson;
+        if (webView == null || !isPageLoaded) return;
+        String js = "if(window.__onNativeAppUpdateManifest){window.__onNativeAppUpdateManifest(" + manifestJson + ");}";
+        webView.post(() -> {
+            webView.evaluateJavascript(js, null);
+            pendingUpdateManifestJson = null;
+        });
     }
 
     private void launchGoogleSignIn() {
@@ -558,6 +879,9 @@ public class MainActivity extends AppCompatActivity {
         } else if (pendingAuthError != null) {
             deliverGoogleAuthErrorToWeb(pendingAuthError);
         }
+        if (pendingUpdateManifestJson != null) {
+            deliverUpdateManifestToWeb(pendingUpdateManifestJson);
+        }
     }
 
     private boolean isInternalHost(String host) {
@@ -596,6 +920,7 @@ public class MainActivity extends AppCompatActivity {
             }
             CookieManager.getInstance().flush();
             flushPendingAuthResult();
+            fetchLatestReleaseManifestFromGitHub();
         }
 
         @Override
@@ -805,10 +1130,17 @@ public class MainActivity extends AppCompatActivity {
             webView.onResume();
             updateWebViewCacheMode(isNetworkAvailable());
         }
+        if (pendingInstallApkFile != null && pendingInstallApkFile.exists() && canRequestPackageInstallsCompat()) {
+            File fileToInstall = pendingInstallApkFile;
+            pendingInstallApkFile = null;
+            dispatchUpdateProgress("installing", 100, "", "");
+            launchApkInstaller(fileToInstall);
+        }
     }
 
     @Override
     protected void onDestroy() {
+        backgroundExecutor.shutdownNow();
         if (networkCallback != null) {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
             if (cm != null) {

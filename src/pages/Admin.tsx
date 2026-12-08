@@ -93,6 +93,7 @@ import { VerificationRequest, NewsletterCampaign } from '../types';
 import { notificationService } from '../services/notificationService';
 import { videoService } from '../services/videoService';
 import { GrievanceManagement } from '../components/admin/GrievanceManagement';
+import { AppUpdateManager } from '../components/admin/AppUpdateManager';
 import { CreatorStudio } from './Studio';
 
 type AdminSection = 
@@ -1567,6 +1568,7 @@ export const AdminPanel: React.FC = () => {
         { id: 'trash', label: 'Trash Vault', icon: Archive },
         { id: 'newsletter', label: 'Newsletter & Tips', icon: Mail },
         { id: 'tools', label: 'Platform Tools', icon: Wrench },
+        { id: 'mobile_api', label: 'Mobile App & APK', icon: Smartphone, tag: 'APK' },
         { id: 'firebase_edit', label: 'Firebase Live Editor', icon: Database, tag: 'Live' },
       ],
     },
@@ -1661,7 +1663,10 @@ export const AdminPanel: React.FC = () => {
     design: { title: 'Design', subtitle: 'Design preferences.' },
     pages: { title: 'Pages', subtitle: 'Static pages.' },
     sitemap: { title: 'Sitemap', subtitle: 'Sitemap index.' },
-    mobile_api: { title: 'Mobile API', subtitle: 'Mobile API configuration.' },
+    mobile_api: {
+      title: 'Mobile App & APK Updates',
+      subtitle: 'Manage Android APK version rollout, release notes, and mandatory in-app updates.',
+    },
     backup: { title: 'Backup', subtitle: 'Backup snapshots.' },
     system_status: { title: 'System Status', subtitle: 'Runtime health.' },
     changelogs: { title: 'Changelogs', subtitle: 'Release notes.' },
@@ -4845,6 +4850,11 @@ export const AdminPanel: React.FC = () => {
                   }}
                 />
               </div>
+            )}
+
+            {/* SECTION: MOBILE APP & APK UPDATES */}
+            {activeSection === 'mobile_api' && (
+              <AppUpdateManager addToast={addToast} />
             )}
 
             {/* SECTION: SOUND LIBRARY MANAGER */}

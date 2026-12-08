@@ -115,10 +115,11 @@ self.addEventListener('fetch', (event) => {
   // CRITICAL: Cache only same-origin static assets
   const isSameOrigin = url.origin === self.location.origin;
 
-  // Never intercept sitemaps, robots.txt, or search verification files
+  // Never intercept sitemaps, robots.txt, version manifest, or search verification files
   const isCrawlerOrVerificationFile =
     url.pathname.endsWith('.xml') ||
     url.pathname === '/robots.txt' ||
+    url.pathname === '/app-version.json' ||
     /^\/google[a-z0-9]+\.html$/i.test(url.pathname);
 
   // CRITICAL: Never cache requests whose URL contains '/users/' responses, firebase auth, or auth state

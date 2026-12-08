@@ -4,6 +4,7 @@ import { AppShell } from './components/AppShell';
 import { useRouter } from './hooks/useRouter';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AndroidOAuthBridge } from './components/AndroidOAuthBridge';
+import { AppUpdateModal } from './components/AppUpdateModal';
 import { ShareModal } from './components/ShareModal';
 import {
   ROUTE_SEO_META,
@@ -540,6 +541,7 @@ export default function App() {
   return (
     <AppProvider>
       <MainAppContent />
+      <AppUpdateModal />
       <ShareModal />
     </AppProvider>
   );

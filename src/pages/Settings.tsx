@@ -48,7 +48,8 @@ import {
   HardDrive,
   Terminal,
   AlertCircle,
-  Lock
+  Lock,
+  RefreshCw
 } from 'lucide-react';
 import { payoutService } from '../services/payoutService';
 import { WithdrawalRequest, Video, VerificationRequest } from '../types';
@@ -58,6 +59,14 @@ import { useTranslation, LanguageCode } from '../i18n';
 import { adminConfigService } from '../services/adminConfigService';
 import { isUserVerified } from '../utils/userUtils';
 import { verificationService } from '../services/verificationService';
+import {
+  AndroidAppUpdateConfig,
+  CHECK_APP_UPDATE_EVENT,
+  fetchLatestApkReleaseInfo,
+  getInstalledAndroidAppInfo,
+  isUpdateAvailable,
+  triggerApkInstall,
+} from '../services/appUpdateService';
 
 interface SettingsProps {
   initialTab?: 
@@ -214,6 +223,8 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
   const [isPwaInstalled, setIsPwaInstalled] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [installedAppInfo] = useState(() => getInstalledAndroidAppInfo());
+  const [releaseInfo, setReleaseInfo] = useState<AndroidAppUpdateConfig | null>(null);
 
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
@@ -290,7 +301,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
       setIsPwaInstalled(true);
     }
 
-    // Load custom APK URL from adminConfigService or localStorage
+    // Load custom APK URL & live Android release manifest
     adminConfigService.load().then((cfg) => {
       if (cfg && cfg.customApkUrl) {
         setCustomApkUrl(cfg.customApkUrl);
@@ -299,6 +310,10 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
         if (local) setCustomApkUrl(local);
       }
     }).catch(console.warn);
+
+    fetchLatestApkReleaseInfo()
+      .then((info) => setReleaseInfo(info))
+      .catch(() => {});
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
@@ -2951,56 +2966,131 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           {/* ====================================================== */}
           {/* TAB: APP DOWNLOAD (OFFICIAL ANDROID RELEASE APK ONLY)   */}
           {/* ====================================================== */}
-          {activeTab === 'app_download' && (
-            <div className="max-w-xl mx-auto py-8 sm:py-12 flex flex-col items-center text-center space-y-6">
-              
-              {/* Clean App Icon */}
-              <div className="relative">
-                <img 
-                  src="/icon-192.png" 
-                  alt="SocialIndia App" 
-                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl shadow-xl border-2 border-slate-200 dark:border-slate-700 bg-white object-cover"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = '/apple-touch-icon.png';
-                  }}
-                />
-                <span className="absolute -bottom-2 -right-2 px-2.5 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black uppercase tracking-wider shadow-sm">
-                  v1.0.0
-                </span>
+          {activeTab === 'app_download' && (() => {
+            const latestVersionName = releaseInfo?.latestVersionName || '2.0.0';
+            const latestVersionCode = releaseInfo?.latestVersionCode || 10;
+            const resolvedApkUrl =
+              customApkUrl.trim() || releaseInfo?.apkUrl || DEFAULT_RELEASE_APK_URL;
+            const hasUpdate =
+              installedAppInfo.isAndroidApk &&
+              isUpdateAvailable(installedAppInfo.versionCode, releaseInfo, true);
+
+            return (
+              <div className="max-w-xl mx-auto py-8 sm:py-12 flex flex-col items-center text-center space-y-6">
+                {/* Clean App Icon */}
+                <div className="relative">
+                  <img
+                    src="/icon-192.png"
+                    alt="SocialIndia App"
+                    className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl shadow-xl border-2 border-slate-200 dark:border-slate-700 bg-white object-cover"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = '/apple-touch-icon.png';
+                    }}
+                  />
+                  <span className="absolute -bottom-2 -right-2 px-2.5 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black tracking-wider shadow-sm">
+                    v{latestVersionName}
+                  </span>
+                </div>
+
+                {/* Title & Description */}
+                <div className="space-y-2">
+                  <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+                    {installedAppInfo.isAndroidApk
+                      ? isHindi
+                        ? 'SocialIndia ऐप अपडेट'
+                        : 'SocialIndia App Updates'
+                      : isHindi
+                        ? 'सोशलइंडिया ऐप डाउनलोड करें'
+                        : 'Download SocialIndia App'}
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-semibold max-w-md mx-auto leading-relaxed">
+                    {installedAppInfo.isAndroidApk
+                      ? isHindi
+                        ? `आपका इंस्टॉल वर्शन: v${installedAppInfo.versionName} (Build ${installedAppInfo.versionCode}) • लेटेस्ट: v${latestVersionName} (Build ${latestVersionCode})`
+                        : `Installed: v${installedAppInfo.versionName} (Build ${installedAppInfo.versionCode}) • Latest: v${latestVersionName} (Build ${latestVersionCode})`
+                      : isHindi
+                        ? 'यहाँ से आप सोशलइंडिया का आधिकारिक रिलीज़ एपीके (Release APK) डाउनलोड कर सकते हैं।'
+                        : 'Download the official SocialIndia Release APK for your Android phone.'}
+                  </p>
+                </div>
+
+                {releaseInfo?.releaseNotes && (
+                  <div className="w-full max-w-sm rounded-2xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.08] px-4 py-3 text-left text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    <p className="font-bold text-[10px] uppercase tracking-wider text-slate-400 mb-1">
+                      {isHindi ? `नए फीचर्स (v${latestVersionName})` : `What's new in v${latestVersionName}`}
+                    </p>
+                    <p>{releaseInfo.releaseNotes}</p>
+                  </div>
+                )}
+
+                {/* Release APK Direct Download / In-App Update Button */}
+                <div className="w-full max-w-sm pt-2 space-y-3">
+                  {installedAppInfo.isAndroidApk ? (
+                    <>
+                      {hasUpdate ? (
+                        <button
+                          type="button"
+                          onClick={() => triggerApkInstall(resolvedApkUrl, latestVersionName)}
+                          className="w-full py-4 px-6 bg-[#065fd4] hover:bg-[#0552b5] text-white font-black text-sm sm:text-base rounded-2xl shadow-xl shadow-blue-500/25 flex items-center justify-center gap-3 cursor-pointer active:scale-95 transition-all text-center"
+                        >
+                          <Download className="w-5 h-5 stroke-[2.5]" />
+                          <span>
+                            {isHindi
+                              ? `ऐप अपडेट करें (v${latestVersionName})`
+                              : `Update App to v${latestVersionName}`}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => window.dispatchEvent(new CustomEvent(CHECK_APP_UPDATE_EVENT))}
+                          className="w-full py-4 px-6 bg-[#2563EB] hover:bg-blue-700 text-white font-black text-sm sm:text-base rounded-2xl shadow-xl shadow-blue-500/25 flex items-center justify-center gap-3 cursor-pointer active:scale-95 transition-all text-center"
+                        >
+                          <RefreshCw className="w-5 h-5 stroke-[2.5]" />
+                          <span>{isHindi ? 'नया अपडेट चेक करें' : 'Check for Updates'}</span>
+                        </button>
+                      )}
+
+                      <a
+                        href={resolvedApkUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>
+                          {isHindi
+                            ? 'सीधा APK डाउनलोड लिंक खोलें'
+                            : 'Download Release APK directly'}
+                        </span>
+                      </a>
+                    </>
+                  ) : (
+                    <a
+                      href={resolvedApkUrl}
+                      download={`SocialIndia-v${latestVersionName}.apk`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full py-4 px-6 bg-[#2563EB] hover:bg-blue-700 text-white font-black text-sm sm:text-base rounded-2xl shadow-xl shadow-blue-500/25 flex items-center justify-center gap-3 cursor-pointer active:scale-95 transition-all text-center"
+                    >
+                      <Download className="w-5 h-5 stroke-[2.5]" />
+                      <span>
+                        {isHindi
+                          ? `रिलीज़ एपीके डाउनलोड करें (v${latestVersionName})`
+                          : `Download Release APK (v${latestVersionName})`}
+                      </span>
+                    </a>
+                  )}
+
+                  <p className="text-[11px] text-slate-400 font-medium">
+                    {isHindi
+                      ? `आधिकारिक वर्शन v${latestVersionName} • Android 7.0+ के लिए`
+                      : `Official Release v${latestVersionName} • Android 7.0+`}
+                  </p>
+                </div>
               </div>
-
-              {/* Title & Description */}
-              <div className="space-y-2">
-                <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-                  {isHindi ? 'सोशलइंडिया ऐप डाउनलोड करें' : 'Download SocialIndia App'}
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-semibold max-w-md mx-auto leading-relaxed">
-                  {isHindi 
-                    ? 'यहाँ से आप सोशलइंडिया का आधिकारिक रिलीज़ एपीके (Release APK) डाउनलोड कर सकते हैं।' 
-                    : 'Download the official SocialIndia Release APK for your Android phone.'}
-                </p>
-              </div>
-
-              {/* Release APK Direct Download Button */}
-              <div className="w-full max-w-sm pt-2 space-y-3">
-                <a
-                  href={customApkUrl.trim() || DEFAULT_RELEASE_APK_URL}
-                  download="SocialIndia.apk"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full py-4 px-6 bg-[#2563EB] hover:bg-blue-700 text-white font-black text-sm sm:text-base rounded-2xl shadow-xl shadow-blue-500/25 flex items-center justify-center gap-3 cursor-pointer active:scale-95 transition-all text-center"
-                >
-                  <Download className="w-5 h-5 stroke-[2.5]" />
-                  <span>{isHindi ? 'रिलीज़ एपीके डाउनलोड करें' : 'Download Release APK'}</span>
-                </a>
-
-                <p className="text-[11px] text-slate-400 font-medium">
-                  {isHindi ? 'आधिकारिक वर्शन • Android 7.0+ के लिए' : 'Official Release APK • Android 7.0+'}
-                </p>
-              </div>
-
-            </div>
-          )}
+            );
+          })()}
 
           {/* ====================================================== */}
           {/* TAB: LANGUAGE SELECTION                                */}

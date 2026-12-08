@@ -24,17 +24,21 @@ export const adminConfigService = {
     return local;
   },
 
-  // Settings save karo — localStorage (turant) + Firestore (permanent)
+  // Settings save karo — localStorage (turant) + Firestore (permanent merge)
   async save(settings: Record<string, any>): Promise<boolean> {
+    const updatedAt = new Date().toISOString();
+    let merged: Record<string, any> = { ...settings, updatedAt };
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify(settings));
+      const existing = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+      merged = { ...existing, ...settings, updatedAt };
+      localStorage.setItem(LS_KEY, JSON.stringify(merged));
     } catch { /* ignore */ }
 
     try {
       await setDoc(doc(db, 'adminSettings', 'site'), {
         ...settings,
-        updatedAt: new Date().toISOString()
-      });
+        updatedAt
+      }, { merge: true });
       return true;
     } catch (e) {
       console.warn('Firestore settings save failed, saved locally only:', e);

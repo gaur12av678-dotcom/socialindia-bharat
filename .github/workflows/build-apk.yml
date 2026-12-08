@@ -2,6 +2,26 @@ name: Build SocialIndia APK
 
 on:
   workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Optional custom versionName (e.g. 2.5.0). Leave empty for auto 2.<run_number>.0'
+        required: false
+        type: string
+      min_supported_version_code:
+        description: 'Minimum versionCode allowed without mandatory update (default 1)'
+        required: false
+        default: '1'
+        type: string
+      force_update:
+        description: 'Force mandatory update prompt for older APKs'
+        required: false
+        default: false
+        type: boolean
+      release_notes:
+        description: 'What is new in this APK release'
+        required: false
+        default: 'Performance improvements, bug fixes, and the latest SocialIndia features.'
+        type: string
   push:
     branches: [main, master, copilot/fix-android-google-signin]
 
@@ -76,6 +96,20 @@ jobs:
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
 
+      - name: Compute Dynamic APK Version
+        id: app_version
+        run: |
+          VERSION_CODE=$((10 + GITHUB_RUN_NUMBER))
+          INPUT_NAME="${{ github.event.inputs.version_name }}"
+          if [ -n "$INPUT_NAME" ]; then
+            VERSION_NAME="$INPUT_NAME"
+          else
+            VERSION_NAME="2.${GITHUB_RUN_NUMBER}.0"
+          fi
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "Building SocialIndia APK v${VERSION_NAME} (versionCode=${VERSION_CODE})"
+
       - name: Make Gradlew Executable
         run: chmod +x ./gradlew || true
 
@@ -83,11 +117,13 @@ jobs:
         run: |
           ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
           test -f app/build/outputs/apk/release/app-release.apk
-          echo "Release APK built and signed by the configured persistent keystore."
+          echo "Release APK v${{ steps.app_version.outputs.version_name }} (${{ steps.app_version.outputs.version_code }}) built and signed."
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/socialindia.keystore
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_VERSION_CODE: ${{ steps.app_version.outputs.version_code }}
+          ANDROID_VERSION_NAME: ${{ steps.app_version.outputs.version_name }}
 
       - name: Extract & Show APK SHA-1 / SHA-256 Fingerprints
         id: certs
@@ -160,17 +196,46 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
 
+      - name: Generate Release Version Manifest
+        run: |
+          python3 - <<'PY'
+          import json, os, datetime
+          manifest = {
+              "latestVersionCode": int(os.environ["VERSION_CODE"]),
+              "latestVersionName": os.environ["VERSION_NAME"],
+              "minSupportedVersionCode": int(os.environ.get("MIN_SUPPORTED") or 1),
+              "forceUpdate": os.environ.get("FORCE_UPDATE", "false").lower() == "true",
+              "releaseNotes": os.environ.get("RELEASE_NOTES") or "Performance improvements and latest updates.",
+              "apkUrl": f"https://github.com/{os.environ['REPO']}/releases/download/latest-apk/app-release.apk",
+              "sha256": os.environ.get("APK_SHA256", ""),
+              "publishedAt": datetime.datetime.utcnow().isoformat() + "Z",
+          }
+          os.makedirs("app/build/outputs/apk/release", exist_ok=True)
+          with open("app/build/outputs/apk/release/version.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+          print(json.dumps(manifest, indent=2))
+          PY
+        env:
+          VERSION_CODE: ${{ steps.app_version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.app_version.outputs.version_name }}
+          MIN_SUPPORTED: ${{ github.event.inputs.min_supported_version_code || '1' }}
+          FORCE_UPDATE: ${{ github.event.inputs.force_update || 'false' }}
+          RELEASE_NOTES: ${{ github.event.inputs.release_notes || 'Performance improvements, offline YouTube-style mode, and the latest SocialIndia updates.' }}
+          REPO: ${{ github.repository }}
+          APK_SHA256: ${{ steps.certs.outputs.sha256 }}
+
       - name: Publish to GitHub Releases (Direct Download - No Quota Limit)
         uses: softprops/action-gh-release@v2
         continue-on-error: true
         with:
           tag_name: latest-apk
-          name: "SocialIndia Android APK (Latest Build)"
+          name: "SocialIndia Android APK v${{ steps.app_version.outputs.version_name }} (Build ${{ steps.app_version.outputs.version_code }})"
           body: |
-            Automated Android build from commit ${{ github.sha }}.
+            Automated Android build **v${{ steps.app_version.outputs.version_name }}** (versionCode `${{ steps.app_version.outputs.version_code }}`) from commit ${{ github.sha }}.
             
             - **Release APK:** `app-release.apk`
             - **Debug APK:** `app-debug.apk`
+            - **Version Manifest:** `version.json`
             - **SHA-1:** `${{ steps.certs.outputs.sha1 }}`
             - **SHA-256:** `${{ steps.certs.outputs.sha256 }}`
           draft: false
@@ -178,6 +243,7 @@ jobs:
           files: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/version.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
