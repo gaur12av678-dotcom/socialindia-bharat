@@ -531,8 +531,13 @@ export const Home: React.FC = () => {
     return [];
   });
 
-  const [loading, setLoading] = useState(() => !(masterVideosRef.current.length > 0 || initialAllCached.length > 0 || persistentRankedVideos.length > 0));
+  const [loading, setLoading] = useState(() =>
+    typeof navigator !== 'undefined' && !navigator.onLine
+      ? false
+      : !(masterVideosRef.current.length > 0 || initialAllCached.length > 0 || persistentRankedVideos.length > 0)
+  );
   const [loadingShorts, setLoadingShorts] = useState(() => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
     if (persistentHomeShorts && persistentHomeShorts.length > 0) return false;
     if (initialCachedShorts.length > 0) return false;
     return true;
@@ -559,15 +564,28 @@ export const Home: React.FC = () => {
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
 
   useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (masterVideosRef.current.length === 0 || shorts.length === 0) {
+        void fetchHomeVideos(true);
+        void fetchHomeShorts(true);
+      }
+      if (activeAds.length === 0) {
+        adService.getActiveAds(5).then(setActiveAds).catch(() => {});
+      }
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      setLoading(false);
+      setLoadingShorts(false);
+    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
+  }, [shorts.length, activeAds.length]);
 
   // Mobile Pull-to-Refresh Gesture States
   const [pullDistance, setPullDistance] = useState(0);
@@ -639,6 +657,7 @@ export const Home: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     adService.getActiveAds(5).then(setActiveAds).catch(console.warn);
   }, []);
 
@@ -667,13 +686,22 @@ export const Home: React.FC = () => {
     });
     persistentRankedVideos = ranked;
     setVideos(ranked);
-    setLoading(cat !== 'All' && instantFiltered.length === 0);
+    setLoading(
+      cat !== 'All' &&
+      instantFiltered.length === 0 &&
+      (typeof navigator === 'undefined' || navigator.onLine)
+    );
   };
 
   const selectedCategoryRef = useRef(selectedCategory);
   selectedCategoryRef.current = selectedCategory;
 
   const fetchHomeVideos = async (forceFresh = false) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setLoading(false);
+      return;
+    }
+
     const hadCachedBeforeFetch = masterVideosRef.current.length > 0;
 
     // If videos are already loaded in memory from network in this session and user is not pulling to refresh, do not re-fetch!
@@ -921,6 +949,11 @@ export const Home: React.FC = () => {
   };
 
   const fetchHomeShorts = async (forceFresh = false) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setLoadingShorts(false);
+      return;
+    }
+
     const hadCachedShorts = Boolean(persistentHomeShorts && persistentHomeShorts.length > 0);
     if (
       hadCachedShorts &&
@@ -982,6 +1015,12 @@ export const Home: React.FC = () => {
   // YouTube-style feed refresh handler
   const handleRefreshFeed = async (_showToast = false) => {
     if (isRefreshing) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setPullDistance(0);
+      setIsPulling(false);
+      addToast(isHindi ? 'आप ऑफ़लाइन हैं। अपना कनेक्शन जांचें।' : "You're offline. Check your connection.", 'info');
+      return;
+    }
     setIsRefreshing(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     persistentHomeScrollY = 0;
@@ -1106,7 +1145,14 @@ export const Home: React.FC = () => {
         setLoading(false);
       } else {
         setVideos([]);
-        setLoading(true);
+        setLoading(typeof navigator === 'undefined' || navigator.onLine);
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setIsLoadingMoreVideos(false);
+        return () => {
+          cancelled = true;
+        };
       }
 
       const loadSelectedCategory = async () => {
@@ -1153,7 +1199,7 @@ export const Home: React.FC = () => {
           }
         } catch (err) {
           console.error('Category video loading failed:', err);
-          if (!cancelled) {
+          if (!cancelled && (typeof navigator === 'undefined' || navigator.onLine)) {
             addToast(
               isHindi ? 'इस श्रेणी के वीडियो लोड नहीं हो सके।' : 'Could not load videos for this category.',
               'error'

@@ -154,7 +154,7 @@ export const MobileMenu: React.FC = () => {
       setHistoryLoading(false);
     } else {
       setHistoryItems([]);
-      setHistoryLoading(true);
+      setHistoryLoading(typeof navigator === 'undefined' || navigator.onLine);
     }
 
     if (!currentUser?.uid) {
@@ -197,7 +197,7 @@ export const MobileMenu: React.FC = () => {
   // --------------------------------------------------------------------------
   // AUTH HYDRATING SKELETON
   // --------------------------------------------------------------------------
-  if ((appLoading && !activeUid) || (activeUid && !currentUserProfile)) {
+  if (appLoading && !currentUserProfile) {
     return (
       <div className="bg-white dark:bg-[#0f0f0f] min-h-screen pb-28 animate-pulse">
         <div className="max-w-2xl mx-auto">
@@ -297,8 +297,15 @@ export const MobileMenu: React.FC = () => {
               </button>
             </div>
 
-            {/* Support Links */}
+            {/* Support & Offline Library Links */}
             <div className="py-1 border-b border-slate-200/70 dark:border-white/[0.08]">
+              <MenuRow
+                icon={<ArrowDownToLine className="w-5 h-5 stroke-[1.75]" />}
+                label={isHindi ? 'डाउनलोड्स' : 'Downloads'}
+                subtitle={isHindi ? 'ऑफ़लाइन देखने के लिए सहेजे गए वीडियो' : 'Videos saved for offline viewing'}
+                onClick={() => navigate('downloads')}
+                insetDivider
+              />
               <MenuRow
                 icon={<HelpCircle className="w-5 h-5 stroke-[1.75]" />}
                 label={isHindi ? 'सहायता केंद्र' : 'Help & FAQ'}

@@ -1,5 +1,5 @@
 // SocialIndia Real Offline Service Worker
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const CACHE_NAME = `socialindia-shell-v${VERSION}`;
 
 // Populated automatically during Vite production build with all /assets/*.js & /assets/*.css chunks
@@ -15,19 +15,34 @@ const STATIC_ASSETS = [
   '/icon-192.png',
   '/icon-512.png',
   '/apple-touch-icon.png',
+  '/favicon.ico',
+  '/favicon-32x32.png',
+  '/favicon-48x48.png',
   '/manifest.json',
   ...BUILD_ASSETS
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return Promise.allSettled(
-        STATIC_ASSETS.map((assetUrl) =>
-          cache.add(new Request(assetUrl, { cache: 'reload' })).catch((err) => {
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const uniqueAssets = Array.from(new Set(STATIC_ASSETS));
+      await Promise.allSettled(
+        uniqueAssets.map(async (assetUrl) => {
+          try {
+            const response = await fetch(assetUrl, {
+              cache: 'reload',
+              credentials: 'same-origin'
+            });
+            if (response && response.ok) {
+              await cache.put(assetUrl, response.clone());
+              if (assetUrl === '/index.html') {
+                await cache.put('/', response.clone());
+              }
+            }
+          } catch (err) {
             console.warn('Precache skipped for:', assetUrl, err);
-          })
-        )
+          }
+        })
       );
     }).then(() => self.skipWaiting())
   );
@@ -69,9 +84,16 @@ self.addEventListener('message', (event) => {
     caches.open(CACHE_NAME).then((cache) =>
       Promise.allSettled(
         uniqueSameOriginUrls.map(async (href) => {
-          const existing = await cache.match(href);
-          if (!existing) {
-            await cache.add(href);
+          try {
+            const existing = await cache.match(href);
+            if (!existing) {
+              const res = await fetch(href, { credentials: 'same-origin' });
+              if (res && res.ok) {
+                await cache.put(href, res);
+              }
+            }
+          } catch {
+            // Ignore transient warmup failures
           }
         })
       )
@@ -83,7 +105,12 @@ self.addEventListener('fetch', (event) => {
   // Only handle GET requests
   if (event.request.method !== 'GET') return;
 
-  const url = new URL(event.request.url);
+  let url;
+  try {
+    url = new URL(event.request.url);
+  } catch {
+    return;
+  }
 
   // CRITICAL: Cache only same-origin static assets
   const isSameOrigin = url.origin === self.location.origin;
@@ -106,7 +133,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Always bypass HTTP cache for HTML/navigation so updates deploy immediately
   const isHtmlNavigation =
     event.request.mode === 'navigate' ||
     url.pathname === '/' ||
@@ -145,14 +171,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  const fetchRequest = isHtmlNavigation
-    ? new Request(event.request, { cache: 'no-cache' })
-    : event.request;
-
-  // Network First, Fallback to Cache for same-origin app shell & navigation
+  // Network First, Fallback to Cache for same-origin app shell & SPA navigations.
+  // NOTE: Never pass RequestInit to `new Request(event.request, init)` when `mode === 'navigate'`,
+  // because Chromium/WebView throws TypeError synchronously. Fetch `url.href` safely inside respondWith.
   event.respondWith(
-    fetch(fetchRequest)
-      .then((networkResponse) => {
+    (async () => {
+      try {
+        const networkResponse = isHtmlNavigation
+          ? await fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' })
+          : await fetch(event.request);
+
         const contentType = networkResponse.headers.get('content-type') || '';
         const isSpaHtmlFallbackForAsset = isScriptOrStyle && contentType.includes('text/html');
 
@@ -162,32 +190,37 @@ self.addEventListener('fetch', (event) => {
           networkResponse.type === 'basic' &&
           !isSpaHtmlFallbackForAsset
         ) {
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(url.href, networkResponse.clone());
+          if (isHtmlNavigation && contentType.includes('text/html')) {
+            await cache.put('/index.html', networkResponse.clone());
+            await cache.put('/', networkResponse.clone());
+          }
         }
         return networkResponse;
-      })
-      .catch(async () => {
-        // When completely offline, serve from cache
-        const cachedResponse = await caches.match(event.request, { ignoreSearch: isHtmlNavigation });
+      } catch {
+        const cachedResponse =
+          (await caches.match(url.href, { ignoreSearch: isHtmlNavigation })) ||
+          (await caches.match(event.request, { ignoreSearch: isHtmlNavigation }));
         if (cachedResponse) {
           return cachedResponse;
         }
 
-        // SPA fallback for navigations when offline
-        if (event.request.mode === 'navigate') {
+        if (isHtmlNavigation) {
           const fallback =
             (await caches.match('/index.html', { ignoreSearch: true })) ||
-            (await caches.match('/', { ignoreSearch: true }));
-          if (fallback) return fallback;
+            (await caches.match('/', { ignoreSearch: true })) ||
+            (await caches.match('/downloads', { ignoreSearch: true }));
+          if (fallback) {
+            return fallback;
+          }
         }
 
         return new Response('Offline: SocialIndia is running offline. Open Downloads to watch your saved videos.', {
           status: 503,
           headers: { 'Content-Type': 'text/plain' }
         });
-      })
+      }
+    })()
   );
 });

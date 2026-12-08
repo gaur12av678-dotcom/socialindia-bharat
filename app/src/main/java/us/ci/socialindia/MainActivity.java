@@ -43,6 +43,9 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+import androidx.webkit.ServiceWorkerControllerCompat;
+import androidx.webkit.ServiceWorkerWebSettingsCompat;
+import androidx.webkit.WebViewFeature;
 
 import com.google.android.gms.auth.api.signin.GoogleSignIn;
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
@@ -70,7 +73,7 @@ public class MainActivity extends AppCompatActivity {
     private SwipeRefreshLayout swipeRefreshLayout;
     private ProgressBar progressBar;
     private FrameLayout fullscreenContainer;
-    private LinearLayout layoutError;
+    private ViewGroup layoutError;
     private Button btnRetry;
 
     // Fullscreen video playback state
@@ -207,7 +210,10 @@ public class MainActivity extends AppCompatActivity {
                 swipeRefreshLayout.setRefreshing(false);
                 updateWebViewCacheMode(false);
                 if (webView != null) {
-                    webView.evaluateJavascript("window.dispatchEvent(new Event('socialindia:downloads_changed'));", null);
+                    webView.evaluateJavascript(
+                            "window.dispatchEvent(new Event('offline'));window.dispatchEvent(new Event('socialindia:downloads_changed'));",
+                            null
+                    );
                 }
             }
         });
@@ -219,7 +225,7 @@ public class MainActivity extends AppCompatActivity {
                 updateWebViewCacheMode(true);
                 webView.loadUrl(TARGET_URL);
             } else {
-                Toast.makeText(MainActivity.this, R.string.error_desc, Toast.LENGTH_SHORT).show();
+                Toast.makeText(MainActivity.this, R.string.still_offline, Toast.LENGTH_SHORT).show();
             }
         });
 
@@ -267,6 +273,20 @@ public class MainActivity extends AppCompatActivity {
         webSettings.setJavaScriptCanOpenWindowsAutomatically(true);
         webSettings.setSupportMultipleWindows(false);
         webSettings.setCacheMode(isNetworkAvailable() ? WebSettings.LOAD_DEFAULT : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+
+        // Configure Service Worker settings explicitly for offline WebView support
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)) {
+            ServiceWorkerWebSettingsCompat swSettings = ServiceWorkerControllerCompat.getInstance().getServiceWorkerWebSettings();
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_CONTENT_ACCESS)) {
+                swSettings.setAllowContentAccess(true);
+            }
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_FILE_ACCESS)) {
+                swSettings.setAllowFileAccess(true);
+            }
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_CACHE_MODE)) {
+                swSettings.setCacheMode(WebSettings.LOAD_DEFAULT);
+            }
+        }
 
         // Mixed Content
         webSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
@@ -390,7 +410,8 @@ public class MainActivity extends AppCompatActivity {
         return capabilities != null && (
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET));
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN));
     }
 
     private boolean checkFileExists(Uri uri) {
@@ -570,6 +591,9 @@ public class MainActivity extends AppCompatActivity {
             isPageLoaded = true;
             progressBar.setVisibility(View.GONE);
             swipeRefreshLayout.setRefreshing(false);
+            if (url != null && !url.startsWith("chrome-error://")) {
+                hideErrorView();
+            }
             CookieManager.getInstance().flush();
             flushPendingAuthResult();
         }
@@ -580,7 +604,9 @@ public class MainActivity extends AppCompatActivity {
             if (request.isForMainFrame()) {
                 progressBar.setVisibility(View.GONE);
                 swipeRefreshLayout.setRefreshing(false);
-                if (!isPageLoaded && !isNetworkAvailable()) {
+                Uri uri = request.getUrl();
+                boolean isInternalRequest = uri != null && isInternalHost(uri.getHost());
+                if (isInternalRequest && !isPageLoaded && !isNetworkAvailable()) {
                     showErrorView();
                 }
             }

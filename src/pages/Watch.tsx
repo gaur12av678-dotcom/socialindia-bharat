@@ -272,10 +272,25 @@ export const Watch: React.FC = () => {
   // Active User-Sponsored Ads & Global Video Ads Configuration
   const [activeAds, setActiveAds] = useState<AdCampaign[]>([]);
   const [videoAdsConfig, setVideoAdsConfig] = useState<VideoAdsConfig | null>(null);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
 
   useEffect(() => {
-    adService.getActiveAds(5).then(setActiveAds).catch(console.warn);
-    adminService.getVideoAdsConfig().then(setVideoAdsConfig).catch(() => {});
+    const handleOnline = () => {
+      setIsOnline(true);
+      adService.getActiveAds(5).then(setActiveAds).catch(() => {});
+      adminService.getVideoAdsConfig().then(setVideoAdsConfig).catch(() => {});
+    };
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      adService.getActiveAds(5).then(setActiveAds).catch(console.warn);
+      adminService.getVideoAdsConfig().then(setVideoAdsConfig).catch(() => {});
+    }
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
   }, []);
 
   // Listen for live broadcast completion to transition to normal recorded video immediately
@@ -642,7 +657,11 @@ export const Watch: React.FC = () => {
         ? []
         : commentService.getCachedComments(videoId, cached?.creatorId === currentUser?.uid);
       setComments(initialCachedComments);
-      setCommentsLoading(cached?.commentsMode !== 'disabled' && initialCachedComments.length === 0);
+      setCommentsLoading(
+        cached?.commentsMode !== 'disabled' &&
+        initialCachedComments.length === 0 &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      );
 
       if (cached) {
         setVideo(cached);
@@ -736,29 +755,36 @@ export const Watch: React.FC = () => {
             if (!isMounted) return;
             const offlinePool: Video[] = allDownloads
               .filter((d) => !d.isShort && d.videoId !== videoId)
-              .map((d) => ({
-                videoId: d.videoId,
-                title: d.title,
-                description: d.description || '',
-                videoUrl: d.videoUrl || '',
-                thumbnailUrl: d.thumbnailUrl || '',
-                duration: d.duration || 0,
-                creatorId: d.creatorId,
-                creatorUsername: d.creatorUsername,
-                creatorDisplayName: d.creatorDisplayName,
-                creatorPhotoURL: d.creatorPhotoURL,
-                category: d.category || 'General',
-                tags: [],
-                visibility: 'public',
-                viewsCount: 0,
-                likesCount: 0,
-                commentsCount: 0,
-                sharesCount: 0,
-                isShort: false,
-                status: 'published',
-                createdAt: d.downloadedAt,
-                updatedAt: d.downloadedAt
-              }));
+              .map((d) => {
+                let thumbUrl = d.thumbnailUrl || '';
+                if (d.thumbnailBlob) {
+                  thumbUrl = URL.createObjectURL(d.thumbnailBlob);
+                  offlineBlobUrlsRef.current.push(thumbUrl);
+                }
+                return {
+                  videoId: d.videoId,
+                  title: d.title,
+                  description: d.description || '',
+                  videoUrl: d.videoUrl || '',
+                  thumbnailUrl: thumbUrl,
+                  duration: d.duration || 0,
+                  creatorId: d.creatorId,
+                  creatorUsername: d.creatorUsername,
+                  creatorDisplayName: d.creatorDisplayName,
+                  creatorPhotoURL: d.creatorPhotoURL,
+                  category: d.category || 'General',
+                  tags: [],
+                  visibility: 'public',
+                  viewsCount: 0,
+                  likesCount: 0,
+                  commentsCount: 0,
+                  sharesCount: 0,
+                  isShort: false,
+                  status: 'published',
+                  createdAt: d.downloadedAt,
+                  updatedAt: d.downloadedAt
+                };
+              });
             if (offlinePool.length > 0) {
               setCandidateVideoPool(offlinePool);
             }
@@ -2387,7 +2413,9 @@ export const Watch: React.FC = () => {
               </div>
             ) : comments.length === 0 ? (
               <p className="text-xs text-slate-400 dark:text-[#94A3B8] py-6 text-center font-medium">
-                {t('be_first_comment', 'No comments yet. Be the first to share your thoughts!')}
+                {!isOnline
+                  ? (isHindi ? 'ऑफ़लाइन होने पर कमेंट्स उपलब्ध नहीं हैं।' : 'Comments are unavailable offline.')
+                  : t('be_first_comment', 'No comments yet. Be the first to share your thoughts!')}
               </p>
             ) : (
               (() => {
@@ -2978,12 +3006,13 @@ export const Watch: React.FC = () => {
           </div>
         )}
         {/* Promoted / Sponsored User Ad */}
-        {activeAds.length > 0 && (
+        {isOnline && activeAds.length > 0 && (
           <SponsoredAdCard ad={activeAds[0]} layout="sidebar" />
         )}
 
         {/* Google AdSense Watch Sidebar Banner (when Admin configured and viewer is not ad-free GoPro) */}
-        {videoAdsConfig?.enabled &&
+        {isOnline &&
+          videoAdsConfig?.enabled &&
           videoAdsConfig?.adsensePublisherId &&
           videoAdsConfig?.adsenseBannerSlotId &&
           !(videoAdsConfig?.skipForGoPro && currentUserProfile?.isPro) && (
@@ -3016,13 +3045,17 @@ export const Watch: React.FC = () => {
         </div>
 
         {/* External Native / Iframe Ad Banner (300x250 above Suggested videos) */}
-        <ExternalBannerAd
-          key={video.videoId}
-          label={isHindi ? 'विज्ञापन' : 'Advertisement'}
-        />
+        {isOnline && (
+          <ExternalBannerAd
+            key={video.videoId}
+            label={isHindi ? 'विज्ञापन' : 'Advertisement'}
+          />
+        )}
 
         <div className="px-1 pb-1 text-xs font-bold text-slate-600 dark:text-slate-300">
-          {isHindi ? 'सुझाए गए वीडियो' : 'Suggested videos'}
+          {!isOnline
+            ? (isHindi ? 'ऑफ़लाइन डाउनलोड्स' : 'Offline downloads')
+            : (isHindi ? 'सुझाए गए वीडियो' : 'Suggested videos')}
         </div>
         
         {/* Related Videos List with YouTube-style Dynamic Algorithm & Infinite Scroll */}

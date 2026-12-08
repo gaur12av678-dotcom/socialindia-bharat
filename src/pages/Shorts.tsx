@@ -862,6 +862,7 @@ export const Shorts: React.FC = () => {
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
   const [creator, setCreator] = useState<User | null>(null);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
 
   // Like & Comment drawer state
   const [isLiked, setIsLiked] = useState(false);
@@ -1193,6 +1194,22 @@ export const Shorts: React.FC = () => {
     fetchShorts();
   }, [targetShortId, scopedCreatorId]);
 
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (shorts.length === 0) {
+        void fetchShorts();
+      }
+    };
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [shorts.length, targetShortId, scopedCreatorId]);
+
   const activeShort = shorts[currentIndex];
   const isAtStart = currentIndex <= 0;
   const isAtEnd = Boolean(scopedCreatorId) && currentIndex >= Math.max(0, shorts.length - 1);
@@ -1500,6 +1517,7 @@ export const Shorts: React.FC = () => {
 
   const expandShortsQueue = async (advance = false) => {
     if (scopedCreatorId) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine && allShortsPoolRef.current.length === 0) return;
     if (isExpandingRef.current) return;
     isExpandingRef.current = true;
     try {
@@ -2719,8 +2737,16 @@ export const Shorts: React.FC = () => {
               ) : comments.length === 0 ? (
                 <div className="text-center py-20 px-6 space-y-3">
                   <MessageSquare className="w-12 h-12 text-slate-100 dark:text-slate-800 mx-auto" />
-                  <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em]">{isHindi ? 'कोई टिप्पणी नहीं' : 'Silent Zone'}</p>
-                  <p className="text-[10px] text-slate-500 font-bold">{isHindi ? 'पहली टिप्पणी करने वाले बनें!' : 'Be the first to break the silence!'}</p>
+                  <p className="text-[11px] font-black text-slate-400 uppercase tracking-[0.2em]">
+                    {!isOnline
+                      ? (isHindi ? 'ऑफ़लाइन हैं' : 'Offline')
+                      : (isHindi ? 'कोई टिप्पणी नहीं' : 'Silent Zone')}
+                  </p>
+                  <p className="text-[10px] text-slate-500 font-bold">
+                    {!isOnline
+                      ? (isHindi ? 'ऑफ़लाइन होने पर टिप्पणियां उपलब्ध नहीं हैं।' : 'Comments are unavailable offline.')
+                      : (isHindi ? 'पहली टिप्पणी करने वाले बनें!' : 'Be the first to break the silence!')}
+                  </p>
                 </div>
               ) : (
                 (() => {

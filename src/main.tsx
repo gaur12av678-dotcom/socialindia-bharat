@@ -41,6 +41,15 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((registration) => {
       registration.update().catch(() => {});
       cacheRuntimeShellUrls(registration);
+      registration.addEventListener('updatefound', () => {
+        const installing = registration.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'activated') {
+            cacheRuntimeShellUrls(registration);
+          }
+        });
+      });
       navigator.serviceWorker.ready.then((readyReg) => {
         cacheRuntimeShellUrls(readyReg);
       }).catch(() => {});

@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SocialIndia</string>
-    <string name="error_title">No Connection</string>
-    <string name="error_desc">Connect to the internet once to load SocialIndia and access your Downloads offline.</string>
-    <string name="retry">Try Again</string>
+    <string name="error_title">You\'re offline</string>
+    <string name="error_desc">Connect to the internet to browse SocialIndia. Videos you download can be watched offline anytime.</string>
+    <string name="retry">Try again</string>
+    <string name="still_offline">You\'re offline. Check your connection.</string>
+    <string name="offline_bar_text">No connection</string>
     <string name="exit_prompt">Press back again to exit</string>
     <string name="google_web_client_id" translatable="false"></string>
 </resources>
