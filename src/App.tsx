@@ -341,33 +341,32 @@ function MainAppContent() {
   // Standalone Admin Panel Workspace with Back to Main Website Header
   if (route.path === 'admin') {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-[#09090b] text-slate-900 dark:text-white flex flex-col font-sans">
+      <div className="min-h-screen bg-[#f8fafc] dark:bg-[#0b0d11] text-slate-900 dark:text-slate-100 flex flex-col font-sans">
         {/* Top Standalone Admin Bar */}
-        <header className="h-16 bg-white dark:bg-[#121215] border-b border-slate-200 dark:border-slate-800 px-4 sm:px-8 flex items-center justify-between sticky top-0 z-50 shadow-sm">
-          <div className="flex items-center gap-4">
+        <header className="h-14 bg-white dark:bg-[#111318] border-b border-slate-200 dark:border-slate-800/80 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-50">
+          <div className="flex items-center gap-3 min-w-0">
             <SocialIndiaLogo onClick={() => navigate('home')} />
-            <div className="h-6 w-px bg-slate-200 dark:bg-slate-700 hidden sm:block" />
-            <div className="hidden sm:flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900 text-[#2563EB] dark:text-blue-400 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Super Admin Panel
-              </span>
+            <span className="text-slate-300 dark:text-slate-700 hidden sm:inline" aria-hidden="true">/</span>
+            <div className="hidden sm:flex items-center gap-1.5 text-[13px] font-semibold text-slate-700 dark:text-slate-200">
+              <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <span>Admin Console</span>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="hidden md:flex items-center gap-2 mr-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Live Secure Administration</span>
-            </div>
-            
+            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              Live Firebase Session
+            </span>
+
             <button
+              type="button"
               onClick={() => navigate('home')}
-              className="px-4 py-2 bg-[#2563EB] hover:bg-[#1d4ed8] text-white font-extrabold text-xs sm:text-sm rounded-xl flex items-center gap-2 cursor-pointer transition-all active:scale-95 shadow-md shadow-blue-500/20"
+              className="h-9 px-3.5 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
               title="Return to SocialIndia Main Website"
             >
-              <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
-              <span>Back to Main Website</span>
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Exit to site</span>
             </button>
           </div>
         </header>

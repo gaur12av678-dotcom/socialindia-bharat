@@ -75,7 +75,13 @@ import {
   Smartphone,
   Map as MapIcon,
   Subtitles,
-  MonitorPlay
+  MonitorPlay,
+  Copy,
+  Menu,
+  Phone,
+  Mail,
+  Send,
+  Bell
 } from 'lucide-react';
 import { formatViews, formatTimeAgo, getInitials, parseDateMs, formatShortDate } from '../utils/videoUtils';
 import { AdminExtraTabs } from '../components/AdminExtraTabs';
@@ -88,7 +94,6 @@ import { notificationService } from '../services/notificationService';
 import { videoService } from '../services/videoService';
 import { GrievanceManagement } from '../components/admin/GrievanceManagement';
 import { CreatorStudio } from './Studio';
-import { Mail, Send, Bell } from 'lucide-react';
 
 type AdminSection = 
   | 'dashboard' 
@@ -218,6 +223,8 @@ export const AdminPanel: React.FC = () => {
   const { navigate } = useRouter();
 
   const [activeSection, setActiveSection] = useState<AdminSection>('dashboard');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [isRefreshingAll, setIsRefreshingAll] = useState(false);
   const adminMainRef = React.useRef<HTMLElement>(null);
   const [loading, setLoading] = useState(!persistentAdminSnapshot);
   const [users, setUsers] = useState<User[]>(() => persistentAdminSnapshot?.users || []);
@@ -656,7 +663,7 @@ export const AdminPanel: React.FC = () => {
     try {
       const coverUrl = newSongCoverFile
         ? await videoService.uploadThumbnail(newSongCoverFile)
-        : newSongCoverUrl.trim() || 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=300&q=80';
+        : newSongCoverUrl.trim() || '';
       const added = await soundService.addSoundTrack({
         title: newSongTitle.trim(),
         artist: newSongArtist.trim(),
@@ -1494,752 +1501,463 @@ export const AdminPanel: React.FC = () => {
 
   if (currentUserProfile?.role !== 'admin') {
     return (
-      <div className="flex flex-col items-center justify-center py-40">
-        <ShieldAlert className="w-16 h-16 text-[#800080] mb-4" />
-        <h3 className="text-xl font-black">Access Denied</h3>
-        <p className="text-sm text-slate-500 mt-2">You do not have administrative privileges.</p>
+      <div className="flex flex-col items-center justify-center py-36 px-4 text-center">
+        <div className="w-14 h-14 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 flex items-center justify-center mb-4">
+          <ShieldAlert className="w-7 h-7 text-rose-600 dark:text-rose-400" />
+        </div>
+        <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Access Denied</h3>
+        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1.5 max-w-sm">
+          You do not have administrative privileges to access this console.
+        </p>
       </div>
     );
   }
 
+  const pendingWithdrawalsCount = withdrawalRequests.filter(r => r.status === 'pending').length;
+  const pendingVerificationsCount = verificationRequests.filter(r => r.status === 'pending').length;
+  const pendingHelpCount = feedback.filter(f => f.type === 'help' && f.status === 'pending').length;
+  const pendingFeedbackCount = feedback.filter(f => f.type !== 'help' && f.status === 'pending').length;
+  const pendingReportsCount = reports.filter(r => r.status === 'pending').length;
+
+  const navGroups: Array<{
+    heading: string;
+    items: Array<{
+      id: AdminSection;
+      label: string;
+      icon: any;
+      badge?: number;
+      badgeTone?: 'amber' | 'blue' | 'rose';
+      tag?: string;
+    }>;
+  }> = [
+    {
+      heading: 'Overview',
+      items: [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      ],
+    },
+    {
+      heading: 'Monetization & Payouts',
+      items: [
+        { id: 'withdrawals', label: 'Withdrawals (UPI)', icon: DollarSign, badge: pendingWithdrawalsCount, badgeTone: 'amber' },
+        { id: 'paid_videos', label: 'Paid Videos & Earnings', icon: DollarSign },
+        { id: 'payments_ads', label: 'Payments & Ads Setup', icon: Wallet },
+        { id: 'advertising', label: 'Ad Campaigns', icon: Megaphone },
+        { id: 'pro_members', label: 'Pro System (GoPro)', icon: Sparkles },
+        { id: 'verification_requests', label: 'Verification Requests', icon: ShieldCheck, badge: pendingVerificationsCount, badgeTone: 'blue' },
+      ],
+    },
+    {
+      heading: 'Content & Creators',
+      items: [
+        { id: 'users', label: 'User Accounts', icon: Users },
+        { id: 'user_studio', label: 'User Studio Inspector', icon: MonitorPlay },
+        { id: 'videos', label: 'Videos & Clips', icon: VideoIcon },
+        { id: 'sounds', label: 'Sound Library', icon: Music },
+      ],
+    },
+    {
+      heading: 'Compliance & Operations',
+      items: [
+        { id: 'reports', label: 'Reports', icon: AlertTriangle, badge: pendingReportsCount, badgeTone: 'amber' },
+        { id: 'grievances', label: 'Grievance Management', icon: ShieldAlert },
+        { id: 'help_requests', label: 'Help Requests', icon: HelpCircle, badge: pendingHelpCount, badgeTone: 'amber' },
+        { id: 'feedback', label: 'Feedback', icon: MessageSquare, badge: pendingFeedbackCount, badgeTone: 'blue' },
+        { id: 'storage', label: 'Cloud Storage', icon: Cloud },
+        { id: 'trash', label: 'Trash Vault', icon: Archive },
+        { id: 'newsletter', label: 'Newsletter & Tips', icon: Mail },
+        { id: 'tools', label: 'Platform Tools', icon: Wrench },
+        { id: 'firebase_edit', label: 'Firebase Live Editor', icon: Database, tag: 'Live' },
+      ],
+    },
+  ];
+
+  const sectionMeta: Record<AdminSection, { title: string; subtitle: string }> = {
+    dashboard: {
+      title: 'Dashboard',
+      subtitle: 'Live overview of platform activity, presence, and queues requiring review.',
+    },
+    users: {
+      title: 'User Accounts',
+      subtitle: 'Inspect creator accounts, verification status, roles, and wallet balances.',
+    },
+    user_studio: {
+      title: 'User Studio Inspector',
+      subtitle: 'Read-only mirror of any creator’s Studio tabs — Dashboard, Content, Analytics, Comments, and Earn.',
+    },
+    videos: {
+      title: 'Videos & Clips',
+      subtitle: 'Moderate published videos and shorts, edit captions, or archive items to the vault.',
+    },
+    firebase_edit: {
+      title: 'Firebase Live Video Editor',
+      subtitle: 'Directly inspect and update real video titles, views, likes, and metrics in Firestore.',
+    },
+    paid_videos: {
+      title: 'Paid Videos & Earnings',
+      subtitle: 'Track paid video unlocks, pricing, and creator wallet settlement totals.',
+    },
+    withdrawals: {
+      title: 'Creator Withdrawals',
+      subtitle: 'Review pending UPI withdrawal requests, settle payouts, or refund declined claims.',
+    },
+    verification_requests: {
+      title: 'Verification Requests',
+      subtitle: 'Audit creator identity submissions and manage verified Blue Tick channel badges.',
+    },
+    newsletter: {
+      title: 'Newsletter & Tips',
+      subtitle: 'Broadcast official Team SocialIndia notifications to subscribed creators.',
+    },
+    reports: {
+      title: 'Reports',
+      subtitle: 'Review flagged content and account reports and send status updates to reporters.',
+    },
+    grievances: {
+      title: 'Grievance Management',
+      subtitle: 'Review private grievance submissions and record administrative resolutions.',
+    },
+    help_requests: {
+      title: 'Help & Support Requests',
+      subtitle: 'Review Help Center tickets, contact details, and reply via user notifications.',
+    },
+    feedback: {
+      title: 'Feedback & Support',
+      subtitle: 'Review community feedback and support submissions.',
+    },
+    storage: {
+      title: 'Cloud Storage & CDN',
+      subtitle: 'Monitor CDN usage across uploaded videos and configure global upload credentials.',
+    },
+    trash: {
+      title: '180-Day Compliance Vault',
+      subtitle: 'Restore accidentally removed records or permanently purge archived items.',
+    },
+    tools: {
+      title: 'Operations & Diagnostics',
+      subtitle: 'Manage site-wide announcements, run content diagnostics, and update user roles.',
+    },
+    sounds: {
+      title: 'Sound Library',
+      subtitle: 'Manage background audio tracks and cover artwork for Clips creators.',
+    },
+    advertising: {
+      title: 'Ad Campaigns',
+      subtitle: 'Monitor active sponsored campaigns, spend limits, and engagement metrics.',
+    },
+    pro_members: {
+      title: 'Pro Members',
+      subtitle: 'Manage creator Pro packages and verified badge status.',
+    },
+    payments_ads: {
+      title: 'Payments & Ads Setup',
+      subtitle: 'Configure monetization rules, AdSense units, and review payout activity.',
+    },
+    settings: { title: 'Settings', subtitle: 'Platform configuration.' },
+    languages: { title: 'Languages', subtitle: 'Language preferences.' },
+    movies: { title: 'Movies', subtitle: 'Movies catalog.' },
+    articles: { title: 'Articles', subtitle: 'Articles management.' },
+    categories: { title: 'Categories', subtitle: 'Content categories.' },
+    design: { title: 'Design', subtitle: 'Design preferences.' },
+    pages: { title: 'Pages', subtitle: 'Static pages.' },
+    sitemap: { title: 'Sitemap', subtitle: 'Sitemap index.' },
+    mobile_api: { title: 'Mobile API', subtitle: 'Mobile API configuration.' },
+    backup: { title: 'Backup', subtitle: 'Backup snapshots.' },
+    system_status: { title: 'System Status', subtitle: 'Runtime health.' },
+    changelogs: { title: 'Changelogs', subtitle: 'Release notes.' },
+    faq_docs: { title: 'FAQ & Docs', subtitle: 'Documentation.' },
+  };
+
+  const currentMeta = sectionMeta[activeSection] || sectionMeta.dashboard;
+
+  const handleSelectSection = (id: AdminSection) => {
+    setActiveSection(id);
+    setMobileNavOpen(false);
+  };
+
+  const handleManualRefresh = async () => {
+    setIsRefreshingAll(true);
+    try {
+      await loadData();
+      addToast('Admin data refreshed.', 'info');
+    } finally {
+      setIsRefreshingAll(false);
+    }
+  };
+
   return (
-    <div className="admin-workspace flex min-h-screen flex-col gap-5 bg-slate-100 p-3 dark:bg-slate-950 md:flex-row md:p-5">
-      {/* Sidebar Navigation Card */}
-      <aside className="admin-sidebar admin-palette-scope w-full shrink-0 self-start rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900 md:sticky md:top-4 md:w-72 md:max-h-[calc(100vh-2rem)] md:overflow-y-auto scrollbar-none select-none">
-        
-        {/* Header Badging */}
-        <div className="p-4 bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-950/40 dark:to-indigo-950/20 border border-blue-100 dark:border-blue-900/30 rounded-2xl">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => navigate('home')}
-                className="p-1.5 md:hidden bg-white/80 dark:bg-black/40 hover:bg-white dark:hover:bg-black/60 rounded-lg text-slate-700 dark:text-slate-300 transition-all cursor-pointer shadow-xs"
-                title="Back to Home"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-              <h1 className="text-sm font-black tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5">
-                <ShieldCheck className="w-4.5 h-4.5 text-blue-600 dark:text-blue-400" />
-                <span>Admin Hub</span>
-              </h1>
+    <div className="admin-workspace flex min-h-screen flex-col gap-5 px-3 py-4 sm:px-5 lg:flex-row lg:gap-6 lg:px-6 lg:py-6">
+      {/* Mobile Section Trigger Bar */}
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 dark:border-slate-800 dark:bg-[#111318] lg:hidden">
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen((prev) => !prev)}
+          className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+        >
+          <Menu className="w-4 h-4 text-slate-500" />
+          <span>Menu: {currentMeta.title}</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleManualRefresh}
+          disabled={isRefreshingAll}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingAll ? 'animate-spin' : ''}`} />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {/* Responsive Sidebar Navigation */}
+      <aside
+        className={`${
+          mobileNavOpen ? 'block' : 'hidden'
+        } lg:block w-full shrink-0 self-start rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-[#111318] lg:sticky lg:top-20 lg:w-64 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto scrollbar-none select-none`}
+      >
+        <nav aria-label="Admin sections" className="space-y-4">
+          {navGroups.map((group) => (
+            <div key={group.heading} className="space-y-0.5">
+              <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                {group.heading}
+              </p>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeSection === item.id;
+                const isDestructive = item.id === 'trash';
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectSection(item.id)}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
+                      isActive
+                        ? isDestructive
+                          ? 'bg-rose-600 text-white font-semibold'
+                          : 'bg-blue-600 text-white font-semibold'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive
+                            ? 'text-white'
+                            : isDestructive
+                              ? 'text-rose-500'
+                              : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {typeof item.badge === 'number' && item.badge > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono font-semibold tabular-nums shrink-0 ${
+                          isActive
+                            ? 'bg-white/20 text-white'
+                            : item.badgeTone === 'amber'
+                              ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                              : 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                    {item.tag && !item.badge && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide shrink-0 ${
+                          isActive
+                            ? 'bg-white/20 text-white'
+                            : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                        }`}
+                      >
+                        {item.tag}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-            <span className="bg-blue-600 text-white text-[8px] font-black px-1.5 py-0.5 rounded-full uppercase tracking-wider">Super</span>
-          </div>
-          <p className="text-[9px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-widest mt-1">SocialIndia Systems</p>
-          
-          <button
-            onClick={() => navigate('home')}
-            className="w-full mt-2.5 py-1.5 px-3 bg-white dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-blue-600 dark:text-blue-400 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 border border-blue-200/80 dark:border-blue-900/60 shadow-2xs transition-all active:scale-95 cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Main Website</span>
-          </button>
-        </div>
-
-        {/* SECTION 1: CORE SYSTEMS */}
-        <div className="space-y-1">
-          <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest px-2 mb-1.5">Core Systems</p>
-          
-          <button 
-            onClick={() => setActiveSection('dashboard')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'dashboard' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'dashboard' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <LayoutDashboard className="w-4 h-4 shrink-0" style={{ color: activeSection === 'dashboard' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'dashboard' ? '#ffffff' : undefined }}>Dashboard</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('settings')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'settings' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={{ display: 'none' }}
-          >
-            <Sliders className="w-4 h-4 shrink-0" style={{ color: activeSection === 'settings' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'settings' ? '#ffffff' : undefined }}>Settings</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('design')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'design' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={{ display: 'none' }}
-          >
-            <Palette className="w-4 h-4 shrink-0" style={{ color: activeSection === 'design' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'design' ? '#ffffff' : undefined }}>Design Layout</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('pages')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'pages' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={{ display: 'none' }}
-          >
-            <FileText className="w-4 h-4 shrink-0" style={{ color: activeSection === 'pages' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'pages' ? '#ffffff' : undefined }}>Pages Markup</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('sitemap')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'sitemap' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={{ display: 'none' }}
-          >
-            <MapIcon className="w-4 h-4 shrink-0" style={{ color: activeSection === 'sitemap' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'sitemap' ? '#ffffff' : undefined }}>Sitemap Index</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('system_status')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'system_status' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={{ display: 'none' }}
-          >
-            <Activity className="w-4 h-4 shrink-0" style={{ color: activeSection === 'system_status' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'system_status' ? '#ffffff' : undefined }}>System Status</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('changelogs')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'changelogs' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={{ display: 'none' }}
-          >
-            <History className="w-4 h-4 shrink-0" style={{ color: activeSection === 'changelogs' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'changelogs' ? '#ffffff' : undefined }}>Changelogs</span>
-          </button>
-        </div>
-
-        {/* SECTION 2: MONETIZATION & ADS */}
-        <div className="space-y-1">
-          <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest px-2 mb-1.5">Monetization & Payouts</p>
-
-          <button 
-            onClick={() => setActiveSection('withdrawals')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'withdrawals' 
-                ? 'bg-[#059669] hover:bg-[#047857] text-white shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'withdrawals' ? { backgroundColor: '#059669', color: '#ffffff' } : undefined}
-          >
-            <div className="flex items-center gap-2.5">
-              <DollarSign className="w-4 h-4 shrink-0" style={{ color: activeSection === 'withdrawals' ? '#ffffff' : '#34d399' }} />
-              <span style={{ color: activeSection === 'withdrawals' ? '#ffffff' : undefined }}>Withdrawals (UPI)</span>
-            </div>
-            {withdrawalRequests.filter(r => r.status === 'pending').length > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-amber-400 text-slate-950 animate-pulse">
-                {withdrawalRequests.filter(r => r.status === 'pending').length}
-              </span>
-            )}
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('paid_videos')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'paid_videos' 
-                ? 'bg-[#059669] hover:bg-[#047857] text-white shadow-md shadow-emerald-500/25 ring-2 ring-emerald-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'paid_videos' ? { backgroundColor: '#059669', color: '#ffffff' } : undefined}
-          >
-            <DollarSign className="w-4 h-4 shrink-0" style={{ color: activeSection === 'paid_videos' ? '#ffffff' : '#10b981' }} />
-            <span style={{ color: activeSection === 'paid_videos' ? '#ffffff' : undefined }}>Paid Videos & Earnings</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('payments_ads')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'payments_ads' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'payments_ads' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <Wallet className="w-4 h-4 shrink-0" style={{ color: activeSection === 'payments_ads' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'payments_ads' ? '#ffffff' : undefined }}>Payments & Ads Setup</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('advertising')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'advertising' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'advertising' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <Megaphone className="w-4 h-4 shrink-0" style={{ color: activeSection === 'advertising' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'advertising' ? '#ffffff' : undefined }}>Ad Campaigns</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('pro_members')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'pro_members' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'pro_members' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <Sparkles className="w-4 h-4 shrink-0" style={{ color: activeSection === 'pro_members' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'pro_members' ? '#ffffff' : undefined }}>Pro System (GoPro)</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('verification_requests')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'verification_requests' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'verification_requests' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <div className="flex items-center gap-2.5">
-              <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: activeSection === 'verification_requests' ? '#ffffff' : '#38bdf8' }} />
-              <span style={{ color: activeSection === 'verification_requests' ? '#ffffff' : undefined }}>Verification Requests</span>
-            </div>
-            {verificationRequests.filter(r => r.status === 'pending').length > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-blue-500 text-white animate-pulse">
-                {verificationRequests.filter(r => r.status === 'pending').length}
-              </span>
-            )}
-          </button>
-        </div>
-
-        {/* SECTION 3: CONTENT & MEDIA */}
-        <div className="space-y-1">
-          <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest px-2 mb-1.5">Content & Media</p>
-
-          <button 
-            onClick={() => setActiveSection('users')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'users' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'users' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <Users className="w-4 h-4 shrink-0" style={{ color: activeSection === 'users' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'users' ? '#ffffff' : undefined }}>Users Accounts</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('user_studio')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'user_studio' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'user_studio' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <div className="flex items-center gap-2.5">
-              <MonitorPlay className="w-4 h-4 shrink-0" style={{ color: activeSection === 'user_studio' ? '#ffffff' : '#6366f1' }} />
-              <span style={{ color: activeSection === 'user_studio' ? '#ffffff' : undefined }}>User Studio</span>
-            </div>
-            <span className={`text-[9px] px-1.5 py-0.5 rounded-md font-black uppercase ${
-              activeSection === 'user_studio'
-                ? 'bg-white/20 text-white'
-                : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400'
-            }`}>
-              Inspect
-            </span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('videos')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'videos' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'videos' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <VideoIcon className="w-4 h-4 shrink-0" style={{ color: activeSection === 'videos' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'videos' ? '#ffffff' : undefined }}>Videos & Clips</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('movies')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'movies' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={{ display: 'none' }}
-          >
-            <Film className="w-4 h-4 shrink-0" style={{ color: activeSection === 'movies' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'movies' ? '#ffffff' : undefined }}>Movies Catalog</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('articles')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'articles' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={{ display: 'none' }}
-          >
-            <BookOpen className="w-4 h-4 shrink-0" style={{ color: activeSection === 'articles' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'articles' ? '#ffffff' : undefined }}>Articles</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('categories')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'categories' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={{ display: 'none' }}
-          >
-            <FolderTree className="w-4 h-4 shrink-0" style={{ color: activeSection === 'categories' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'categories' ? '#ffffff' : undefined }}>Categories</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('languages')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'languages' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={{ display: 'none' }}
-          >
-            <Globe className="w-4 h-4 shrink-0" style={{ color: activeSection === 'languages' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'languages' ? '#ffffff' : undefined }}>Languages</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('sounds')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'sounds' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'sounds' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <Music className="w-4 h-4 shrink-0" style={{ color: activeSection === 'sounds' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'sounds' ? '#ffffff' : undefined }}>Sound Library</span>
-          </button>
-        </div>
-
-        {/* SECTION 4: SAFETY & MAINTENANCE */}
-        <div className="space-y-1">
-          <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest px-2 mb-1.5">Compliance & Safety</p>
-
-          <button 
-            onClick={() => setActiveSection('reports')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'reports' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'reports' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <AlertTriangle className="w-4 h-4 shrink-0" style={{ color: activeSection === 'reports' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'reports' ? '#ffffff' : undefined }}>Reports</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSection('grievances')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'grievances'
-                ? 'bg-[#2563EB] text-white shadow-md shadow-blue-500/25'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-          >
-            <ShieldAlert className="w-4 h-4 shrink-0" />
-            <span>Grievance Management</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('help_requests')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'help_requests' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'help_requests' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <div className="flex items-center gap-2.5">
-              <HelpCircle className="w-4 h-4 shrink-0" style={{ color: activeSection === 'help_requests' ? '#ffffff' : undefined }} />
-              <span style={{ color: activeSection === 'help_requests' ? '#ffffff' : undefined }}>Help Requests</span>
-            </div>
-            {feedback.filter(f => f.type === 'help' && f.status === 'pending').length > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-amber-400 text-slate-950">
-                {feedback.filter(f => f.type === 'help' && f.status === 'pending').length}
-              </span>
-            )}
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('feedback')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'feedback' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'feedback' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <div className="flex items-center gap-2.5">
-              <MessageSquare className="w-4 h-4 shrink-0" style={{ color: activeSection === 'feedback' ? '#ffffff' : undefined }} />
-              <span style={{ color: activeSection === 'feedback' ? '#ffffff' : undefined }}>Feedback</span>
-            </div>
-            {feedback.filter(f => f.type !== 'help' && f.status === 'pending').length > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-indigo-500 text-white">
-                {feedback.filter(f => f.type !== 'help' && f.status === 'pending').length}
-              </span>
-            )}
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('storage')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'storage' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'storage' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <Cloud className="w-4 h-4 shrink-0" style={{ color: activeSection === 'storage' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'storage' ? '#ffffff' : undefined }}>Cloud Storage</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('trash')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'trash' 
-                ? 'bg-[#e11d48] hover:bg-[#be123c] text-white shadow-md shadow-rose-500/25 ring-2 ring-rose-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'trash' ? { backgroundColor: '#e11d48', color: '#ffffff' } : undefined}
-          >
-            <Archive className="w-4 h-4 shrink-0" style={{ color: activeSection === 'trash' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'trash' ? '#ffffff' : undefined }}>Trash Vault</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('newsletter')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'newsletter' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'newsletter' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <div className="flex items-center gap-2.5">
-              <Mail className="w-4 h-4 shrink-0" style={{ color: activeSection === 'newsletter' ? '#ffffff' : '#38bdf8' }} />
-              <span style={{ color: activeSection === 'newsletter' ? '#ffffff' : undefined }}>Newsletter</span>
-            </div>
-            <span className={`text-[9px] px-1.5 py-0.5 rounded-md font-black uppercase ${
-              activeSection === 'newsletter'
-                ? 'bg-white/20 text-white'
-                : 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
-            }`}>
-              Tips
-            </span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('tools')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'tools' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'tools' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <Wrench className="w-4 h-4 shrink-0" style={{ color: activeSection === 'tools' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'tools' ? '#ffffff' : undefined }}>Platform Tools</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('firebase_edit')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'firebase_edit' 
-                ? 'bg-[#d97706] hover:bg-[#b45309] text-white shadow-md shadow-amber-500/25 ring-2 ring-amber-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={activeSection === 'firebase_edit' ? { backgroundColor: '#d97706', color: '#ffffff' } : undefined}
-          >
-            <div className="flex items-center gap-2.5">
-              <Database className="w-4 h-4 shrink-0" style={{ color: activeSection === 'firebase_edit' ? '#ffffff' : '#f59e0b' }} />
-              <span style={{ color: activeSection === 'firebase_edit' ? '#ffffff' : undefined }}>Firebase Edit</span>
-            </div>
-            <span className={`text-[9px] px-1.5 py-0.5 rounded-md font-black uppercase ${
-              activeSection === 'firebase_edit' 
-                ? 'bg-white/20 text-white' 
-                : 'bg-amber-500/20 text-amber-600 dark:text-amber-400'
-            }`}>Live</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('mobile_api')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'mobile_api' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={{ display: 'none' }}
-          >
-            <Smartphone className="w-4 h-4 shrink-0" style={{ color: activeSection === 'mobile_api' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'mobile_api' ? '#ffffff' : undefined }}>Mobile & APIs</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('backup')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'backup' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={{ display: 'none' }}
-          >
-            <Database className="w-4 h-4 shrink-0" style={{ color: activeSection === 'backup' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'backup' ? '#ffffff' : undefined }}>Backup Snapshots</span>
-          </button>
-
-          <button 
-            onClick={() => setActiveSection('faq_docs')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-              activeSection === 'faq_docs' 
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-[#1c1c20]'
-            }`}
-            style={{ display: 'none' }}
-          >
-            <HelpCircle className="w-4 h-4 shrink-0" style={{ color: activeSection === 'faq_docs' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeSection === 'faq_docs' ? '#ffffff' : undefined }}>FAQs & Docs</span>
-          </button>
-        </div>
-
+          ))}
+        </nav>
       </aside>
 
       {/* Main Content Area */}
       <main
         ref={adminMainRef}
-        className={`admin-main min-w-0 flex-1 space-y-6 p-4 md:p-6 ${activeSection === 'user_studio' ? '' : 'admin-palette-scope'}`}
+        className="admin-main min-w-0 flex-1 space-y-6"
       >
-        
-        {/* Section Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-black text-slate-900 dark:text-white">
-              {activeSection === 'firebase_edit'
-                ? 'Firebase Live Video Editor'
-                : ({
-                    dashboard: 'Dashboard',
-                    users: 'User accounts',
-                    user_studio: 'User Studio Inspector',
-                    videos: 'Videos & Clips',
-                    paid_videos: 'Paid videos & earnings',
-                    withdrawals: 'Creator withdrawals',
-                    verification_requests: 'Verification requests',
-                    newsletter: 'Newsletter & Tips',
-                    reports: 'Reports',
-                    grievances: 'Grievance Management',
-                    help_requests: 'Help & Support Requests',
-                    feedback: 'Feedback & Support',
-                    storage: 'Cloud storage',
-                    trash: 'Trash vault',
-                    tools: 'Operations & diagnostics',
-                    sounds: 'Sound library',
-                    advertising: 'Ad campaigns',
-                    pro_members: 'Pro members',
-                    payments_ads: 'Payments & ads setup'
-                  } as Record<AdminSection, string>)[activeSection]}
+        {/* Console Section Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mb-1">
+              <span>Admin</span>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+              <span className="font-medium text-slate-700 dark:text-slate-200">{currentMeta.title}</span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+              {currentMeta.title}
             </h2>
-            <p className="text-xs text-slate-500 font-medium mt-1">
-              {activeSection === 'firebase_edit' 
-                ? 'Directly edit real video metrics, views, and likes stored in Firebase Firestore.' 
-                : ({
-                    dashboard: 'A live overview of platform activity and items needing attention.',
-                    users: 'Review creator accounts and account details.',
-                    user_studio: 'Select any user to inspect what appears in their Creator Studio (Dashboard, Content, Analytics, Comments & Earn).',
-                    videos: 'Moderate uploaded videos and clips.',
-                    paid_videos: 'Review paid video activity and creator earnings.',
-                    withdrawals: 'Review and process creator payout requests.',
-                    verification_requests: 'Review creator verification applications.',
-                    newsletter: 'Send helpful tips as Team SocialIndia to all active newsletter users via notifications.',
-                    reports: 'Review content and account reports.',
-                    grievances: 'Review private grievance submissions and record administrative actions.',
-                    help_requests: 'Review Help Center requests including issue category, email, detailed description, and reply via notification.',
-                    feedback: 'Review user feedback and support requests submitted by the community.',
-                    storage: 'Manage the platform media storage configuration.',
-                    trash: 'Restore or permanently remove archived content.',
-                    tools: 'Run platform operations and content diagnostics.',
-                    sounds: 'Manage the platform sound library.',
-                    advertising: 'Manage advertising campaigns.',
-                    pro_members: 'Review creator membership activity.',
-                    payments_ads: 'Configure monetization and review payout activity.'
-                  } as Record<AdminSection, string>)[activeSection]}
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              {currentMeta.subtitle}
             </p>
           </div>
 
-          {(activeSection === 'users' || activeSection === 'videos') && (
-            <div className="relative w-full sm:w-64">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <input 
-                type="text"
-                placeholder={`Search ${activeSection}...`}
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-              />
-            </div>
-          )}
+          <div className="flex items-center gap-2.5 shrink-0">
+            {(activeSection === 'users' || activeSection === 'videos') && (
+              <div className="relative w-full sm:w-64">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder={`Search ${activeSection}...`}
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                />
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleManualRefresh}
+              disabled={isRefreshingAll}
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111318] dark:text-slate-200 dark:hover:bg-slate-800/80 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingAll ? 'animate-spin' : ''}`} />
+              <span>{isRefreshingAll ? 'Refreshing...' : 'Refresh'}</span>
+            </button>
+          </div>
         </div>
 
         {loading ? (
           <div className="space-y-6 animate-pulse">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="h-28 rounded-3xl bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 p-5 space-y-3">
-                  <div className="h-3 w-24 rounded-full bg-slate-200 dark:bg-slate-800" />
-                  <div className="h-7 w-16 rounded-lg bg-slate-200 dark:bg-slate-800" />
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <div key={i} className="h-24 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                  <div className="h-3 w-20 rounded bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-6 w-14 rounded bg-slate-200 dark:bg-slate-800" />
                 </div>
               ))}
             </div>
-            <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 space-y-4">
+            <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
               {[0, 1, 2, 3, 4].map((i) => (
                 <div key={i} className="flex items-center gap-4">
-                  <div className="w-10 h-10 rounded-full bg-slate-200 dark:bg-slate-800 shrink-0" />
+                  <div className="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 shrink-0" />
                   <div className="flex-1 space-y-2">
-                    <div className="h-3.5 w-2/5 rounded-full bg-slate-200 dark:bg-slate-800" />
-                    <div className="h-2.5 w-1/4 rounded-full bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-3.5 w-2/5 rounded bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-2.5 w-1/4 rounded bg-slate-200 dark:bg-slate-800" />
                   </div>
-                  <div className="h-7 w-20 rounded-xl bg-slate-200 dark:bg-slate-800" />
+                  <div className="h-7 w-20 rounded-lg bg-slate-200 dark:bg-slate-800" />
                 </div>
               ))}
             </div>
           </div>
         ) : (
           <>
-            {/* PlayTube Extra System Panels */}
+            {/* Monetization & Ads Setup Panel */}
             {activeSection === 'payments_ads' && (
-              <AdminExtraTabs 
-                activeSection={activeSection} 
-                users={users} 
+              <AdminExtraTabs
+                activeSection={activeSection}
+                users={users}
                 withdrawalRequests={withdrawalRequests}
                 onApproveWithdrawal={handleOpenApproveModal}
                 onRejectWithdrawal={handleOpenRejectModal}
                 onDeleteWithdrawal={handleDeleteWithdrawalRequest}
                 onNavigateSection={setActiveSection}
-                addToast={addToast} 
+                addToast={addToast}
               />
             )}
-        {activeSection === 'dashboard' && (
-          <div className="mt-6">
-            <h2 className="mb-3 text-xs font-black uppercase tracking-widest text-slate-500">Quick browser tools</h2>
-            <AdminQuickTools addToast={addToast} />
-          </div>
-        )}
+
             {/* Dashboard Section */}
             {activeSection === 'dashboard' && (
-              <div className="space-y-8">
-                {/* Pending UPI Payouts Alert */}
-                {withdrawalRequests.filter(r => r.status === 'pending').length > 0 && (
-                  <div className="p-5 bg-linear-to-r from-emerald-600 via-teal-700 to-cyan-800 rounded-3xl text-white shadow-lg flex flex-col sm:flex-row items-center justify-between gap-4 animate-in slide-in-from-top-2">
-                    <div className="flex items-center gap-3.5">
-                      <div className="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center font-black shrink-0">
-                        <DollarSign className="w-6 h-6" />
+              <div className="space-y-6">
+                {/* Actionable Alert Strips */}
+                {(pendingWithdrawalsCount > 0 || pendingVerificationsCount > 0) && (
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                    {pendingWithdrawalsCount > 0 && (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200 dark:border-amber-900/50 border-l-4 border-l-amber-500 bg-white dark:bg-[#111318] p-4">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                            <DollarSign className="w-4.5 h-4.5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                Pending UPI Payouts
+                              </h4>
+                              <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 tabular-nums">
+                                {pendingWithdrawalsCount} pending
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                              Total <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">₹{withdrawalRequests.filter(r => r.status === 'pending').reduce((acc, r) => acc + (r.amount || 0), 0).toFixed(2)}</span> awaiting Paytm / UPI settlement.
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveSection('withdrawals')}
+                          className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold cursor-pointer transition-colors shrink-0"
+                        >
+                          Review payouts
+                        </button>
                       </div>
-                      <div>
-                        <h4 className="text-sm font-black flex items-center gap-2">
-                          <span>Pending UPI Payout Requests</span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-400 text-slate-950 font-black">
-                            {withdrawalRequests.filter(r => r.status === 'pending').length} Pending
-                          </span>
-                        </h4>
-                        <p className="text-xs text-white/80 mt-0.5">
-                          Total ₹{withdrawalRequests.filter(r => r.status === 'pending').reduce((acc, r) => acc + (r.amount || 0), 0).toFixed(2)} waiting for Paytm / UPI settlement.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => setActiveSection('withdrawals')}
-                      className="px-5 py-2.5 bg-white text-emerald-800 hover:bg-emerald-50 font-black text-xs rounded-xl shadow-md cursor-pointer transition-all active:scale-95 shrink-0"
-                    >
-                      Process Payouts Queue →
-                    </button>
-                  </div>
-                )}
+                    )}
 
-                {/* Pending Verification Requests Alert */}
-                {verificationRequests.filter(r => r.status === 'pending').length > 0 && (
-                  <div className="p-5 bg-linear-to-r from-blue-600 via-indigo-700 to-sky-800 rounded-3xl text-white shadow-lg flex flex-col sm:flex-row items-center justify-between gap-4 animate-in slide-in-from-top-2">
-                    <div className="flex items-center gap-3.5">
-                      <div className="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center font-black shrink-0">
-                        <ShieldCheck className="w-6 h-6" />
+                    {pendingVerificationsCount > 0 && (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-blue-200 dark:border-blue-900/50 border-l-4 border-l-blue-600 bg-white dark:bg-[#111318] p-4">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                            <ShieldCheck className="w-4.5 h-4.5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                Channel Verification Queue
+                              </h4>
+                              <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 tabular-nums">
+                                {pendingVerificationsCount} pending
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                              Creator identity documents submitted for Blue Tick review.
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveSection('verification_requests')}
+                          className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer transition-colors shrink-0"
+                        >
+                          Review applications
+                        </button>
                       </div>
-                      <div>
-                        <h4 className="text-sm font-black flex items-center gap-2">
-                          <span>Pending Channel Verification Requests</span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-400 text-slate-950 font-black">
-                            {verificationRequests.filter(r => r.status === 'pending').length} Pending
-                          </span>
-                        </h4>
-                        <p className="text-xs text-white/80 mt-0.5">
-                          Creators have submitted legal identity documents requesting official Blue Tick badges.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => setActiveSection('verification_requests')}
-                      className="px-5 py-2.5 bg-white text-blue-900 hover:bg-blue-50 font-black text-xs rounded-xl shadow-md cursor-pointer transition-all active:scale-95 shrink-0"
-                    >
-                      Review Verifications Queue →
-                    </button>
+                    )}
                   </div>
                 )}
 
                 {/* Stats Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                   <StatCard icon={Users} label="Total Users" value={users.length} color="blue" />
-                  <StatCard icon={ShieldCheck} label="Pending Verifications" value={verificationRequests.filter(r => r.status === 'pending').length} color="indigo" />
+                  <StatCard icon={ShieldCheck} label="Pending Verifications" value={pendingVerificationsCount} color="indigo" />
                   <StatCard icon={VideoIcon} label="Total Videos" value={videos.length} color="indigo" />
-                  <StatCard icon={DollarSign} label="Pending Payouts" value={withdrawalRequests.filter(r => r.status === 'pending').length} color="emerald" />
-                  <StatCard icon={AlertTriangle} label="Pending Reports" value={reports.filter(r => r.status === 'pending').length} color="amber" />
+                  <StatCard icon={DollarSign} label="Pending Payouts" value={pendingWithdrawalsCount} color="emerald" />
+                  <StatCard icon={AlertTriangle} label="Pending Reports" value={pendingReportsCount} color="amber" />
                 </div>
 
-                {/* Live Online & Offline Users (Online at Top, Offline + Last Seen Below) */}
-                <div className="bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] rounded-3xl p-6 shadow-xs overflow-hidden">
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-[#1f1f24] mb-3">
+                {/* Live Online & Offline Users */}
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 overflow-hidden">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800 mb-3">
                     <div className="flex items-center gap-3 flex-wrap">
-                      <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                        <span>Online &amp; Offline Users</span>
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                        <span>User Presence</span>
                       </h3>
-                      <div className="flex items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-900/50">
-                          {onlinePresenceUsers.length} Online
+                      <div className="flex items-center gap-2 text-xs font-mono tabular-nums">
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-900/50">
+                          {onlinePresenceUsers.length} online
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-slate-100 dark:bg-[#1c1c22] text-slate-600 dark:text-slate-400 border border-slate-200/70 dark:border-slate-800">
-                          {offlinePresenceUsers.length} Offline
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                          {offlinePresenceUsers.length} offline
                         </span>
                       </div>
                     </div>
@@ -2251,34 +1969,34 @@ export const AdminPanel: React.FC = () => {
                           type="text"
                           value={presenceSearch}
                           onChange={(e) => setPresenceSearch(e.target.value)}
-                          placeholder="Search user..."
-                          className="pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-[#18181c] border border-slate-200 dark:border-[#2a2a30] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 w-44 sm:w-52"
+                          placeholder="Filter by name or handle..."
+                          className="pl-8 pr-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 w-48 sm:w-56"
                         />
                       </div>
 
-                      <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#18181c] border border-slate-200/70 dark:border-[#26262c]">
+                      <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                         {(['all', 'online', 'offline'] as const).map((tab) => (
                           <button
                             key={tab}
                             type="button"
                             onClick={() => setPresenceFilter(tab)}
-                            className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium capitalize transition-colors cursor-pointer ${
                               presenceFilter === tab
-                                ? 'bg-white dark:bg-[#25252d] text-blue-600 dark:text-blue-400 shadow-xs'
+                                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
                                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                             }`}
                           >
-                            {tab === 'all' ? 'All' : tab === 'online' ? 'Online' : 'Offline'}
+                            {tab}
                           </button>
                         ))}
                       </div>
                     </div>
                   </div>
 
-                  <div className="max-h-[420px] overflow-y-auto pr-1 space-y-1">
+                  <div className="max-h-[400px] overflow-y-auto pr-1 space-y-1">
                     {filteredPresenceUsers.onlineList.length > 0 && (
-                      <div className="px-2 pt-1 pb-1.5 text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                      <div className="px-2 pt-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                         <span>Online Now ({filteredPresenceUsers.onlineList.length})</span>
                       </div>
                     )}
@@ -2291,11 +2009,11 @@ export const AdminPanel: React.FC = () => {
                         <div
                           key={u.uid}
                           onClick={() => navigate('creator', u.username)}
-                          className="py-2.5 px-3 flex items-center justify-between gap-3 rounded-2xl bg-emerald-50/40 dark:bg-emerald-950/15 hover:bg-emerald-50 dark:hover:bg-emerald-950/25 border border-emerald-200/50 dark:border-emerald-900/30 transition-colors cursor-pointer group"
+                          className="py-2 px-3 flex items-center justify-between gap-3 rounded-lg bg-emerald-50/40 dark:bg-emerald-950/15 hover:bg-emerald-50 dark:hover:bg-emerald-950/25 border border-emerald-200/60 dark:border-emerald-900/30 transition-colors cursor-pointer group"
                         >
                           <div className="flex items-center gap-3 min-w-0 flex-1">
                             <div className="relative shrink-0">
-                              <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-black text-xs overflow-hidden ring-2 ring-emerald-500/70">
+                              <div className="w-9 h-9 rounded-full bg-slate-800 dark:bg-slate-700 text-white flex items-center justify-center font-semibold text-xs overflow-hidden">
                                 {u.photoURL ? (
                                   <img src={u.photoURL} alt={u.displayName || u.username} className="w-full h-full object-cover" />
                                 ) : (
@@ -2304,27 +2022,27 @@ export const AdminPanel: React.FC = () => {
                               </div>
                               <span
                                 title="Online"
-                                className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#121215]"
+                                className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#111318]"
                               />
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
-                                <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                                   {u.displayName || u.username || 'Unnamed User'}
                                 </p>
                                 {isUserVerified(u) && (
                                   <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                                 )}
                               </div>
-                              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                                 @{u.username}
                               </p>
                             </div>
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0" title={exactLastSeen}>
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-100/80 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                               {presence.label}
                             </span>
                             <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-white" />
@@ -2334,10 +2052,10 @@ export const AdminPanel: React.FC = () => {
                     })}
 
                     {filteredPresenceUsers.offlineList.length > 0 && (
-                      <div className={`px-2 pb-1.5 text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5 ${
-                        filteredPresenceUsers.onlineList.length > 0 ? 'pt-4 mt-2 border-t border-slate-100 dark:border-[#1f1f24]' : 'pt-1'
+                      <div className={`px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5 ${
+                        filteredPresenceUsers.onlineList.length > 0 ? 'pt-4 mt-2 border-t border-slate-100 dark:border-slate-800' : 'pt-1'
                       }`}>
-                        <span className="w-2 h-2 rounded-full bg-slate-400 dark:bg-slate-600" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-600" />
                         <span>Offline Users ({filteredPresenceUsers.offlineList.length})</span>
                       </div>
                     )}
@@ -2351,11 +2069,11 @@ export const AdminPanel: React.FC = () => {
                         <div
                           key={u.uid}
                           onClick={() => navigate('creator', u.username)}
-                          className="py-2.5 px-3 flex items-center justify-between gap-3 rounded-2xl hover:bg-slate-50 dark:hover:bg-[#18181c] border border-transparent hover:border-slate-200/70 dark:hover:border-[#26262c] transition-colors cursor-pointer group"
+                          className="py-2 px-3 flex items-center justify-between gap-3 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-900/60 border border-transparent hover:border-slate-200 dark:hover:border-slate-800 transition-colors cursor-pointer group"
                         >
                           <div className="flex items-center gap-3 min-w-0 flex-1">
                             <div className="relative shrink-0">
-                              <div className="w-10 h-10 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-black text-xs overflow-hidden">
+                              <div className="w-9 h-9 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-semibold text-xs overflow-hidden">
                                 {u.photoURL ? (
                                   <img src={u.photoURL} alt={u.displayName || u.username} className="w-full h-full object-cover opacity-90" />
                                 ) : (
@@ -2364,19 +2082,19 @@ export const AdminPanel: React.FC = () => {
                               </div>
                               <span
                                 title="Offline"
-                                className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-slate-400 dark:bg-slate-600 ring-2 ring-white dark:ring-[#121215]"
+                                className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-slate-400 dark:bg-slate-600 ring-2 ring-white dark:ring-[#111318]"
                               />
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5">
-                                <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                                   {u.displayName || u.username || 'Unnamed User'}
                                 </p>
                                 {isUserVerified(u) && (
                                   <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                                 )}
                               </div>
-                              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                                 @{u.username}
                               </p>
                             </div>
@@ -2384,12 +2102,12 @@ export const AdminPanel: React.FC = () => {
 
                           <div className="flex items-center gap-2 shrink-0 text-right" title={exactLastSeen}>
                             <div className="flex flex-col items-end">
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-[#1e1e24] text-slate-600 dark:text-slate-300">
+                              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                                 <Clock className="w-3 h-3 text-slate-400 shrink-0" />
-                                {lastSeenMs ? presence.label : 'Offline · No recent activity'}
+                                {lastSeenMs ? presence.label : 'Offline'}
                               </span>
                               {relLastSeen && (
-                                <span className="text-[9px] text-slate-400 dark:text-slate-500 mt-0.5 pr-1">
+                                <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 pr-1 tabular-nums">
                                   {relLastSeen}
                                 </span>
                               )}
@@ -2401,7 +2119,7 @@ export const AdminPanel: React.FC = () => {
                     })}
 
                     {filteredPresenceUsers.combined.length === 0 && (
-                      <div className="py-10 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
+                      <div className="py-10 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
                         {presenceFilter === 'online'
                           ? 'No users are currently online.'
                           : presenceFilter === 'offline'
@@ -2412,109 +2130,111 @@ export const AdminPanel: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {/* Recent Users */}
-                  <div className="bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] rounded-3xl p-6 shadow-xs overflow-hidden">
-                    <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#1f1f24] mb-2">
-                      <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  {/* Newest Creators */}
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 overflow-hidden">
+                    <div className="flex items-center justify-between pb-3.5 border-b border-slate-100 dark:border-slate-800 mb-2">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                         <Users className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                         <span>Newest Creators</span>
                       </h3>
-                      <button onClick={() => setActiveSection('users')} className="text-[10px] font-black text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">
-                        View All ({sortedUsers.length})
+                      <button type="button" onClick={() => setActiveSection('users')} className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer tabular-nums">
+                        View all ({sortedUsers.length})
                       </button>
                     </div>
 
-                    <div className="divide-y divide-slate-100 dark:divide-[#1f1f24] max-h-[380px] overflow-y-auto pr-1">
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/70 max-h-[360px] overflow-y-auto pr-1">
                       {newestCreators.map(u => {
                         const joinedLabel = formatTimeAgo(u.createdAt) || (parseDateMs(u.createdAt) ? formatShortDate(u.createdAt) : '');
                         return (
-                          <div key={u.uid} className="py-3 flex items-center justify-between gap-2 group hover:bg-slate-50 dark:hover:bg-[#18181c] px-2 rounded-2xl transition-colors">
+                          <div key={u.uid} className="py-2.5 flex items-center justify-between gap-2 group hover:bg-slate-50 dark:hover:bg-slate-900/50 px-2 rounded-lg transition-colors">
                             <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-black text-xs shrink-0 overflow-hidden shadow-xs">
+                              <div className="w-9 h-9 rounded-full bg-slate-800 dark:bg-slate-700 text-white flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden">
                                 {u.photoURL ? <img src={u.photoURL} className="w-full h-full object-cover" /> : getInitials(u.displayName)}
                               </div>
                               <div className="min-w-0">
-                                <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{u.displayName || u.username}</p>
-                                <p className="text-[10px] text-slate-500 truncate">
-                                  @{u.username}{joinedLabel ? ` • ${joinedLabel}` : ''}
+                                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{u.displayName || u.username}</p>
+                                <p className="text-[11px] text-slate-500 truncate">
+                                  @{u.username}{joinedLabel ? ` · ${joinedLabel}` : ''}
                                 </p>
                               </div>
                             </div>
-                            <button onClick={() => navigate('creator', u.username)} className="p-2 hover:bg-slate-200 dark:hover:bg-[#272727] text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl transition-all cursor-pointer shrink-0">
+                            <button type="button" onClick={() => navigate('creator', u.username)} className="p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg transition-colors cursor-pointer shrink-0">
                               <ChevronRight className="w-4 h-4" />
                             </button>
                           </div>
                         );
                       })}
                       {newestCreators.length === 0 && (
-                        <div className="py-10 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
+                        <div className="py-10 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
                           No registered creators found yet.
                         </div>
                       )}
                     </div>
                   </div>
 
-                  {/* Recent Reports */}
-                  <div className="bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] rounded-3xl p-6 shadow-xs overflow-hidden">
-                    <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#1f1f24] mb-2">
-                      <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                  {/* Urgent Reports */}
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 overflow-hidden">
+                    <div className="flex items-center justify-between pb-3.5 border-b border-slate-100 dark:border-slate-800 mb-2">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                         <AlertTriangle className="w-4 h-4 text-amber-500" />
                         <span>Urgent Reports</span>
                       </h3>
-                      <button onClick={() => setActiveSection('reports')} className="text-[10px] font-black text-amber-600 dark:text-amber-400 hover:underline cursor-pointer">
-                        View All
+                      <button type="button" onClick={() => setActiveSection('reports')} className="text-xs font-medium text-amber-600 dark:text-amber-400 hover:underline cursor-pointer">
+                        View all
                       </button>
                     </div>
 
-                    <div className="divide-y divide-slate-100 dark:divide-[#1f1f24]">
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
                       {reports.filter(r => r.status === 'pending').slice(0, 5).map(r => (
-                        <div key={r.reportId} className="py-3 space-y-1.5 hover:bg-slate-50 dark:hover:bg-[#18181c] p-2 rounded-2xl transition-colors">
-                          <div className="flex justify-between items-center">
-                            <span className="text-[9px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/50 dark:border-amber-900/40 px-2 py-0.5 rounded-full">
+                        <div key={r.reportId} className="py-3 space-y-1.5 hover:bg-slate-50 dark:hover:bg-slate-900/50 px-2 rounded-lg transition-colors">
+                          <div className="flex justify-between items-center gap-2">
+                            <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-900/40 px-2 py-0.5 rounded-md">
                               {r.reason}
                             </span>
-                            <span className="text-[9px] text-slate-400 font-bold">{formatTimeAgo(r.createdAt)}</span>
+                            <span className="text-[11px] text-slate-400 tabular-nums">{formatTimeAgo(r.createdAt)}</span>
                           </div>
-                          <p className="text-[11px] text-slate-700 dark:text-slate-300 font-medium line-clamp-1">{r.details || "No details provided"}</p>
-                          <button onClick={() => setActiveSection('reports')} className="text-[10px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">Review report &rarr;</button>
+                          <p className="text-xs text-slate-700 dark:text-slate-300 line-clamp-1">{r.details || 'No details provided'}</p>
+                          <button type="button" onClick={() => setActiveSection('reports')} className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">
+                            Review report &rarr;
+                          </button>
                         </div>
                       ))}
                       {reports.filter(r => r.status === 'pending').length === 0 && (
-                        <div className="py-10 text-center">
-                          <CheckCircle className="w-8 h-8 text-emerald-500 mx-auto mb-2 opacity-60 animate-bounce" />
-                          <p className="text-xs font-bold text-slate-500 dark:text-slate-400">All caught up! No pending reports.</p>
+                        <div className="py-12 text-center">
+                          <CheckCircle className="w-8 h-8 text-emerald-500 mx-auto mb-2 opacity-70" />
+                          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">All caught up. No pending reports.</p>
                         </div>
                       )}
                     </div>
                   </div>
                 </div>
 
-                {/* Newest Videos & Newest Clips on Dashboard */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Newest Videos & Newest Clips */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                   {/* Newest Videos */}
-                  <div className="bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] rounded-3xl p-6 shadow-xs overflow-hidden">
-                    <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#1f1f24] mb-2">
-                      <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 overflow-hidden">
+                    <div className="flex items-center justify-between pb-3.5 border-b border-slate-100 dark:border-slate-800 mb-2">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                         <VideoIcon className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                         <span>Newest Videos</span>
                       </h3>
-                      <button onClick={() => setActiveSection('videos')} className="text-[10px] font-black text-blue-600 dark:text-blue-400 hover:underline cursor-pointer">
-                        View All ({sortedStandardVideos.length})
+                      <button type="button" onClick={() => setActiveSection('videos')} className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer tabular-nums">
+                        View all ({sortedStandardVideos.length})
                       </button>
                     </div>
 
-                    <div className="divide-y divide-slate-100 dark:divide-[#1f1f24] max-h-[380px] overflow-y-auto pr-1">
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/70 max-h-[360px] overflow-y-auto pr-1">
                       {newestVideos.map(v => {
                         const uploadedLabel = formatTimeAgo(v.createdAt) || (parseDateMs(v.createdAt) ? formatShortDate(v.createdAt) : '');
                         return (
                           <div
                             key={v.videoId}
                             onClick={() => navigate('watch', v.videoId)}
-                            className="py-3 flex items-center justify-between gap-3 group hover:bg-slate-50 dark:hover:bg-[#18181c] px-2 rounded-2xl transition-colors cursor-pointer"
+                            className="py-2.5 flex items-center justify-between gap-3 group hover:bg-slate-50 dark:hover:bg-slate-900/50 px-2 rounded-lg transition-colors cursor-pointer"
                           >
                             <div className="flex items-center gap-3 min-w-0 flex-1">
-                              <div className="relative w-20 h-11 rounded-xl bg-slate-200 dark:bg-slate-800 overflow-hidden shrink-0 border border-slate-200/60 dark:border-slate-700/60">
+                              <div className="relative w-20 h-11 rounded-lg bg-slate-200 dark:bg-slate-800 overflow-hidden shrink-0 border border-slate-200/70 dark:border-slate-700/60">
                                 {v.thumbnailUrl ? (
                                   <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover" loading="lazy" />
                                 ) : (
@@ -2524,40 +2244,31 @@ export const AdminPanel: React.FC = () => {
                                 )}
                               </div>
                               <div className="min-w-0 flex-1">
-                                <p className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400">
+                                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400">
                                   {v.title || 'Untitled Video'}
                                 </p>
-                                <div className="flex items-center gap-1.5 text-[10px] text-slate-500 truncate mt-0.5">
+                                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 truncate mt-0.5 tabular-nums">
                                   <span className="truncate">@{v.creatorUsername || 'creator'}</span>
-                                  {uploadedLabel && <span>• {uploadedLabel}</span>}
-                                  <span>• {formatViews(v.viewsCount || 0)} views</span>
+                                  {uploadedLabel && <span>· {uploadedLabel}</span>}
+                                  <span>· {formatViews(v.viewsCount || 0)} views</span>
                                 </div>
                               </div>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
-                              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                              <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase ${
                                 v.status === 'published'
                                   ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400'
                                   : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
                               }`}>
                                 {v.status}
                               </span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  navigate('watch', v.videoId);
-                                }}
-                                className="p-1.5 hover:bg-slate-200 dark:hover:bg-[#272727] text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl transition-all cursor-pointer"
-                              >
-                                <ChevronRight className="w-4 h-4" />
-                              </button>
+                              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-white" />
                             </div>
                           </div>
                         );
                       })}
                       {newestVideos.length === 0 && (
-                        <div className="py-10 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
+                        <div className="py-10 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
                           No videos uploaded yet.
                         </div>
                       )}
@@ -2565,28 +2276,28 @@ export const AdminPanel: React.FC = () => {
                   </div>
 
                   {/* Newest Clips */}
-                  <div className="bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] rounded-3xl p-6 shadow-xs overflow-hidden">
-                    <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#1f1f24] mb-2">
-                      <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 overflow-hidden">
+                    <div className="flex items-center justify-between pb-3.5 border-b border-slate-100 dark:border-slate-800 mb-2">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                         <Film className="w-4 h-4 text-rose-500" />
                         <span>Newest Clips</span>
                       </h3>
-                      <button onClick={() => setActiveSection('videos')} className="text-[10px] font-black text-rose-600 dark:text-rose-400 hover:underline cursor-pointer">
-                        View All ({sortedClips.length})
+                      <button type="button" onClick={() => setActiveSection('videos')} className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline cursor-pointer tabular-nums">
+                        View all ({sortedClips.length})
                       </button>
                     </div>
 
-                    <div className="divide-y divide-slate-100 dark:divide-[#1f1f24] max-h-[380px] overflow-y-auto pr-1">
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/70 max-h-[360px] overflow-y-auto pr-1">
                       {newestClips.map(clip => {
                         const uploadedLabel = formatTimeAgo(clip.createdAt) || (parseDateMs(clip.createdAt) ? formatShortDate(clip.createdAt) : '');
                         return (
                           <div
                             key={clip.videoId}
                             onClick={() => navigate('shorts', clip.videoId)}
-                            className="py-3 flex items-center justify-between gap-3 group hover:bg-slate-50 dark:hover:bg-[#18181c] px-2 rounded-2xl transition-colors cursor-pointer"
+                            className="py-2.5 flex items-center justify-between gap-3 group hover:bg-slate-50 dark:hover:bg-slate-900/50 px-2 rounded-lg transition-colors cursor-pointer"
                           >
                             <div className="flex items-center gap-3 min-w-0 flex-1">
-                              <div className="relative w-10 h-14 rounded-xl bg-slate-200 dark:bg-slate-800 overflow-hidden shrink-0 border border-slate-200/60 dark:border-slate-700/60">
+                              <div className="relative w-10 h-14 rounded-lg bg-slate-200 dark:bg-slate-800 overflow-hidden shrink-0 border border-slate-200/70 dark:border-slate-700/60">
                                 {clip.thumbnailUrl ? (
                                   <img src={clip.thumbnailUrl} alt={clip.title} className="w-full h-full object-cover" loading="lazy" />
                                 ) : (
@@ -2596,63 +2307,62 @@ export const AdminPanel: React.FC = () => {
                                 )}
                               </div>
                               <div className="min-w-0 flex-1">
-                                <p className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-rose-600 dark:group-hover:text-rose-400">
+                                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate group-hover:text-rose-600 dark:group-hover:text-rose-400">
                                   {clip.title || 'Untitled Clip'}
                                 </p>
-                                <div className="flex items-center gap-1.5 text-[10px] text-slate-500 truncate mt-0.5">
+                                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 truncate mt-0.5 tabular-nums">
                                   <span className="truncate">@{clip.creatorUsername || 'creator'}</span>
-                                  {uploadedLabel && <span>• {uploadedLabel}</span>}
-                                  <span>• {formatViews(clip.viewsCount || 0)} views</span>
+                                  {uploadedLabel && <span>· {uploadedLabel}</span>}
+                                  <span>· {formatViews(clip.viewsCount || 0)} views</span>
                                 </div>
                               </div>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
-                              <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                              <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase ${
                                 clip.status === 'published'
                                   ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400'
                                   : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
                               }`}>
                                 {clip.status}
                               </span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  navigate('shorts', clip.videoId);
-                                }}
-                                className="p-1.5 hover:bg-slate-200 dark:hover:bg-[#272727] text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl transition-all cursor-pointer"
-                              >
-                                <ChevronRight className="w-4 h-4" />
-                              </button>
+                              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-white" />
                             </div>
                           </div>
                         );
                       })}
                       {newestClips.length === 0 && (
-                        <div className="py-10 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
+                        <div className="py-10 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
                           No clips uploaded yet.
                         </div>
                       )}
                     </div>
                   </div>
                 </div>
+
+                {/* Quick Browser Tools */}
+                <div className="pt-2">
+                  <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Quick Browser Tools
+                  </h3>
+                  <AdminQuickTools addToast={addToast} />
+                </div>
               </div>
             )}
 
             {/* Users Section */}
             {activeSection === 'users' && (
-              <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-3xl overflow-hidden shadow-sm">
-                <div className="p-5 border-b border-slate-100 dark:border-[#272727] flex items-center justify-between flex-wrap gap-3">
+              <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between flex-wrap gap-3">
                   <div>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white">Registered Accounts & Security Audits</h3>
-                    <p className="text-xs text-slate-500 font-medium">Manage user accounts, credit wallet funds, and review password audit details.</p>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Registered Accounts & Security Audits</h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Manage user accounts, credit wallet funds, and review password audit details.</p>
                   </div>
-                  <span className="px-3 py-1 rounded-full bg-slate-100 dark:bg-[#1a1a1a] text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 tabular-nums">
                     {filteredUsers.length} accounts
                   </span>
                 </div>
 
-                <div className="divide-y divide-slate-100 dark:divide-[#272727]">
+                <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
                   {filteredUsers.map(u => {
                     const userStatus = u.status || 'active';
                     const userRole = String(u.role || 'user');
@@ -2662,28 +2372,28 @@ export const AdminPanel: React.FC = () => {
                     return (
                       <div
                         key={u.uid}
-                        className="p-4 sm:px-5 sm:py-4 hover:bg-slate-50/70 dark:hover:bg-[#1a1a1a]/60 transition-colors flex flex-col gap-3.5"
+                        className="p-4 sm:px-5 sm:py-4 hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors flex flex-col gap-3"
                       >
-                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 min-w-0">
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0">
                           {/* User Identity */}
                           <div className="flex items-center gap-3 min-w-0 flex-1">
-                            <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
+                            <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden border border-slate-200 dark:border-slate-700">
                               {u.photoURL ? <img src={u.photoURL} alt={u.displayName || u.username || 'User'} className="w-full h-full object-cover" /> : getInitials(u.displayName || u.username || 'U')}
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <p className="font-bold text-sm text-slate-900 dark:text-white truncate max-w-[220px] sm:max-w-xs">
+                                <p className="font-semibold text-sm text-slate-900 dark:text-white truncate max-w-[220px] sm:max-w-xs">
                                   {u.displayName || u.username || 'Unnamed User'}
                                 </p>
-                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest ${userStatus === 'active' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30' : 'bg-red-50 text-[#800080] dark:bg-red-950/30'}`}>
+                                <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide ${userStatus === 'active' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400'}`}>
                                   {userStatus}
                                 </span>
-                                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#222] text-[9px] font-black text-slate-600 dark:text-slate-300 uppercase">
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-medium text-slate-600 dark:text-slate-300 uppercase">
                                   {userRole}
                                 </span>
                                 {isVerifiedCreator ? (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-[#00A3FF] font-black text-[9px] inline-flex items-center gap-0.5" title="Verified Blue Tick">
-                                    <CheckCircle2 className="w-2.5 h-2.5 fill-[#00A3FF] text-white" />
+                                  <span className="px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-400 font-semibold text-[10px] inline-flex items-center gap-1" title="Verified Blue Tick">
+                                    <CheckCircle2 className="w-3 h-3 text-sky-500" />
                                     Verified
                                   </span>
                                 ) : hasPendingVerification ? (
@@ -2694,21 +2404,21 @@ export const AdminPanel: React.FC = () => {
                                       setVerificationFilter('pending');
                                       setVerificationSearch(u.username || '');
                                     }}
-                                    className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-600 font-black text-[9px] cursor-pointer hover:underline inline-flex items-center gap-0.5"
+                                    className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 font-semibold text-[10px] cursor-pointer hover:underline inline-flex items-center gap-1"
                                     title="Verification request pending review"
                                   >
-                                    <Clock className="w-2.5 h-2.5" />
+                                    <Clock className="w-3 h-3" />
                                     Review Req
                                   </button>
                                 ) : null}
                               </div>
-                              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                              <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                                 @{u.username || 'user'}{u.email ? ` • ${u.email}` : ''}
                               </p>
                             </div>
                           </div>
 
-                          {/* Action Buttons — Always wrapped and inside viewport */}
+                          {/* Action Buttons */}
                           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                             <button
                               type="button"
@@ -2717,7 +2427,7 @@ export const AdminPanel: React.FC = () => {
                                 setActiveSection('user_studio');
                                 window.scrollTo({ top: 0, behavior: 'smooth' });
                               }}
-                              className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-black shadow-xs cursor-pointer inline-flex items-center gap-1"
+                              className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-medium cursor-pointer inline-flex items-center gap-1 transition-colors"
                               title="Inspect what shows in this user's Creator Studio"
                             >
                               <MonitorPlay className="w-3.5 h-3.5" />
@@ -2728,32 +2438,39 @@ export const AdminPanel: React.FC = () => {
                               type="button"
                               disabled={togglingBlueTickUid === u.uid}
                               onClick={() => handleToggleBlueTick(u)}
-                              className={`px-2.5 py-1.5 rounded-lg font-extrabold text-[10px] uppercase tracking-wider transition-all cursor-pointer border inline-flex items-center gap-1 disabled:opacity-60 ${
+                              className={`px-2.5 py-1.5 rounded-lg font-medium text-xs transition-colors cursor-pointer border inline-flex items-center gap-1 disabled:opacity-60 ${
                                 isVerifiedCreator
                                   ? 'bg-sky-50 border-sky-200 text-sky-700 hover:bg-sky-100 dark:bg-sky-950/30 dark:border-sky-800 dark:text-sky-300'
-                                  : 'bg-sky-500 hover:bg-sky-600 border-sky-500 text-white shadow-xs'
+                                  : 'bg-sky-600 hover:bg-sky-700 border-sky-600 text-white'
                               }`}
                               title={isVerifiedCreator ? 'Click to revoke Blue Tick badge' : 'Click to grant Blue Tick badge'}
                             >
                               {togglingBlueTickUid === u.uid ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                               ) : (
-                                <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${isVerifiedCreator ? 'fill-[#00A3FF] text-white' : 'text-white'}`} />
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                               )}
-                              <span>{isVerifiedCreator ? '✓ Blue Tick' : '+ Blue Tick'}</span>
+                              <span>{isVerifiedCreator ? 'Blue Tick' : '+ Blue Tick'}</span>
                             </button>
 
                             <button
                               type="button"
                               onClick={() => handleToggleMonetization(u.uid, u.isMonetized || false)}
-                              className={`px-2.5 py-1.5 rounded-lg font-extrabold text-[10px] uppercase tracking-wider transition-all cursor-pointer border ${
+                              className={`px-2.5 py-1.5 rounded-lg font-medium text-xs transition-colors cursor-pointer border inline-flex items-center gap-1 ${
                                 u.isMonetized
-                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-600 dark:bg-emerald-950/20 dark:border-emerald-900/50'
-                                  : 'bg-slate-50 border-slate-200 text-slate-500 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-400'
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-400'
+                                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300'
                               }`}
                               title="Click to instantly bypass criteria and toggle monetization"
                             >
-                              {u.isMonetized ? '✓ Monetized' : 'Enable Monetization'}
+                              {u.isMonetized ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Monetized</span>
+                                </>
+                              ) : (
+                                <span>Enable Monetization</span>
+                              )}
                             </button>
 
                             {u.isMonetized ? (
@@ -2764,7 +2481,7 @@ export const AdminPanel: React.FC = () => {
                                   setBonusAmount(50);
                                   setBonusReason('Admin Promotion Bonus');
                                 }}
-                                className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-lg text-[11px] font-black shadow-xs cursor-pointer inline-flex items-center gap-1"
+                                className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-lg text-xs font-medium cursor-pointer inline-flex items-center gap-1 transition-colors"
                                 title="Add Admin Reward / Bonus Funds to monetized user"
                               >
                                 <Gift className="w-3.5 h-3.5" />
@@ -2776,7 +2493,7 @@ export const AdminPanel: React.FC = () => {
                                 onClick={() => {
                                   addToast('Monetization Required: Enable monetization to award Admin Rewards to this creator.', 'info');
                                 }}
-                                className="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer opacity-75 hover:opacity-100"
+                                className="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer opacity-80 hover:opacity-100"
                                 title="Admin Reward is only available for Monetized Users. Click Enable Monetization first."
                               >
                                 <Gift className="w-3.5 h-3.5 text-slate-400" />
@@ -2791,10 +2508,11 @@ export const AdminPanel: React.FC = () => {
                                   setWalletModalUser(u);
                                   setCreditAmount(10);
                                 }}
-                                className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-black shadow-xs cursor-pointer inline-flex items-center gap-1"
+                                className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium cursor-pointer inline-flex items-center gap-1 transition-colors"
                                 title="Give money to monetized user wallet"
                               >
-                                <span>+ Wallet ($)</span>
+                                <Wallet className="w-3.5 h-3.5" />
+                                <span>+ Wallet (₹)</span>
                               </button>
                             ) : (
                               <button
@@ -2802,7 +2520,7 @@ export const AdminPanel: React.FC = () => {
                                 onClick={() => {
                                   addToast('Monetization Required: Enable monetization to credit user wallet balance.', 'info');
                                 }}
-                                className="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer opacity-75 hover:opacity-100"
+                                className="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer opacity-80 hover:opacity-100"
                                 title="Wallet Credit is only available for Monetized Users. Click Enable Monetization first."
                               >
                                 <span>Wallet (Locked)</span>
@@ -2812,7 +2530,7 @@ export const AdminPanel: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleUpdateUserStatus(u.uid, userStatus)}
-                              className={`p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer ${userStatus === 'active' ? 'text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/30' : 'text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'}`}
+                              className={`p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer ${userStatus === 'active' ? 'text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30' : 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'}`}
                               title={userStatus === 'active' ? 'Suspend User' : 'Activate User'}
                             >
                               {userStatus === 'active' ? <UserX className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
@@ -2821,7 +2539,7 @@ export const AdminPanel: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setUserToDelete(u)}
-                              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-[#800080] transition-colors cursor-pointer"
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 transition-colors cursor-pointer"
                               title="Delete user to 180-Day Trash Vault"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -2830,32 +2548,32 @@ export const AdminPanel: React.FC = () => {
                         </div>
 
                         {/* Secondary Account Metrics Strip */}
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2.5 border-t border-slate-100/80 dark:border-[#222] text-xs">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 text-xs">
                           <div>
-                            <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Wallet & Points</p>
-                            <p className="font-mono font-black text-blue-600 dark:text-blue-400 mt-0.5">
+                            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Wallet & Points</p>
+                            <p className="font-mono font-semibold text-blue-600 dark:text-blue-400 mt-0.5 tabular-nums">
                               ₹{(u.walletBalance || 0).toFixed(2)}
                               {(u.bonusBalance || 0) > 0 && (
-                                <span className="ml-1.5 text-[10px] text-amber-500">+₹{(u.bonusBalance || 0).toFixed(2)}</span>
+                                <span className="ml-1.5 text-[11px] text-amber-600 dark:text-amber-400">+₹{(u.bonusBalance || 0).toFixed(2)}</span>
                               )}
                             </p>
-                            <p className="text-[10px] font-mono text-slate-400 font-bold">{u.points || 0} pts</p>
+                            <p className="text-[11px] font-mono text-slate-400 tabular-nums">{u.points || 0} pts</p>
                           </div>
 
                           <div>
-                            <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Channel Stats</p>
-                            <p className="font-bold text-slate-800 dark:text-slate-200 mt-0.5">{u.videosCount || 0} videos</p>
-                            <p className="text-[10px] text-slate-400">{u.followersCount || 0} followers</p>
+                            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Channel Stats</p>
+                            <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 tabular-nums">{u.videosCount || 0} videos</p>
+                            <p className="text-[11px] text-slate-400 tabular-nums">{u.followersCount || 0} followers</p>
                           </div>
 
-                          <div className="col-span-2 sm:col-span-2">
-                            <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Security Audit</p>
-                            <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400 mt-0.5">
+                          <div className="col-span-2">
+                            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Security Audit</p>
+                            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                               {u.lastPasswordChangedAt
                                 ? `Password changed: ${new Date(u.lastPasswordChangedAt).toLocaleDateString()}`
                                 : 'No recent password change'}
                             </p>
-                            <p className="text-[10px] text-slate-400">Joined {formatShortDate(u.createdAt)}</p>
+                            <p className="text-[11px] text-slate-400">Joined {formatShortDate(u.createdAt)}</p>
                           </div>
                         </div>
                       </div>
@@ -2863,7 +2581,7 @@ export const AdminPanel: React.FC = () => {
                   })}
 
                   {filteredUsers.length === 0 && (
-                    <div className="py-12 text-center text-xs font-bold text-slate-400">
+                    <div className="py-12 text-center text-xs font-medium text-slate-400">
                       No matching user accounts found.
                     </div>
                   )}
@@ -2875,14 +2593,14 @@ export const AdminPanel: React.FC = () => {
             {activeSection === 'user_studio' && (
               <div className="space-y-5">
                 {!selectedStudioUser ? (
-                  <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-3xl overflow-hidden shadow-sm">
-                    <div className="p-5 border-b border-slate-100 dark:border-[#272727] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                    <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                       <div>
-                        <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
-                          <MonitorPlay className="w-4.5 h-4.5 text-indigo-600" />
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                          <MonitorPlay className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                           <span>Select Any Creator Account to View Their Studio</span>
                         </h3>
-                        <p className="text-xs text-slate-500 font-medium mt-0.5">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                           Live mirror of each user&apos;s Creator Studio tabs — Dashboard, Content, Analytics, Comments, and Earn.
                         </p>
                       </div>
@@ -2895,15 +2613,15 @@ export const AdminPanel: React.FC = () => {
                             placeholder="Search name, @username, email..."
                             value={studioUserSearch}
                             onChange={(e) => setStudioUserSearch(e.target.value)}
-                            className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#272727] rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/25"
+                            className="w-full pl-9 pr-3 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/25"
                           />
                         </div>
                       </div>
                     </div>
 
-                    {/* Filter Pills */}
-                    <div className="px-5 py-3 bg-slate-50/70 dark:bg-[#141416] border-b border-slate-100 dark:border-[#272727] flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex flex-wrap items-center gap-2">
+                    {/* Filter Tabs */}
+                    <div className="px-5 py-3 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {(
                           [
                             { id: 'all', label: `All Creators (${users.length})` },
@@ -2918,10 +2636,10 @@ export const AdminPanel: React.FC = () => {
                               key={pill.id}
                               type="button"
                               onClick={() => setStudioUserFilter(pill.id)}
-                              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer border ${
+                              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer border ${
                                 isActive
-                                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-sm'
-                                  : 'bg-white dark:bg-[#1a1a1d] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                  ? 'bg-blue-600 text-white border-blue-600'
+                                  : 'bg-white dark:bg-[#111318] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                               }`}
                             >
                               {pill.label}
@@ -2929,13 +2647,13 @@ export const AdminPanel: React.FC = () => {
                           );
                         })}
                       </div>
-                      <span className="text-[11px] font-bold text-slate-500">
+                      <span className="text-xs font-medium text-slate-500 tabular-nums">
                         Showing {filteredStudioUsers.length} creators
                       </span>
                     </div>
 
                     {/* Creators Directory Grid */}
-                    <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                    <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                       {filteredStudioUsers.map((u) => {
                         const vStats = userVideoStatsMap.get(u.uid);
                         const videoCount = vStats?.count ?? u.videosCount ?? 0;
@@ -2946,10 +2664,10 @@ export const AdminPanel: React.FC = () => {
                         return (
                           <div
                             key={u.uid}
-                            className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#16171a] p-4 flex flex-col justify-between gap-3.5 hover:border-indigo-300 dark:hover:border-indigo-700 hover:shadow-md transition-all"
+                            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111318] p-4 flex flex-col justify-between gap-3.5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
                           >
                             <div className="flex items-start gap-3 min-w-0">
-                              <div className="w-11 h-11 rounded-full bg-blue-600 text-white flex items-center justify-center font-black text-xs shrink-0 overflow-hidden ring-2 ring-slate-100 dark:ring-slate-800">
+                              <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden border border-slate-200 dark:border-slate-700">
                                 {u.photoURL ? (
                                   <img
                                     src={u.photoURL}
@@ -2962,48 +2680,48 @@ export const AdminPanel: React.FC = () => {
                               </div>
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <p className="text-sm font-black text-slate-900 dark:text-white truncate max-w-[160px]">
+                                  <p className="text-sm font-semibold text-slate-900 dark:text-white truncate max-w-[160px]">
                                     {u.displayName || u.username || 'Unnamed User'}
                                   </p>
                                   {verified && (
-                                    <CheckCircle2 className="w-3.5 h-3.5 fill-[#00A3FF] text-white shrink-0" />
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-sky-500 shrink-0" />
                                   )}
                                   {u.isMonetized && (
-                                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 text-[9px] font-black uppercase">
+                                    <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-[10px] font-semibold uppercase">
                                       Monetized
                                     </span>
                                   )}
                                   {u.isPro && (
-                                    <span className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 text-[9px] font-black uppercase">
+                                    <span className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 text-[10px] font-semibold uppercase">
                                       Pro
                                     </span>
                                   )}
                                 </div>
-                                <p className="text-[11px] font-semibold text-slate-500 truncate mt-0.5">
+                                <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                                   @{u.username || 'user'}
                                 </p>
                                 {u.email && (
-                                  <p className="text-[10px] text-slate-400 truncate">{u.email}</p>
+                                  <p className="text-[11px] text-slate-400 truncate">{u.email}</p>
                                 )}
                               </div>
                             </div>
 
-                            <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-[#1f2026] text-center">
+                            <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 text-center">
                               <div>
-                                <p className="text-[9px] font-bold uppercase text-slate-400">Videos</p>
-                                <p className="text-xs font-black text-slate-900 dark:text-white mt-0.5">
+                                <p className="text-[10px] font-medium uppercase text-slate-400">Videos</p>
+                                <p className="text-xs font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">
                                   {videoCount}
                                 </p>
                               </div>
                               <div>
-                                <p className="text-[9px] font-bold uppercase text-slate-400">Views</p>
-                                <p className="text-xs font-black text-slate-900 dark:text-white mt-0.5">
+                                <p className="text-[10px] font-medium uppercase text-slate-400">Views</p>
+                                <p className="text-xs font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">
                                   {formatViews(viewCount)}
                                 </p>
                               </div>
                               <div>
-                                <p className="text-[9px] font-bold uppercase text-slate-400">Wallet</p>
-                                <p className="text-xs font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+                                <p className="text-[10px] font-medium uppercase text-slate-400">Wallet</p>
+                                <p className="text-xs font-semibold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">
                                   ₹{totalWallet.toFixed(0)}
                                 </p>
                               </div>
@@ -3015,7 +2733,7 @@ export const AdminPanel: React.FC = () => {
                                 setSelectedStudioUserId(u.uid);
                                 window.scrollTo({ top: 0, behavior: 'smooth' });
                               }}
-                              className="w-full py-2 px-3 rounded-xl bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer active:scale-[0.99]"
+                              className="w-full py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                             >
                               <MonitorPlay className="w-3.5 h-3.5" />
                               <span>Open User Studio</span>
@@ -3026,7 +2744,7 @@ export const AdminPanel: React.FC = () => {
                     </div>
 
                     {filteredStudioUsers.length === 0 && (
-                      <div className="py-14 text-center text-xs font-bold text-slate-400">
+                      <div className="py-12 text-center text-xs font-medium text-slate-400">
                         No creators match this search or filter.
                       </div>
                     )}
@@ -3034,43 +2752,43 @@ export const AdminPanel: React.FC = () => {
                 ) : (
                   <div className="space-y-4">
                     {/* Inspector Top Switcher Strip */}
-                    <div className="bg-white dark:bg-[#16171a] border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:px-5 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-xs">
+                    <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:px-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-2.5">
                         <button
                           type="button"
                           onClick={() => setSelectedStudioUserId('')}
-                          className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <ArrowLeft className="w-3.5 h-3.5" />
                           <span>All Creators</span>
                         </button>
 
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                          <span className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-black">
+                          <span className="px-2.5 py-1 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-semibold">
                             Inspecting @{selectedStudioUser.username || 'user'}
                           </span>
-                          <span className={`px-2 py-1 rounded-lg text-[10px] font-black uppercase ${
+                          <span className={`px-2 py-1 rounded-md text-[11px] font-semibold uppercase ${
                             selectedStudioUser.isMonetized
-                              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400'
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
                           }`}>
                             {selectedStudioUser.isMonetized ? 'Monetized' : 'Not Monetized'}
                           </span>
-                          <span className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-black">
+                          <span className="px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-mono tabular-nums">
                             Wallet: ₹{((selectedStudioUser.walletBalance || 0) + (selectedStudioUser.bonusBalance || 0)).toFixed(2)}
                           </span>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        <label htmlFor="admin-studio-user-switch" className="text-[11px] font-bold text-slate-500 whitespace-nowrap">
+                        <label htmlFor="admin-studio-user-switch" className="text-xs font-medium text-slate-500 whitespace-nowrap">
                           Switch User:
                         </label>
                         <select
                           id="admin-studio-user-switch"
                           value={selectedStudioUser.uid}
                           onChange={(e) => setSelectedStudioUserId(e.target.value)}
-                          className="max-w-[230px] px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-[#1f2026] border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
+                          className="max-w-[230px] px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
                         >
                           {sortedUsers.map((u) => (
                             <option key={u.uid} value={u.uid}>
@@ -3095,141 +2813,143 @@ export const AdminPanel: React.FC = () => {
 
             {/* Videos Section */}
             {activeSection === 'videos' && (
-              <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-3xl overflow-hidden shadow-sm">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 dark:bg-[#1a1a1a] text-[10px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-100 dark:border-[#272727]">
-                      <th className="px-6 py-4">Video</th>
-                      <th className="px-6 py-4">Creator</th>
-                      <th className="px-6 py-4">Stats</th>
-                      <th className="px-6 py-4">Status</th>
-                      <th className="px-6 py-4 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-[#272727]">
-                    {filteredVideos.map(v => (
-                      <tr key={v.videoId} className="text-xs hover:bg-slate-50/50 dark:hover:bg-[#1a1a1a]/50 transition-colors">
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-3">
-                            <div className="w-16 aspect-video rounded bg-slate-200 dark:bg-[#272727] shrink-0 overflow-hidden">
-                              <img src={v.thumbnailUrl} className="w-full h-full object-cover" />
-                            </div>
-                            <div className="min-w-0">
-                              <p className="font-bold text-slate-900 dark:text-white truncate max-w-xs">{v.title}</p>
-                              <p className="text-[10px] text-slate-500">{v.category} • {v.visibility}</p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 font-bold text-slate-600 dark:text-slate-400">@{v.creatorUsername}</td>
-                        <td className="px-6 py-4 text-slate-500">
-                          <div className="flex flex-col gap-0.5">
-                            <span className="font-bold">{formatViews(v.viewsCount)} views</span>
-                            <span className="text-[10px]">{v.likesCount} likes</span>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest ${v.status === 'published' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30' : 'bg-amber-50 text-amber-600 dark:bg-amber-950/30'}`}>
-                            {v.status}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 text-right space-x-2">
-                          <button 
-                            onClick={() => setCaptionEditorVideo(v)}
-                            className="p-2 hover:bg-purple-50 dark:hover:bg-purple-950/30 rounded-lg text-[#800080] transition-colors cursor-pointer"
-                            title="Manage Video Captions & Subtitles (सबटाइटल्स जोड़ें)"
-                          >
-                            <Subtitles className="w-4 h-4" />
-                          </button>
-                          <button 
-                            onClick={() => handleUpdateVideoStatus(v.videoId, v.status)}
-                            className="p-2 hover:bg-slate-50 dark:hover:bg-[#272727] rounded-lg text-amber-500"
-                            title={v.status === 'published' ? 'Hide Video' : 'Publish Video'}
-                          >
-                            {v.status === 'published' ? <EyeOff className="w-4 h-4" /> : <CheckCircle className="w-4 h-4" />}
-                          </button>
-                          <button 
-                            onClick={() => setVideoToDelete(v)}
-                            className="p-2 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg text-[#800080] transition-colors"
-                            title="Delete Video Permanently"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                          <button onClick={() => navigate('watch', v.videoId)} className="p-2 hover:bg-slate-50 dark:hover:bg-[#272727] rounded-lg text-slate-400">
-                            <ExternalLink className="w-4 h-4" />
-                          </button>
-                        </td>
+              <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 dark:bg-slate-900/60 text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                        <th className="px-5 py-3">Video</th>
+                        <th className="px-5 py-3">Creator</th>
+                        <th className="px-5 py-3">Stats</th>
+                        <th className="px-5 py-3">Status</th>
+                        <th className="px-5 py-3 text-right">Actions</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                      {filteredVideos.map(v => (
+                        <tr key={v.videoId} className="text-xs hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-3">
+                              <div className="w-16 aspect-video rounded-md bg-slate-200 dark:bg-slate-800 shrink-0 overflow-hidden border border-slate-200 dark:border-slate-700">
+                                <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="font-semibold text-slate-900 dark:text-white truncate max-w-xs">{v.title}</p>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400">{v.category} • {v.visibility}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-5 py-3.5 font-medium text-slate-600 dark:text-slate-300">@{v.creatorUsername}</td>
+                          <td className="px-5 py-3.5 text-slate-500 dark:text-slate-400 tabular-nums">
+                            <div className="flex flex-col gap-0.5">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">{formatViews(v.viewsCount)} views</span>
+                              <span className="text-[11px]">{v.likesCount} likes</span>
+                            </div>
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide ${v.status === 'published' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400' : 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400'}`}>
+                              {v.status}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-right whitespace-nowrap space-x-1.5">
+                            <button 
+                              onClick={() => setCaptionEditorVideo(v)}
+                              className="p-2 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-lg text-indigo-600 dark:text-indigo-400 transition-colors cursor-pointer"
+                              title="Manage Video Captions & Subtitles (सबटाइटल्स जोड़ें)"
+                            >
+                              <Subtitles className="w-4 h-4" />
+                            </button>
+                            <button 
+                              onClick={() => handleUpdateVideoStatus(v.videoId, v.status)}
+                              className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-amber-600 dark:text-amber-400 cursor-pointer"
+                              title={v.status === 'published' ? 'Hide Video' : 'Publish Video'}
+                            >
+                              {v.status === 'published' ? <EyeOff className="w-4 h-4" /> : <CheckCircle className="w-4 h-4" />}
+                            </button>
+                            <button 
+                              onClick={() => setVideoToDelete(v)}
+                              className="p-2 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg text-rose-600 dark:text-rose-400 transition-colors cursor-pointer"
+                              title="Delete Video Permanently"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                            <button onClick={() => navigate('watch', v.videoId)} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer" title="Open video">
+                              <ExternalLink className="w-4 h-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
 
             {/* WITHDRAWAL REQUESTS & PAYOUT QUEUE SECTION */}
             {activeSection === 'withdrawals' && (
-              <div className="space-y-6">
+              <div className="space-y-5">
                 
-                {/* Header Card */}
-                <div className="bg-gradient-to-r from-emerald-600 via-teal-700 to-cyan-800 text-white p-6 sm:p-8 rounded-3xl shadow-lg relative overflow-hidden">
-                  <div className="relative z-10 space-y-2 max-w-2xl">
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 backdrop-blur-md rounded-full text-xs font-black uppercase tracking-wider">
+                {/* Header Panel */}
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 border-l-4 border-l-emerald-600 p-5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1 max-w-2xl">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                       <DollarSign className="w-3.5 h-3.5" />
                       <span>Payouts & UPI Settlement</span>
-                    </span>
-                    <h2 className="text-xl sm:text-2xl font-black tracking-tight">
+                    </div>
+                    <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
                       Creator Withdrawal Requests & UPI Settlement
                     </h2>
-                    <p className="text-xs sm:text-sm text-white/90 font-medium leading-relaxed">
-                      Review user payout requests, send money via Paytm / PhonePe / GooglePay UPI to the user&apos;s UPI ID, and click the <strong>Tick (✓)</strong> button to confirm payment.
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Review creator payout requests, transfer funds via UPI to the verified VPA, and confirm settlement to update creator ledger balances.
                     </p>
                   </div>
                 </div>
 
                 {/* Stat Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="bg-white dark:bg-[#0f0f0f] border-2 border-amber-500/40 p-5 rounded-2xl shadow-xs space-y-2">
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 p-4 rounded-xl space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400">Pending Payouts</span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400">
+                      <span className="text-[11px] font-medium uppercase tracking-wider text-amber-600 dark:text-amber-400">Pending Payouts</span>
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 tabular-nums">
                         {withdrawalRequests.filter(r => r.status === 'pending').length} Requests
                       </span>
                     </div>
-                    <p className="text-3xl font-black font-mono text-amber-600 dark:text-amber-400">
+                    <p className="text-2xl font-semibold font-mono text-amber-600 dark:text-amber-400 tabular-nums">
                       ₹{withdrawalRequests.filter(r => r.status === 'pending').reduce((acc, r) => acc + (r.amount || 0), 0).toFixed(2)}
                     </p>
-                    <p className="text-[10px] font-bold text-slate-400">Awaiting your Paytm / UPI transfer</p>
+                    <p className="text-xs text-slate-400">Awaiting UPI transfer</p>
                   </div>
 
-                  <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] p-5 rounded-2xl shadow-xs space-y-2">
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 p-4 rounded-xl space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Total Settled (Paid)</span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400">
+                      <span className="text-[11px] font-medium uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Total Settled (Paid)</span>
+                      <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 tabular-nums">
                         {withdrawalRequests.filter(r => r.status === 'completed').length} Paid
                       </span>
                     </div>
-                    <p className="text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400">
+                    <p className="text-2xl font-semibold font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">
                       ₹{withdrawalRequests.filter(r => r.status === 'completed').reduce((acc, r) => acc + (r.amount || 0), 0).toFixed(2)}
                     </p>
-                    <p className="text-[10px] font-bold text-slate-400">Successfully disbursed to creators</p>
+                    <p className="text-xs text-slate-400">Disbursed to creators</p>
                   </div>
 
-                  <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] p-5 rounded-2xl shadow-xs space-y-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Total Lifetime Requests</span>
-                    <p className="text-3xl font-black text-slate-900 dark:text-white">{withdrawalRequests.length}</p>
-                    <p className="text-[10px] font-bold text-slate-400">All creator withdrawal attempts</p>
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 p-4 rounded-xl space-y-1.5">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Total Lifetime Requests</span>
+                    <p className="text-2xl font-semibold font-mono text-slate-900 dark:text-white tabular-nums">{withdrawalRequests.length}</p>
+                    <p className="text-xs text-slate-400">All creator withdrawal attempts</p>
                   </div>
                 </div>
 
                 {/* Filter Controls */}
                 <div className="flex items-center justify-between gap-4 flex-wrap">
-                  <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-[#151515] rounded-xl">
+                  <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg">
                     {(['all', 'pending', 'completed', 'rejected'] as const).map(tab => (
                       <button
                         key={tab}
                         onClick={() => setWithdrawalFilter(tab)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-md text-xs font-medium capitalize transition-colors cursor-pointer tabular-nums ${
                           withdrawalFilter === tab
-                            ? 'bg-white dark:bg-[#252525] text-slate-900 dark:text-white shadow-xs'
+                            ? 'bg-white dark:bg-[#111318] text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700'
                             : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
@@ -3243,7 +2963,7 @@ export const AdminPanel: React.FC = () => {
                       payoutService.getWithdrawalRequests().then(setWithdrawalRequests);
                       addToast('Withdrawal queue refreshed.', 'info');
                     }}
-                    className="px-3.5 py-1.5 bg-slate-100 dark:bg-[#1a1a1a] hover:bg-slate-200 dark:hover:bg-[#252525] text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center gap-1.5"
+                    className="px-3 py-1.5 bg-white dark:bg-[#111318] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-xs rounded-lg border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer flex items-center gap-1.5"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Refresh Queue</span>
@@ -3251,55 +2971,58 @@ export const AdminPanel: React.FC = () => {
                 </div>
 
                 {/* Withdrawal Requests Table */}
-                <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-3xl overflow-hidden shadow-xs">
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                   {withdrawalRequests.filter(r => withdrawalFilter === 'all' ? true : r.status === withdrawalFilter).length === 0 ? (
                     <div className="py-16 text-center text-slate-400 space-y-2">
-                      <DollarSign className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
-                      <p className="text-xs font-bold">No withdrawal requests found under &quot;{withdrawalFilter}&quot;.</p>
+                      <DollarSign className="w-9 h-9 mx-auto text-slate-300 dark:text-slate-600" />
+                      <p className="text-xs font-medium">No withdrawal requests found under &quot;{withdrawalFilter}&quot;.</p>
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-50 dark:bg-[#151515] border-b border-slate-200 dark:border-[#272727] text-slate-400 text-[10px] uppercase font-black tracking-wider">
+                        <thead className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 text-[11px] uppercase font-semibold tracking-wider">
                           <tr>
-                            <th className="px-6 py-4">Creator / User</th>
-                            <th className="px-6 py-4">Amount to Pay</th>
-                            <th className="px-6 py-4">UPI Payment ID</th>
-                            <th className="px-6 py-4">Requested At</th>
-                            <th className="px-6 py-4">Status</th>
-                            <th className="px-6 py-4 text-right">Admin Action</th>
+                            <th className="px-5 py-3">Creator / User</th>
+                            <th className="px-5 py-3">Amount to Pay</th>
+                            <th className="px-5 py-3">UPI Payment ID</th>
+                            <th className="px-5 py-3">Requested At</th>
+                            <th className="px-5 py-3">Status</th>
+                            <th className="px-5 py-3 text-right">Admin Action</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-[#202020]">
+                        <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
                           {withdrawalRequests
                             .filter(r => withdrawalFilter === 'all' ? true : r.status === withdrawalFilter)
                             .map((req) => (
-                              <tr key={req.id} className="hover:bg-slate-50/50 dark:hover:bg-[#151515]/50 transition-colors">
-                                <td className="px-6 py-4">
+                              <tr key={req.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
+                                <td className="px-5 py-3.5">
                                   <div className="flex items-center gap-3">
-                                    <div className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
-                                      {req.userPhotoURL ? <img src={req.userPhotoURL} className="w-full h-full object-cover" /> : getInitials(req.displayName)}
+                                    <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden border border-slate-200 dark:border-slate-700">
+                                      {req.userPhotoURL ? <img src={req.userPhotoURL} alt={req.displayName} className="w-full h-full object-cover" /> : getInitials(req.displayName)}
                                     </div>
                                     <div className="min-w-0">
-                                      <p className="font-bold text-slate-900 dark:text-white truncate">{req.displayName}</p>
-                                      <p className="text-[10px] text-slate-500 truncate">@{req.username} • {req.userEmail}</p>
+                                      <p className="font-semibold text-slate-900 dark:text-white truncate">{req.displayName}</p>
+                                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">@{req.username} • {req.userEmail}</p>
                                       {req.phone && (
-                                        <p className="text-[9px] font-mono text-slate-400">📞 {req.phone}</p>
+                                        <p className="text-[11px] font-mono text-slate-400 inline-flex items-center gap-1 mt-0.5">
+                                          <Phone className="w-3 h-3" />
+                                          <span>{req.phone}</span>
+                                        </p>
                                       )}
                                     </div>
                                   </div>
                                 </td>
 
-                                <td className="px-6 py-4">
-                                  <p className="text-base font-black font-mono text-emerald-600 dark:text-emerald-400">
+                                <td className="px-5 py-3.5">
+                                  <p className="text-sm font-semibold font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">
                                     ₹{req.amount.toFixed(2)}
                                   </p>
                                 </td>
 
-                                <td className="px-6 py-4">
+                                <td className="px-5 py-3.5">
                                   <div className="space-y-1">
-                                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-lg">
-                                      <span className="font-mono font-black text-slate-900 dark:text-white select-all text-xs">
+                                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md">
+                                      <span className="font-mono font-medium text-slate-900 dark:text-white select-all text-xs">
                                         {req.upiId}
                                       </span>
                                       <button
@@ -3307,40 +3030,42 @@ export const AdminPanel: React.FC = () => {
                                           navigator.clipboard.writeText(req.upiId);
                                           addToast(`Copied UPI ID: ${req.upiId}`, 'info');
                                         }}
-                                        className="text-slate-400 hover:text-blue-500 cursor-pointer"
+                                        className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer p-0.5"
                                         title="Copy UPI ID"
                                       >
-                                        📋
+                                        <Copy className="w-3.5 h-3.5" />
                                       </button>
                                     </div>
                                     {req.accountHolderName && (
-                                      <p className="text-[10px] text-slate-500">Name: <strong className="text-slate-700 dark:text-slate-300">{req.accountHolderName}</strong></p>
+                                      <p className="text-[11px] text-slate-500">Name: <span className="font-medium text-slate-700 dark:text-slate-300">{req.accountHolderName}</span></p>
                                     )}
                                   </div>
                                 </td>
 
-                                <td className="px-6 py-4 text-slate-500">
+                                <td className="px-5 py-3.5 text-slate-500 tabular-nums">
                                   <p className="font-medium text-slate-700 dark:text-slate-300">
                                     {new Date(req.createdAt).toLocaleDateString()}
                                   </p>
-                                  <p className="text-[10px] text-slate-400">
+                                  <p className="text-[11px] text-slate-400">
                                     {new Date(req.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                   </p>
                                 </td>
 
-                                <td className="px-6 py-4">
+                                <td className="px-5 py-3.5">
                                   {req.status === 'pending' && (
-                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400">
-                                      ⏳ Pending Transfer
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400">
+                                      <Clock className="w-3 h-3" />
+                                      <span>Pending Transfer</span>
                                     </span>
                                   )}
                                   {req.status === 'completed' && (
                                     <div className="space-y-0.5">
-                                      <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
-                                        ✓ Paid (Settled)
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
+                                        <Check className="w-3 h-3" />
+                                        <span>Paid (Settled)</span>
                                       </span>
                                       {req.paidAt && (
-                                        <p className="text-[9px] text-slate-400 font-mono">
+                                        <p className="text-[10px] text-slate-400 font-mono tabular-nums">
                                           {new Date(req.paidAt).toLocaleDateString()}
                                         </p>
                                       )}
@@ -3348,51 +3073,53 @@ export const AdminPanel: React.FC = () => {
                                   )}
                                   {req.status === 'rejected' && (
                                     <div className="space-y-0.5">
-                                      <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-100 text-[#800080] dark:bg-rose-950/40 dark:text-[#800080]">
-                                        ✕ Rejected & Refunded
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400">
+                                        <X className="w-3 h-3" />
+                                        <span>Rejected & Refunded</span>
                                       </span>
                                       {req.adminNotes && (
-                                        <p className="text-[9px] text-[#800080] font-medium truncate max-w-xs">{req.adminNotes}</p>
+                                        <p className="text-[10px] text-rose-600 dark:text-rose-400 font-medium truncate max-w-xs">{req.adminNotes}</p>
                                       )}
                                     </div>
                                   )}
                                 </td>
 
-                                <td className="px-6 py-4 text-right">
-                                  <div className="inline-flex items-center justify-end gap-2">
+                                <td className="px-5 py-3.5 text-right">
+                                  <div className="inline-flex items-center justify-end gap-1.5">
                                     {req.status === 'pending' ? (
                                       <>
                                         <button
                                           type="button"
                                           onClick={() => handleOpenApproveModal(req)}
                                           disabled={isProcessingPayoutId === req.id}
-                                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
+                                          className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1"
                                           title="Click after transferring money via Paytm / UPI"
                                         >
                                           {isProcessingPayoutId === req.id ? (
                                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                           ) : (
-                                            <Check className="w-4 h-4 stroke-[3]" />
+                                            <Check className="w-3.5 h-3.5" />
                                           )}
-                                          <span>Tick (Mark as Paid)</span>
+                                          <span>Mark as Paid</span>
                                         </button>
                                         <button
                                           type="button"
                                           onClick={() => handleOpenRejectModal(req)}
                                           disabled={isProcessingPayoutId === req.id}
-                                          className="px-2.5 py-1.5 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/40 text-[#800080] dark:text-[#800080] font-black text-xs rounded-xl transition-all cursor-pointer flex items-center gap-1 active:scale-95"
+                                          className="px-2.5 py-1.5 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-900/40 text-rose-700 dark:text-rose-400 font-medium text-xs rounded-lg border border-rose-200 dark:border-rose-900/50 transition-colors cursor-pointer flex items-center gap-1"
                                           title="Reject and refund money to user balance"
                                         >
-                                          <X className="w-3.5 h-3.5 stroke-[2.5]" />
+                                          <X className="w-3.5 h-3.5" />
                                           <span>Reject</span>
                                         </button>
                                       </>
                                     ) : req.status === 'completed' ? (
-                                      <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mr-2">
-                                        ✓ Settled
+                                      <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 mr-1.5 inline-flex items-center gap-1">
+                                        <Check className="w-3.5 h-3.5" />
+                                        <span>Settled</span>
                                       </span>
                                     ) : (
-                                      <span className="text-[11px] font-bold text-slate-400 mr-2">
+                                      <span className="text-xs font-medium text-slate-400 mr-1.5">
                                         Refunded
                                       </span>
                                     )}
@@ -3400,7 +3127,7 @@ export const AdminPanel: React.FC = () => {
                                     <button
                                       type="button"
                                       onClick={() => handleDeleteWithdrawalRequest(req)}
-                                      className="p-1.5 text-slate-400 hover:text-[#800080] hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-colors cursor-pointer"
+                                      className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors cursor-pointer"
                                       title="Permanently delete test or fake request"
                                     >
                                       <Trash2 className="w-4 h-4" />
@@ -3420,19 +3147,19 @@ export const AdminPanel: React.FC = () => {
 
             {/* Paid Videos & Earnings Oversight Section */}
             {activeSection === 'paid_videos' && (
-              <div className="space-y-6">
+              <div className="space-y-5">
                 
-                {/* Header Card */}
-                <div className="bg-gradient-to-r from-emerald-600 to-teal-700 text-white p-6 sm:p-8 rounded-3xl shadow-lg relative overflow-hidden">
-                  <div className="relative z-10 space-y-2 max-w-2xl">
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/20 backdrop-blur-md rounded-full text-xs font-black uppercase tracking-wider">
+                {/* Header Panel */}
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 border-l-4 border-l-blue-600 p-5 rounded-xl">
+                  <div className="space-y-1 max-w-2xl">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
                       <DollarSign className="w-3.5 h-3.5" />
                       <span>Platform Monetization & Paid Videos</span>
-                    </span>
-                    <h2 className="text-xl sm:text-2xl font-black tracking-tight">
+                    </div>
+                    <h2 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
                       Paid Videos & Creator Revenue Oversight
                     </h2>
-                    <p className="text-xs sm:text-sm text-white/90 font-medium">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
                       Monitor all paid video content, track viewer purchases, and oversee creator wallet earnings across SocialIndia.
                     </p>
                   </div>
@@ -3440,47 +3167,47 @@ export const AdminPanel: React.FC = () => {
 
                 {/* 4 Overview Stat Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] p-5 rounded-2xl shadow-xs space-y-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Total Paid Videos</span>
-                    <p className="text-2xl font-black text-slate-900 dark:text-white">{paidVideosList.length}</p>
-                    <p className="text-[10px] font-bold text-slate-400">Published with access price</p>
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 p-4 rounded-xl space-y-1">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Total Paid Videos</span>
+                    <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">{paidVideosList.length}</p>
+                    <p className="text-xs text-slate-400">Published with access price</p>
                   </div>
 
-                  <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] p-5 rounded-2xl shadow-xs space-y-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Total Unlocks Completed</span>
-                    <p className="text-2xl font-black text-blue-600 dark:text-blue-400">
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 p-4 rounded-xl space-y-1">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Total Unlocks Completed</span>
+                    <p className="text-2xl font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
                       {purchasesList.length}
                     </p>
-                    <p className="text-[10px] font-bold text-slate-400">Viewer wallet transactions</p>
+                    <p className="text-xs text-slate-400">Viewer wallet transactions</p>
                   </div>
 
-                  <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] p-5 rounded-2xl shadow-xs space-y-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Total Volume Generated</span>
-                    <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 p-4 rounded-xl space-y-1">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Total Volume Generated</span>
+                    <p className="text-2xl font-semibold font-mono text-emerald-600 dark:text-emerald-400 tabular-nums">
                       ₹{purchasesList.reduce((acc, curr) => acc + (curr.amount || 0), 0).toFixed(2)}
                     </p>
-                    <p className="text-[10px] font-bold text-slate-400">Transferred to creator wallets</p>
+                    <p className="text-xs text-slate-400">Transferred to creator wallets</p>
                   </div>
 
-                  <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] p-5 rounded-2xl shadow-xs space-y-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Monetized Channels</span>
-                    <p className="text-2xl font-black text-[#800080] dark:text-[#800080]">
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 p-4 rounded-xl space-y-1">
+                    <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Monetized Channels</span>
+                    <p className="text-2xl font-semibold text-indigo-600 dark:text-indigo-400 tabular-nums">
                       {users.filter(u => u.isMonetized).length}
                     </p>
-                    <p className="text-[10px] font-bold text-slate-400">Approved for paid content</p>
+                    <p className="text-xs text-slate-400">Approved for paid content</p>
                   </div>
                 </div>
 
                 {/* Table 1: All Available Paid Videos */}
-                <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-3xl overflow-hidden shadow-sm">
-                  <div className="p-5 border-b border-slate-100 dark:border-[#272727] flex items-center justify-between">
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                     <div>
-                      <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                         Available Paid Videos
                       </h3>
-                      <p className="text-xs text-slate-500 font-medium">All videos charging an unlock fee</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">All videos charging an unlock fee</p>
                     </div>
-                    <span className="px-3 py-1 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 rounded-full text-xs font-black">
+                    <span className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 rounded-md text-xs font-medium tabular-nums">
                       {paidVideosList.length} Active Paid Videos
                     </span>
                   </div>
@@ -3491,56 +3218,56 @@ export const AdminPanel: React.FC = () => {
                       <span>Loading paid videos...</span>
                     </div>
                   ) : paidVideosList.length === 0 ? (
-                    <div className="py-12 text-center text-xs text-slate-400 font-bold">
+                    <div className="py-12 text-center text-xs text-slate-400 font-medium">
                       No paid videos published yet on the platform.
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 dark:bg-[#1a1a1a] text-[10px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-100 dark:border-[#272727]">
-                            <th className="px-6 py-4">Video</th>
-                            <th className="px-6 py-4">Creator</th>
-                            <th className="px-6 py-4">Price</th>
-                            <th className="px-6 py-4">Sales / Unlocks</th>
-                            <th className="px-6 py-4">Total Revenue</th>
-                            <th className="px-6 py-4 text-right">Actions</th>
+                          <tr className="bg-slate-50 dark:bg-slate-900/60 text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                            <th className="px-5 py-3">Video</th>
+                            <th className="px-5 py-3">Creator</th>
+                            <th className="px-5 py-3">Price</th>
+                            <th className="px-5 py-3">Sales / Unlocks</th>
+                            <th className="px-5 py-3">Total Revenue</th>
+                            <th className="px-5 py-3 text-right">Actions</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-[#272727]">
+                        <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
                           {paidVideosList.map((v) => (
-                            <tr key={v.videoId} className="text-xs hover:bg-slate-50/50 dark:hover:bg-[#1a1a1a]/50">
-                              <td className="px-6 py-4">
+                            <tr key={v.videoId} className="text-xs hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
+                              <td className="px-5 py-3.5">
                                 <div className="flex items-center gap-3">
-                                  <div className="w-16 aspect-video rounded bg-slate-200 dark:bg-[#272727] shrink-0 overflow-hidden">
-                                    <img src={v.thumbnailUrl} className="w-full h-full object-cover" />
+                                  <div className="w-16 aspect-video rounded-md bg-slate-200 dark:bg-slate-800 shrink-0 overflow-hidden border border-slate-200 dark:border-slate-700">
+                                    <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover" />
                                   </div>
                                   <div className="min-w-0 max-w-xs">
-                                    <p className="font-bold text-slate-900 dark:text-white truncate">{v.title}</p>
-                                    <p className="text-[10px] text-slate-500">{v.category} • {formatViews(v.viewsCount)} views</p>
+                                    <p className="font-semibold text-slate-900 dark:text-white truncate">{v.title}</p>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{v.category} • {formatViews(v.viewsCount)} views</p>
                                   </div>
                                 </div>
                               </td>
-                              <td className="px-6 py-4 font-bold text-slate-700 dark:text-slate-300">
+                              <td className="px-5 py-3.5 font-medium text-slate-700 dark:text-slate-300">
                                 @{v.creatorUsername}
                               </td>
-                              <td className="px-6 py-4">
-                                <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 text-sm">
+                              <td className="px-5 py-3.5">
+                                <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
                                   ₹{(v.price || 0).toFixed(2)}
                                 </span>
                               </td>
-                              <td className="px-6 py-4 font-bold text-slate-700 dark:text-slate-300">
+                              <td className="px-5 py-3.5 font-medium text-slate-700 dark:text-slate-300 tabular-nums">
                                 {v.paidSalesCount || 0} unlocks
                               </td>
-                              <td className="px-6 py-4">
-                                <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 text-sm">
+                              <td className="px-5 py-3.5">
+                                <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
                                   ₹{(v.paidEarnings || 0).toFixed(2)}
                                 </span>
                               </td>
-                              <td className="px-6 py-4 text-right space-x-2">
+                              <td className="px-5 py-3.5 text-right">
                                 <button
                                   onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
-                                  className="p-2 hover:bg-slate-50 dark:hover:bg-[#272727] rounded-lg text-blue-600 cursor-pointer"
+                                  className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-blue-600 dark:text-blue-400 cursor-pointer"
                                   title="Watch Video"
                                 >
                                   <ExternalLink className="w-4 h-4" />
@@ -3555,55 +3282,55 @@ export const AdminPanel: React.FC = () => {
                 </div>
 
                 {/* Table 2: Real-time Purchases Ledger */}
-                <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-3xl overflow-hidden shadow-sm">
-                  <div className="p-5 border-b border-slate-100 dark:border-[#272727] flex items-center justify-between">
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                     <div>
-                      <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                         Platform Video Purchases & Unlocks Ledger
                       </h3>
-                      <p className="text-xs text-slate-500 font-medium">Real-time purchase transactions across all users</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Real-time purchase transactions across all users</p>
                     </div>
-                    <span className="text-xs text-slate-400 font-bold">{purchasesList.length} Total Unlocks</span>
+                    <span className="text-xs text-slate-400 font-medium tabular-nums">{purchasesList.length} Total Unlocks</span>
                   </div>
 
                   {purchasesList.length === 0 ? (
-                    <div className="py-12 text-center text-xs text-slate-400 font-bold">
+                    <div className="py-12 text-center text-xs text-slate-400 font-medium">
                       No video purchase transactions recorded yet.
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 dark:bg-[#1a1a1a] text-[10px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-100 dark:border-[#272727]">
-                            <th className="px-6 py-4">Buyer</th>
-                            <th className="px-6 py-4">Video Unlocked</th>
-                            <th className="px-6 py-4">Creator Credited</th>
-                            <th className="px-6 py-4">Method</th>
-                            <th className="px-6 py-4">Amount</th>
-                            <th className="px-6 py-4 text-right">Date</th>
+                          <tr className="bg-slate-50 dark:bg-slate-900/60 text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                            <th className="px-5 py-3">Buyer</th>
+                            <th className="px-5 py-3">Video Unlocked</th>
+                            <th className="px-5 py-3">Creator Credited</th>
+                            <th className="px-5 py-3">Method</th>
+                            <th className="px-5 py-3">Amount</th>
+                            <th className="px-5 py-3 text-right">Date</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-[#272727]">
+                        <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
                           {purchasesList.map((p) => (
-                            <tr key={p.purchaseId} className="text-xs hover:bg-slate-50/50 dark:hover:bg-[#1a1a1a]/50">
-                              <td className="px-6 py-4 font-bold text-slate-900 dark:text-white">
+                            <tr key={p.purchaseId} className="text-xs hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
+                              <td className="px-5 py-3.5 font-semibold text-slate-900 dark:text-white">
                                 @{p.username}
                               </td>
-                              <td className="px-6 py-4 font-medium text-slate-700 dark:text-slate-300 max-w-xs truncate">
+                              <td className="px-5 py-3.5 font-medium text-slate-700 dark:text-slate-300 max-w-xs truncate">
                                 {p.videoTitle}
                               </td>
-                              <td className="px-6 py-4 font-bold text-slate-600 dark:text-slate-400">
+                              <td className="px-5 py-3.5 font-medium text-slate-600 dark:text-slate-400">
                                 @{p.creatorUsername}
                               </td>
-                              <td className="px-6 py-4">
-                                <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-300">
+                              <td className="px-5 py-3.5">
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
                                   {p.paidWith === 'bonus' ? 'Bonus Money' : p.paidWith === 'hybrid' ? 'Wallet + Bonus' : 'Wallet Balance'}
                                 </span>
                               </td>
-                              <td className="px-6 py-4 font-mono font-black text-emerald-600 dark:text-emerald-400 text-sm">
+                              <td className="px-5 py-3.5 font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
                                 ₹{p.amount.toFixed(2)}
                               </td>
-                              <td className="px-6 py-4 text-right text-slate-400 text-[11px]">
+                              <td className="px-5 py-3.5 text-right text-slate-400 text-[11px] tabular-nums">
                                 {new Date(p.createdAt).toLocaleString()}
                               </td>
                             </tr>
@@ -3619,24 +3346,24 @@ export const AdminPanel: React.FC = () => {
 
             {/* Reports Section */}
             {activeSection === 'reports' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {reports.map(r => (
-                  <div key={r.reportId} className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-3xl p-5 space-y-4 shadow-sm relative overflow-hidden">
+                  <div key={r.reportId} className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 relative overflow-hidden">
                     {r.status === 'pending' && <div className="absolute top-0 left-0 w-1 h-full bg-amber-500" />}
                     
-                    <div className="flex justify-between items-start">
+                    <div className="flex justify-between items-start gap-2">
                       <div className="space-y-1">
-                        <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest">{r.targetType} Report</span>
-                        <h4 className="text-xs font-black text-amber-600 uppercase tracking-tight">{r.reason}</h4>
+                        <span className="text-[11px] font-medium uppercase text-slate-400 tracking-wider">{r.targetType} Report</span>
+                        <h4 className="text-xs font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-tight">{r.reason}</h4>
                       </div>
-                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest ${r.status === 'pending' ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/30' : 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30'}`}>
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide ${r.status === 'pending' ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'}`}>
                         {r.status}
                       </span>
                     </div>
 
-                    <div className="bg-slate-50 dark:bg-[#1a1a1a] rounded-xl p-3">
-                      <p className="text-xs text-slate-700 dark:text-slate-300 font-medium leading-relaxed italic">
-                        "{r.details || "No further details provided."}"
+                    <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 rounded-lg p-3">
+                      <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed italic">
+                        &ldquo;{r.details || 'No further details provided.'}&rdquo;
                       </p>
                     </div>
 
@@ -3644,7 +3371,7 @@ export const AdminPanel: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => navigate('watch', r.targetId)}
-                        className="w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-50 text-left hover:border-blue-400 dark:border-slate-700 dark:bg-slate-900"
+                        className="w-full overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-left hover:border-blue-500 transition-colors cursor-pointer"
                       >
                         {videos.find(video => video.videoId === r.targetId)?.thumbnailUrl && (
                           <img
@@ -3653,29 +3380,29 @@ export const AdminPanel: React.FC = () => {
                             className="aspect-video w-full object-cover"
                           />
                         )}
-                        <span className="block px-3 py-2 text-xs font-bold text-blue-600 dark:text-blue-400">
+                        <span className="block px-3 py-2 text-xs font-medium text-blue-600 dark:text-blue-400 truncate">
                           View reported video: {videos.find(video => video.videoId === r.targetId)?.title || r.targetTitle || r.targetId}
                         </span>
                       </button>
                     )}
 
-                    <div className="pt-2 flex flex-col gap-1 text-[10px] text-slate-500 font-bold">
-                      <div className="flex justify-between">
+                    <div className="pt-1 flex flex-col gap-1 text-[11px] text-slate-500">
+                      <div className="flex justify-between gap-2">
                         <span>Reporter ID</span>
-                        <span className="text-slate-900 dark:text-white truncate max-w-[120px]">{r.reporterId}</span>
+                        <span className="font-mono text-slate-900 dark:text-white truncate max-w-[140px]">{r.reporterId}</span>
                       </div>
-                      <div className="flex justify-between">
+                      <div className="flex justify-between gap-2">
                         <span>Target ID</span>
-                        <span className="text-slate-900 dark:text-white truncate max-w-[120px]">{r.targetId}</span>
+                        <span className="font-mono text-slate-900 dark:text-white truncate max-w-[140px]">{r.targetId}</span>
                       </div>
-                      <div className="flex justify-between">
+                      <div className="flex justify-between gap-2 tabular-nums">
                         <span>Submitted</span>
                         <span className="text-slate-900 dark:text-white">{new Date(r.createdAt).toLocaleDateString()}</span>
                       </div>
                     </div>
 
                     {r.adminResponse && (
-                      <p className="rounded-xl bg-blue-50 p-3 text-xs text-blue-800 dark:bg-blue-950/30 dark:text-blue-200">
+                      <p className="rounded-lg bg-blue-50 p-3 text-xs text-blue-800 dark:bg-blue-950/30 dark:text-blue-200 border border-blue-200/70 dark:border-blue-900/50">
                         Last update sent: {r.adminResponse}
                       </p>
                     )}
@@ -3688,30 +3415,30 @@ export const AdminPanel: React.FC = () => {
                         }))}
                         rows={2}
                         placeholder="Write an update for the person who submitted this report"
-                        className="w-full resize-y rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                        className="w-full resize-y rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-2.5 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-blue-500"
                       />
                       <button
                         type="button"
                         onClick={() => handleSendReportUpdate(r)}
                         disabled={!reportMessages[r.reportId]?.trim() || sendingReportUpdateId === r.reportId}
-                        className="w-full rounded-xl bg-blue-600 py-2 text-[11px] font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                        className="w-full rounded-lg bg-blue-600 py-2 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
                       >
                         {sendingReportUpdateId === r.reportId ? 'Sending update…' : 'Send update to reporter'}
                       </button>
                     </div>
 
-                    <div className="pt-4 flex gap-2">
+                    <div className="pt-2 flex gap-2">
                       <button 
                         onClick={() => handleReportUpdate(r, 'resolved')}
                         disabled={r.status === 'resolved'}
-                        className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-[11px] rounded-xl transition-colors"
+                        className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-medium text-xs rounded-lg transition-colors cursor-pointer"
                       >
                         Resolve
                       </button>
                       <button 
                         onClick={() => handleReportUpdate(r, 'reviewed')}
                         disabled={r.status === 'reviewed' || r.status === 'resolved'}
-                        className="flex-1 py-2 bg-slate-100 dark:bg-[#272727] hover:bg-slate-200 dark:hover:bg-[#333] disabled:opacity-50 text-slate-700 dark:text-slate-300 font-bold text-[11px] rounded-xl transition-colors"
+                        className="flex-1 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-700 dark:text-slate-300 font-medium text-xs rounded-lg transition-colors cursor-pointer"
                       >
                         Dismiss
                       </button>
@@ -3720,16 +3447,16 @@ export const AdminPanel: React.FC = () => {
                 ))}
 
                 {reports.length === 0 && (
-                  <div className="col-span-full py-20 text-center bg-white dark:bg-[#0f0f0f] border border-dashed border-slate-300 dark:border-[#272727] rounded-3xl">
-                    <CheckCircle className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                    <h4 className="text-sm font-black text-slate-400">System Clean</h4>
-                    <p className="text-xs text-slate-400">No reports have been submitted yet.</p>
+                  <div className="col-span-full py-16 text-center bg-white dark:bg-[#111318] border border-dashed border-slate-300 dark:border-slate-700 rounded-xl">
+                    <CheckCircle className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-2.5" />
+                    <h4 className="text-sm font-semibold text-slate-500 dark:text-slate-300">System Clean</h4>
+                    <p className="text-xs text-slate-400 mt-0.5">No reports have been submitted yet.</p>
                   </div>
                 )}
               </div>
             )}
 
-            {/* Feedback Section */}
+            {/* Grievances Section */}
             {activeSection === 'grievances' && <GrievanceManagement />}
 
             {/* Help Requests & Feedback Section */}
@@ -3746,7 +3473,7 @@ export const AdminPanel: React.FC = () => {
               return (
                 <div className="space-y-5">
                   {!isHelpTab && (
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {[
                         { id: 'all', label: `All (${feedback.length})` },
                         { id: 'feedback', label: `User Feedback (${feedback.filter(f => f.type !== 'help').length})` },
@@ -3757,10 +3484,10 @@ export const AdminPanel: React.FC = () => {
                           key={tab.id}
                           type="button"
                           onClick={() => setFeedbackFilter(tab.id as any)}
-                          className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors cursor-pointer ${
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer tabular-nums ${
                             feedbackFilter === tab.id
                               ? 'bg-blue-600 text-white border-blue-600'
-                              : 'bg-white dark:bg-[#0f0f0f] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-[#272727] hover:bg-slate-50 dark:hover:bg-[#1a1a1a]'
+                              : 'bg-white dark:bg-[#111318] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                           }`}
                         >
                           {tab.label}
@@ -3769,37 +3496,37 @@ export const AdminPanel: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {visibleItems.map(f => {
                       const isHelp = f.type === 'help';
                       const helpDetails = isHelp ? parseHelpDetails(f) : null;
                       const canNotifyUser = isRegisteredFeedbackUser(f.uid);
 
                       return (
-                        <div key={f.id} className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-3xl p-5 space-y-4 shadow-sm relative overflow-hidden flex flex-col">
-                          {f.status === 'pending' && <div className={`absolute top-0 left-0 w-1 h-full ${isHelp ? 'bg-blue-500' : 'bg-indigo-500'}`} />}
+                        <div key={f.id} className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 relative overflow-hidden flex flex-col">
+                          {f.status === 'pending' && <div className={`absolute top-0 left-0 w-1 h-full ${isHelp ? 'bg-blue-600' : 'bg-indigo-600'}`} />}
 
                           <div className="flex justify-between items-start gap-2">
                             <div className="space-y-1 min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-widest ${
+                                <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide ${
                                   isHelp
-                                    ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400'
-                                    : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300'
+                                    ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400'
+                                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                                 }`}>
                                   {isHelp ? 'Help Request' : 'User Feedback'}
                                 </span>
                                 {helpDetails?.category && (
-                                  <span className="px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+                                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
                                     {helpDetails.category}
                                   </span>
                                 )}
                               </div>
-                              <h4 className="text-xs font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-tight break-words">
+                              <h4 className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 uppercase tracking-tight break-words">
                                 {helpDetails ? helpDetails.cleanSubject : f.subject}
                               </h4>
                             </div>
-                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest shrink-0 ${f.status === 'pending' ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/30' : 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30'}`}>
+                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide shrink-0 ${f.status === 'pending' ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-400' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'}`}>
                               {f.status}
                             </span>
                           </div>
@@ -3807,31 +3534,31 @@ export const AdminPanel: React.FC = () => {
                           {isHelp && helpDetails ? (
                             <div className="space-y-2.5">
                               {helpDetails.email && (
-                                <div className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-[#1a1a1a] rounded-xl px-3 py-2 text-[11px]">
-                                  <span className="font-bold text-slate-500">Email</span>
+                                <div className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 rounded-lg px-3 py-2 text-xs">
+                                  <span className="font-medium text-slate-500">Email</span>
                                   <a
                                     href={`mailto:${helpDetails.email}`}
-                                    className="font-semibold text-blue-600 dark:text-blue-400 hover:underline truncate"
+                                    className="font-medium text-blue-600 dark:text-blue-400 hover:underline truncate"
                                   >
                                     {helpDetails.email}
                                   </a>
                                 </div>
                               )}
-                              <div className="bg-slate-50 dark:bg-[#1a1a1a] rounded-xl p-3 space-y-1">
-                                <span className="block text-[10px] font-black uppercase tracking-wider text-slate-400">
+                              <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 rounded-lg p-3 space-y-1">
+                                <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                                   Detailed Description
                                 </span>
-                                <p className="text-xs text-slate-700 dark:text-slate-200 font-medium leading-relaxed whitespace-pre-wrap break-words">
+                                <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
                                   {helpDetails.detailedDescription}
                                 </p>
                               </div>
                             </div>
                           ) : (
-                            <div className="bg-slate-50 dark:bg-[#1a1a1a] rounded-xl p-3 space-y-1">
-                              <span className="block text-[10px] font-black uppercase tracking-wider text-slate-400">
+                            <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 rounded-lg p-3 space-y-1">
+                              <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                                 Feedback Description
                               </span>
-                              <p className="text-xs text-slate-700 dark:text-slate-300 font-medium leading-relaxed whitespace-pre-wrap break-words">
+                              <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
                                 {f.message}
                               </p>
                             </div>
@@ -3851,7 +3578,7 @@ export const AdminPanel: React.FC = () => {
                                     key={idx}
                                     type="button"
                                     onClick={() => setPreviewFeedbackImage(shotUrl)}
-                                    className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900 aspect-video hover:opacity-90 transition-opacity cursor-pointer"
+                                    className="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-900 aspect-video hover:opacity-90 transition-opacity cursor-pointer"
                                     title="Click to enlarge screenshot"
                                   >
                                     <img
@@ -3865,30 +3592,30 @@ export const AdminPanel: React.FC = () => {
                             );
                           })()}
 
-                          <div className="pt-1 flex flex-col gap-1 text-[10px] text-slate-500 font-bold">
+                          <div className="pt-1 flex flex-col gap-1 text-[11px] text-slate-500">
                             <div className="flex justify-between gap-2">
                               <span>User</span>
-                              <span className="text-slate-900 dark:text-white truncate max-w-[160px]">
+                              <span className="font-medium text-slate-900 dark:text-white truncate max-w-[170px]">
                                 {f.userDisplayName ? `${f.userDisplayName} (@${f.username})` : `@${f.username}`}
                               </span>
                             </div>
                             <div className="flex justify-between gap-2">
                               <span>Account</span>
-                              <span className={canNotifyUser ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
+                              <span className={canNotifyUser ? 'font-medium text-emerald-600 dark:text-emerald-400' : 'font-medium text-amber-600 dark:text-amber-400'}>
                                 {canNotifyUser ? 'Signed-in (Notifications enabled)' : 'Guest submission'}
                               </span>
                             </div>
-                            <div className="flex justify-between gap-2">
+                            <div className="flex justify-between gap-2 tabular-nums">
                               <span>Submitted</span>
                               <span className="text-slate-900 dark:text-white">{new Date(f.createdAt).toLocaleString()}</span>
                             </div>
                           </div>
 
                           {f.adminReply && (
-                            <div className="rounded-xl bg-blue-50 p-3 text-xs text-blue-800 dark:bg-blue-950/30 dark:text-blue-200 space-y-1">
-                              <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                            <div className="rounded-lg bg-blue-50 p-3 text-xs text-blue-800 dark:bg-blue-950/30 dark:text-blue-200 border border-blue-200/70 dark:border-blue-900/50 space-y-1">
+                              <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
                                 <span>Reply Sent (Notification)</span>
-                                {f.repliedAt && <span>{new Date(f.repliedAt).toLocaleDateString()}</span>}
+                                {f.repliedAt && <span className="tabular-nums">{new Date(f.repliedAt).toLocaleDateString()}</span>}
                               </div>
                               <p className="whitespace-pre-wrap leading-relaxed break-words">{f.adminReply}</p>
                             </div>
@@ -3908,13 +3635,13 @@ export const AdminPanel: React.FC = () => {
                                   ? 'Write a reply to send directly to this user’s Notifications...'
                                   : 'Write a note (guest submission — cannot deliver in-app notification)'
                               }
-                              className="w-full resize-y rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 focus:outline-none focus:border-blue-500"
+                              className="w-full resize-y rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-2.5 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-blue-500"
                             />
                             <button
                               type="button"
                               onClick={() => handleSendFeedbackReply(f)}
                               disabled={!f.id || !feedbackReplies[f.id]?.trim() || sendingFeedbackReplyId === f.id}
-                              className="w-full rounded-xl bg-blue-600 py-2 text-[11px] font-bold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5"
+                              className="w-full rounded-lg bg-blue-600 py-2 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5"
                             >
                               <MessageSquare className="w-3.5 h-3.5" />
                               <span>
@@ -3927,18 +3654,18 @@ export const AdminPanel: React.FC = () => {
                             </button>
                           </div>
 
-                          <div className="pt-2 flex gap-2">
+                          <div className="pt-1 flex gap-2">
                             <button 
                               onClick={() => handleResolveFeedback(f, 'resolved')}
                               disabled={f.status === 'resolved'}
-                              className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-[11px] rounded-xl transition-colors cursor-pointer"
+                              className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-medium text-xs rounded-lg transition-colors cursor-pointer"
                             >
                               Resolve
                             </button>
                             <button 
                               onClick={() => handleResolveFeedback(f, 'reviewed')}
                               disabled={f.status === 'reviewed' || f.status === 'resolved'}
-                              className="flex-1 py-2 bg-slate-100 dark:bg-[#272727] hover:bg-slate-200 dark:hover:bg-[#333] disabled:opacity-50 text-slate-700 dark:text-slate-300 font-bold text-[11px] rounded-xl transition-colors cursor-pointer"
+                              className="flex-1 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-700 dark:text-slate-300 font-medium text-xs rounded-lg transition-colors cursor-pointer"
                             >
                               Acknowledge
                             </button>
@@ -3948,10 +3675,10 @@ export const AdminPanel: React.FC = () => {
                     })}
 
                     {visibleItems.length === 0 && (
-                      <div className="col-span-full py-20 text-center bg-white dark:bg-[#0f0f0f] border border-dashed border-slate-300 dark:border-[#272727] rounded-3xl">
-                        <Sparkles className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                        <h4 className="text-sm font-black text-slate-400">Inbox Clear</h4>
-                        <p className="text-xs text-slate-400">
+                      <div className="col-span-full py-16 text-center bg-white dark:bg-[#111318] border border-dashed border-slate-300 dark:border-slate-700 rounded-xl">
+                        <Sparkles className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-2.5" />
+                        <h4 className="text-sm font-semibold text-slate-500 dark:text-slate-300">Inbox Clear</h4>
+                        <p className="text-xs text-slate-400 mt-0.5">
                           {isHelpTab ? 'No help requests yet.' : 'No feedback or help requests match this filter.'}
                         </p>
                       </div>
@@ -3960,16 +3687,16 @@ export const AdminPanel: React.FC = () => {
                     {previewFeedbackImage && (
                       <div
                         onClick={() => setPreviewFeedbackImage(null)}
-                        className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+                        className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
                       >
                         <div
                           onClick={(e) => e.stopPropagation()}
-                          className="relative max-w-3xl w-full bg-slate-950 rounded-2xl border border-slate-700 p-2 shadow-2xl"
+                          className="relative max-w-3xl w-full bg-slate-950 rounded-xl border border-slate-700 p-2"
                         >
                           <button
                             type="button"
                             onClick={() => setPreviewFeedbackImage(null)}
-                            className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/70 hover:bg-black text-white flex items-center justify-center cursor-pointer"
+                            className="absolute top-3 right-3 w-8 h-8 rounded-lg bg-black/70 hover:bg-black text-white flex items-center justify-center cursor-pointer"
                             aria-label="Close preview"
                           >
                             <XCircle className="w-5 h-5" />
@@ -3977,7 +3704,7 @@ export const AdminPanel: React.FC = () => {
                           <img
                             src={previewFeedbackImage}
                             alt="Feedback screenshot preview"
-                            className="w-full max-h-[80vh] object-contain rounded-xl"
+                            className="w-full max-h-[80vh] object-contain rounded-lg"
                           />
                         </div>
                       </div>
@@ -4056,13 +3783,13 @@ export const AdminPanel: React.FC = () => {
                 .slice(0, 6);
 
               return (
-              <div className="space-y-6 max-w-4xl">
+              <div className="space-y-5 max-w-5xl">
                 {/* Real Storage Analytics Header */}
-                <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white p-6 sm:p-8 rounded-3xl shadow-xl space-y-6 relative overflow-hidden">
-                  <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="space-y-1">
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 border-t-2 border-t-blue-600 p-5 sm:p-6 rounded-xl space-y-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1.5">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-cyan-300 text-[10px] font-black uppercase tracking-wider">
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 text-[11px] font-semibold uppercase tracking-wider">
                           <Activity className="w-3.5 h-3.5" />
                           <span>Live CDN & Firestore Media Storage</span>
                         </div>
@@ -4070,84 +3797,84 @@ export const AdminPanel: React.FC = () => {
                           type="button"
                           onClick={() => setStorageProbeNonce(n => n + 1)}
                           disabled={isProbingStorage}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold cursor-pointer transition-colors disabled:opacity-60"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium cursor-pointer transition-colors disabled:opacity-60"
                           title="Re-check real Content-Length headers from Media CDN / Cloud Storage"
                         >
-                          <RefreshCw className={`w-3 h-3 ${isProbingStorage ? 'animate-spin' : ''}`} />
+                          <RefreshCw className={`w-3.5 h-3.5 ${isProbingStorage ? 'animate-spin' : ''}`} />
                           <span>{isProbingStorage ? 'Checking CDN sizes...' : 'Verify Live Sizes'}</span>
                         </button>
                       </div>
-                      <h2 className="text-xl sm:text-2xl font-black">Platform Real Storage Metrics</h2>
-                      <p className="text-xs text-white/75 max-w-xl font-medium">
+                      <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Platform Real Storage Metrics</h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xl">
                         {hostedAssets.length > 0
                           ? `Measured from ${exactVerifiedCount}/${hostedAssets.length} verified CDN media files (${externalEmbedCount} external embed links use 0 MB CDN).`
                           : `${externalEmbedCount} external embed videos (Drive / Stream) • 0 MB platform CDN storage consumed.`}
                       </p>
                     </div>
 
-                    <div className="p-4 bg-white/10 backdrop-blur-md rounded-2xl border border-white/10 shrink-0 text-left sm:text-right">
-                      <p className="text-[10px] uppercase font-black tracking-wider text-cyan-300">Total CDN Storage Used</p>
-                      <p className="text-2xl font-black font-mono mt-0.5">
+                    <div className="p-3.5 bg-slate-50 dark:bg-slate-900/60 rounded-lg border border-slate-200 dark:border-slate-800 shrink-0 text-left sm:text-right">
+                      <p className="text-[11px] uppercase font-medium tracking-wider text-slate-400">Total CDN Storage Used</p>
+                      <p className="text-xl font-semibold font-mono text-slate-900 dark:text-white mt-0.5 tabular-nums">
                         {formatStorageBytes(totalBytes)}
                       </p>
-                      <p className="text-[10px] text-white/70">of {freeQuotaGB} GB CDN Free Tier</p>
+                      <p className="text-[11px] text-slate-400 tabular-nums">of {freeQuotaGB} GB CDN Free Tier</p>
                     </div>
                   </div>
 
                   {/* Quota Progress Bar */}
-                  <div className="space-y-2 relative z-10">
-                    <div className="flex justify-between text-[11px] font-bold flex-wrap gap-2">
-                      <span className="text-cyan-200">Storage Capacity Utilized: {quotaUsedPercent}%</span>
-                      <span className="text-white/80">{totalMB} MB / {freeQuotaGB * 1024} MB ({freeQuotaGB} GB)</span>
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs font-medium flex-wrap gap-2 tabular-nums">
+                      <span className="text-blue-600 dark:text-blue-400">Storage Capacity Utilized: {quotaUsedPercent}%</span>
+                      <span className="text-slate-500 dark:text-slate-400 font-mono">{totalMB} MB / {freeQuotaGB * 1024} MB ({freeQuotaGB} GB)</span>
                     </div>
-                    <div className="w-full h-3 bg-white/15 rounded-full overflow-hidden p-0.5 backdrop-blur-sm">
+                    <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                       <div 
-                        className="h-full bg-gradient-to-r from-cyan-400 to-blue-500 rounded-full transition-all duration-500 shadow-sm"
+                        className="h-full bg-blue-600 rounded-full transition-all duration-500"
                         style={{ width: `${totalBytes > 0 ? Math.max(2, quotaUsedPercent) : 0}%` }}
                       />
                     </div>
                   </div>
 
                   {/* 4 Storage Breakdown Cards */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 relative z-10 pt-2">
-                    <div className="p-3.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/10">
-                      <p className="text-[10px] font-black uppercase text-cyan-200">Hosted Videos</p>
-                      <p className="text-lg font-black mt-0.5">{hostedLongAssets.length} files</p>
-                      <p className="text-[10px] text-white/70 font-mono">{formatStorageBytes(longBytes)}</p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                    <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-medium uppercase text-slate-400">Hosted Videos</p>
+                      <p className="text-base font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">{hostedLongAssets.length} files</p>
+                      <p className="text-[11px] text-slate-500 font-mono tabular-nums">{formatStorageBytes(longBytes)}</p>
                     </div>
-                    <div className="p-3.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/10">
-                      <p className="text-[10px] font-black uppercase text-cyan-200">Hosted Clips</p>
-                      <p className="text-lg font-black mt-0.5">{hostedShortAssets.length} files</p>
-                      <p className="text-[10px] text-white/70 font-mono">{formatStorageBytes(shortBytes)}</p>
+                    <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-medium uppercase text-slate-400">Hosted Clips</p>
+                      <p className="text-base font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">{hostedShortAssets.length} files</p>
+                      <p className="text-[11px] text-slate-500 font-mono tabular-nums">{formatStorageBytes(shortBytes)}</p>
                     </div>
-                    <div className="p-3.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/10">
-                      <p className="text-[10px] font-black uppercase text-cyan-200">CDN Posters</p>
-                      <p className="text-lg font-black mt-0.5">{assetMetrics.filter(a => a.thumbBytes > 0).length} files</p>
-                      <p className="text-[10px] text-white/70 font-mono">{formatStorageBytes(thumbBytes)}</p>
+                    <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-medium uppercase text-slate-400">CDN Posters</p>
+                      <p className="text-base font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">{assetMetrics.filter(a => a.thumbBytes > 0).length} files</p>
+                      <p className="text-[11px] text-slate-500 font-mono tabular-nums">{formatStorageBytes(thumbBytes)}</p>
                     </div>
-                    <div className="p-3.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/10">
-                      <p className="text-[10px] font-black uppercase text-cyan-200">Total Playtime</p>
-                      <p className="text-lg font-black mt-0.5">{totalHours} hrs</p>
-                      <p className="text-[10px] text-white/70">{totalMins} mins • {externalEmbedCount} external</p>
+                    <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-medium uppercase text-slate-400">Total Playtime</p>
+                      <p className="text-base font-semibold text-slate-900 dark:text-white mt-0.5 tabular-nums">{totalHours} hrs</p>
+                      <p className="text-[11px] text-slate-500 tabular-nums">{totalMins} mins • {externalEmbedCount} external</p>
                     </div>
                   </div>
                 </div>
 
                 {/* Top Media Files in Database */}
                 {topVideos.length > 0 && (
-                  <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-3xl p-6 shadow-xs space-y-4">
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <div>
-                        <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center gap-2">
-                          <Film className="w-4 h-4 text-blue-600" />
+                        <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-900 dark:text-white flex items-center gap-2">
+                          <Film className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                           <span>Top Storage-Consuming Media Assets</span>
                         </h4>
-                        <p className="text-[11px] text-slate-400 mt-0.5">Actual uploaded file sizes from Media CDN / Cloud Storage (external embeds count as 0 MB).</p>
+                        <p className="text-xs text-slate-400 mt-0.5">Actual uploaded file sizes from Media CDN / Cloud Storage (external embeds count as 0 MB).</p>
                       </div>
-                      <span className="text-[10px] font-bold text-slate-400">{topVideos.length} listed</span>
+                      <span className="text-xs font-medium text-slate-400 tabular-nums">{topVideos.length} listed</span>
                     </div>
 
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
                       {topVideos.map((asset, idx) => {
                         const vid = asset.video;
                         return (
@@ -4156,34 +3883,34 @@ export const AdminPanel: React.FC = () => {
                             <img 
                               src={vid.thumbnailUrl} 
                               alt={vid.title} 
-                              className="w-14 h-9 rounded-lg object-cover bg-slate-100 dark:bg-slate-800 shrink-0 border border-slate-200 dark:border-slate-800" 
+                              className="w-14 h-9 rounded-md object-cover bg-slate-100 dark:bg-slate-800 shrink-0 border border-slate-200 dark:border-slate-700" 
                             />
                             <div className="min-w-0">
-                              <p className="text-xs font-bold text-slate-900 dark:text-white truncate max-w-sm">{vid.title}</p>
-                              <p className="text-[10px] text-slate-400">
+                              <p className="text-xs font-semibold text-slate-900 dark:text-white truncate max-w-sm">{vid.title}</p>
+                              <p className="text-[11px] text-slate-400 tabular-nums">
                                 @{vid.creatorUsername || 'creator'} • {vid.isShort ? 'Clip' : 'Video'} • {Math.floor(asset.durationSec / 60)}m {asset.durationSec % 60}s
                               </p>
                             </div>
                           </div>
 
                           <div className="flex items-center gap-2.5">
-                            <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase ${
+                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase ${
                               asset.isExternal
                                 ? 'bg-slate-100 dark:bg-slate-800 text-slate-500'
                                 : asset.isExactVideoSize
-                                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600'
-                                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-600'
+                                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400'
+                                : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400'
                             }`}>
                               {asset.isExternal ? 'External' : asset.isExactVideoSize ? 'Exact' : 'Est.'}
                             </span>
-                            <span className="text-xs font-black font-mono text-blue-600 dark:text-blue-400">
+                            <span className="text-xs font-semibold font-mono text-blue-600 dark:text-blue-400 tabular-nums">
                               {asset.isExternal ? '0 MB CDN' : `${asset.isExactVideoSize ? '' : '~'}${formatStorageBytes(asset.totalBytes)}`}
                             </span>
                             <a
                               href={`/#/watch/${vid.videoId}`}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-[#202020] transition-colors"
+                              className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                               title="Inspect video"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
@@ -4197,27 +3924,27 @@ export const AdminPanel: React.FC = () => {
                 )}
 
                 {/* Status Card */}
-                <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-3xl p-6 sm:p-8 shadow-xs">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100 dark:border-[#272727]">
-                    <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 flex items-center justify-center border border-blue-100 dark:border-blue-900/50 shadow-sm">
-                        <Cloud className="w-6 h-6" />
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-10 h-10 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-100 dark:border-blue-900/50 shrink-0">
+                        <Cloud className="w-5 h-5" />
                       </div>
                       <div>
-                        <h3 className="text-lg font-black text-slate-900 dark:text-white">Cloud Storage & CDN Settings</h3>
-                        <p className="text-xs text-slate-500 font-medium">Global Media Cloud CDN credentials for all platform video and thumbnail uploads.</p>
+                        <h3 className="text-base font-semibold text-slate-900 dark:text-white">Cloud Storage & CDN Settings</h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">Global Media Cloud CDN credentials for all platform video and thumbnail uploads.</p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2">
                       {cloudName && uploadPreset ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/40">
-                          <CheckCircle2 className="w-4 h-4" />
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/40">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>Active & Configured</span>
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-900/40">
-                          <AlertCircle className="w-4 h-4" />
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-900/40">
+                          <AlertCircle className="w-3.5 h-3.5" />
                           <span>Setup Required</span>
                         </span>
                       )}
@@ -4225,11 +3952,11 @@ export const AdminPanel: React.FC = () => {
                   </div>
 
                   {/* Form */}
-                  <form onSubmit={handleSaveStorage} className="pt-6 space-y-6">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                  <form onSubmit={handleSaveStorage} className="pt-5 space-y-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                       <div>
-                        <label className="block text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                          <Key className="w-3.5 h-3.5 text-blue-600" />
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                          <Key className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                           <span>Media Account ID *</span>
                         </label>
                         <input
@@ -4237,17 +3964,17 @@ export const AdminPanel: React.FC = () => {
                           placeholder="e.g. si_media_id"
                           value={cloudName}
                           onChange={(e) => setCloudName(e.target.value)}
-                          className="w-full px-4 py-3 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-2xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 transition-all"
+                          className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-600 transition-colors"
                           required
                         />
-                        <p className="text-[10px] text-slate-400 font-medium mt-1.5">
+                        <p className="text-[11px] text-slate-400 mt-1.5">
                           Found in your Media Cloud CDN dashboard home screen.
                         </p>
                       </div>
 
                       <div>
-                        <label className="block text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                          <Folder className="w-3.5 h-3.5 text-blue-600" />
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                          <Folder className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                           <span>Upload Profile (Unsigned) *</span>
                         </label>
                         <input
@@ -4255,17 +3982,17 @@ export const AdminPanel: React.FC = () => {
                           placeholder="e.g. socialindia_preset"
                           value={uploadPreset}
                           onChange={(e) => setUploadPreset(e.target.value)}
-                          className="w-full px-4 py-3 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-2xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 transition-all"
+                          className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/25 focus:border-blue-600 transition-colors"
                           required
                         />
-                        <p className="text-[10px] text-slate-400 font-medium mt-1.5">
-                          Must be configured with Signing Mode = "Unsigned".
+                        <p className="text-[11px] text-slate-400 mt-1.5">
+                          Must be configured with Signing Mode = &quot;Unsigned&quot;.
                         </p>
                       </div>
                     </div>
 
                     {storageUpdatedAt && (
-                      <p className="text-[11px] text-slate-400 font-medium flex items-center gap-1.5">
+                      <p className="text-xs text-slate-400 flex items-center gap-1.5 tabular-nums">
                         <Info className="w-3.5 h-3.5 text-slate-400" />
                         <span>Last updated by admin on: {new Date(storageUpdatedAt).toLocaleString()}</span>
                       </p>
@@ -4273,29 +4000,29 @@ export const AdminPanel: React.FC = () => {
 
                     {/* Test Result Message */}
                     {storageTestStatus !== 'idle' && (
-                      <div className={`p-4 rounded-2xl text-xs font-bold flex items-start gap-3 border ${
+                      <div className={`p-3.5 rounded-lg text-xs font-medium flex items-start gap-3 border ${
                         storageTestStatus === 'success'
                           ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-                          : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-[#800080] dark:text-[#800080]'
+                          : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-400'
                       }`}>
                         {storageTestStatus === 'success' ? (
-                          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                         ) : (
-                          <AlertCircle className="w-5 h-5 text-[#800080] shrink-0 mt-0.5" />
+                          <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                         )}
                         <div>
-                          <p className="font-black">{storageTestStatus === 'success' ? 'Verification Passed' : 'Verification Failed'}</p>
-                          <p className="text-[11px] font-medium mt-0.5">{storageTestMessage}</p>
+                          <p className="font-semibold">{storageTestStatus === 'success' ? 'Verification Passed' : 'Verification Failed'}</p>
+                          <p className="text-[11px] mt-0.5">{storageTestMessage}</p>
                         </div>
                       </div>
                     )}
 
                     {/* Action Buttons */}
-                    <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
+                    <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
                       <button
                         type="submit"
                         disabled={isSavingStorage}
-                        className="w-full sm:w-auto px-6 py-3.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-black rounded-2xl transition-all shadow-lg shadow-blue-600/20 active:scale-95 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                        className="w-full sm:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                       >
                         {isSavingStorage ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -4309,7 +4036,7 @@ export const AdminPanel: React.FC = () => {
                         type="button"
                         onClick={handleTestStorageConnection}
                         disabled={isTestingStorage || !cloudName.trim() || !uploadPreset.trim()}
-                        className="w-full sm:w-auto px-6 py-3.5 bg-slate-100 dark:bg-[#1f1f1f] hover:bg-slate-200 dark:hover:bg-[#2a2a2a] text-slate-800 dark:text-slate-200 text-xs font-black rounded-2xl transition-all border border-slate-200 dark:border-[#333] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                        className="w-full sm:w-auto px-5 py-2.5 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-medium rounded-lg transition-colors border border-slate-200 dark:border-slate-700 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                       >
                         {isTestingStorage ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -4323,43 +4050,43 @@ export const AdminPanel: React.FC = () => {
                 </div>
 
                 {/* Free Setup Guide */}
-                <div className="bg-slate-50 dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-3xl p-6 sm:p-7 space-y-4">
-                  <div className="flex items-center gap-2.5 text-slate-900 dark:text-white">
-                    <HelpCircle className="w-5 h-5 text-blue-600" />
-                    <h4 className="text-sm font-black uppercase tracking-wider">How Media Cloud CDN Setup Works (1-Minute Guide)</h4>
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-4">
+                  <div className="flex items-center gap-2 text-slate-900 dark:text-white">
+                    <HelpCircle className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                    <h4 className="text-xs font-semibold uppercase tracking-wider">How Media Cloud CDN Setup Works (1-Minute Guide)</h4>
                   </div>
 
-                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed font-medium">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                     Saving these credentials here securely stores them in the database. When creators upload videos or thumbnails from anywhere on the platform (Studio or Homepage), their uploads will automatically use this storage without asking them for any keys.
                   </p>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-                    <div className="p-4 bg-white dark:bg-[#161616] border border-slate-200 dark:border-[#272727] rounded-2xl space-y-2">
-                      <div className="w-7 h-7 rounded-xl bg-blue-100 dark:bg-blue-900/50 text-blue-600 font-black text-xs flex items-center justify-center">1</div>
-                      <p className="text-xs font-black text-slate-900 dark:text-white">Create Storage Account</p>
-                      <p className="text-[11px] text-slate-500 font-medium">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+                    <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg space-y-2">
+                      <div className="w-6 h-6 rounded-md bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-semibold text-xs flex items-center justify-center">1</div>
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white">Create Storage Account</p>
+                      <p className="text-[11px] text-slate-500">
                         Use your Media Cloud CDN provider account (25GB free CDN storage & bandwidth).
                       </p>
                     </div>
 
-                    <div className="p-4 bg-white dark:bg-[#161616] border border-slate-200 dark:border-[#272727] rounded-2xl space-y-2">
-                      <div className="w-7 h-7 rounded-xl bg-blue-100 dark:bg-blue-900/50 text-blue-600 font-black text-xs flex items-center justify-center">2</div>
-                      <p className="text-xs font-black text-slate-900 dark:text-white">Copy Account ID</p>
-                      <p className="text-[11px] text-slate-500 font-medium">
-                        On your Media Cloud CDN dashboard home, copy your unique <strong className="font-bold text-slate-700 dark:text-slate-300">"Account / Cloud ID"</strong>.
+                    <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg space-y-2">
+                      <div className="w-6 h-6 rounded-md bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-semibold text-xs flex items-center justify-center">2</div>
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white">Copy Account ID</p>
+                      <p className="text-[11px] text-slate-500">
+                        On your Media Cloud CDN dashboard home, copy your unique <strong className="font-semibold text-slate-700 dark:text-slate-300">&quot;Account / Cloud ID&quot;</strong>.
                       </p>
                     </div>
 
-                    <div className="p-4 bg-white dark:bg-[#161616] border border-slate-200 dark:border-[#272727] rounded-2xl space-y-2">
-                      <div className="w-7 h-7 rounded-xl bg-blue-100 dark:bg-blue-900/50 text-blue-600 font-black text-xs flex items-center justify-center">3</div>
-                      <p className="text-xs font-black text-slate-900 dark:text-white">Create Unsigned Profile</p>
-                      <p className="text-[11px] text-slate-500 font-medium">
-                        Go to <strong className="font-bold text-slate-700 dark:text-slate-300">Settings ➔ Upload ➔ Add upload profile</strong>. Set Signing Mode to <strong className="font-bold text-slate-700 dark:text-slate-300">"Unsigned"</strong>, save, and paste profile name above.
+                    <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg space-y-2">
+                      <div className="w-6 h-6 rounded-md bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-semibold text-xs flex items-center justify-center">3</div>
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white">Create Unsigned Profile</p>
+                      <p className="text-[11px] text-slate-500">
+                        Go to <strong className="font-semibold text-slate-700 dark:text-slate-300">Settings ➔ Upload ➔ Add upload profile</strong>. Set Signing Mode to <strong className="font-semibold text-slate-700 dark:text-slate-300">&quot;Unsigned&quot;</strong>, save, and paste profile name above.
                       </p>
                     </div>
                   </div>
-                  <div className="p-4 bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-900/40 rounded-2xl text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed font-medium">
-                    <strong className="font-black text-blue-700 dark:text-blue-400">Videos &gt; 100 MB (Up to 2 GB):</strong> Videos larger than 20 MB are automatically streamed to the Media CDN in 20 MB chunks with auto-retry. If your CDN tier has a 100 MB/video cap, videos above 100 MB automatically fall back to secondary cloud storage so creators never get blocked.
+                  <div className="p-3.5 bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-900/40 rounded-lg text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                    <strong className="font-semibold text-blue-700 dark:text-blue-400">Videos &gt; 100 MB (Up to 2 GB):</strong> Videos larger than 20 MB are automatically streamed to the Media CDN in 20 MB chunks with auto-retry. If your CDN tier has a 100 MB/video cap, videos above 100 MB automatically fall back to secondary cloud storage so creators never get blocked.
                   </div>
                 </div>
               </div>
@@ -4368,31 +4095,31 @@ export const AdminPanel: React.FC = () => {
 
             {/* TRASH & 180-DAY COMPLIANCE VAULT SECTION */}
             {activeSection === 'trash' && (
-              <div className="space-y-6">
+              <div className="space-y-5">
                 {/* Legal Compliance Banner */}
-                <div className="bg-linear-to-r from-slate-900 to-slate-800 dark:from-[#161616] dark:to-[#1f1f1f] text-white p-6 rounded-3xl border border-slate-700 shadow-md space-y-3">
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 border-l-4 border-l-rose-600 p-5 rounded-xl space-y-3">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-2xl bg-rose-500/20 text-[#800080] border border-rose-500/30 flex items-center justify-center font-bold">
+                      <div className="w-9 h-9 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50 flex items-center justify-center shrink-0">
                         <Archive className="w-5 h-5" />
                       </div>
                       <div>
-                        <h3 className="text-base font-black">Indian IT Rules 2021 Compliance Vault</h3>
-                        <p className="text-xs text-slate-400">Rule 3(1)(h) 180-Day Legal Data Retention & Instant Recovery Hub</p>
+                        <h3 className="text-base font-semibold text-slate-900 dark:text-white">Indian IT Rules 2021 Compliance Vault</h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">Rule 3(1)(h) 180-Day Legal Data Retention & Instant Recovery Hub</p>
                       </div>
                     </div>
-                    <span className="px-3 py-1 bg-emerald-950/60 text-emerald-400 border border-emerald-700/50 rounded-full text-[10px] font-black tracking-wider uppercase">
+                    <span className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/40 rounded-md text-[11px] font-semibold tracking-wide uppercase">
                       180 Days Active Protection
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-300 leading-relaxed">
-                    Whenever a creator or admin deletes a video, Clip, or account, it is moved here to the Compliance Vault. Metadata and media links are securely held for 180 days before permanent purging. If anything was deleted by mistake, you can <strong className="text-emerald-400 font-bold">Resume / Restore</strong> it back to the active platform with 1 click.
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Whenever a creator or admin deletes a video, Clip, or account, it is moved here to the Compliance Vault. Metadata and media links are securely held for 180 days before permanent purging. If anything was deleted by mistake, you can <strong className="text-emerald-600 dark:text-emerald-400 font-semibold">Resume / Restore</strong> it back to the active platform with 1 click.
                   </p>
                 </div>
 
-                {/* Sub Filters & Search */}
+                {/* Sub Filters */}
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="flex items-center gap-2 p-1.5 bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-2xl shadow-xs overflow-x-auto w-full sm:w-auto">
+                  <div className="flex items-center gap-1 p-1 bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto w-full sm:w-auto">
                     {[
                       { id: 'all', label: `All (${trashItems.length})`, icon: Layers },
                       { id: 'video', label: `Videos (${trashItems.filter(t => t.itemType === 'video').length})`, icon: VideoIcon },
@@ -4405,10 +4132,10 @@ export const AdminPanel: React.FC = () => {
                         <button
                           key={f.id}
                           onClick={() => setTrashSubFilter(f.id as any)}
-                          className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                          className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
                             isSelected 
-                              ? 'bg-rose-600 text-white shadow-md' 
-                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#272727]'
+                              ? 'bg-rose-600 text-white' 
+                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                           }`}
                         >
                           <Icon className="w-3.5 h-3.5" />
@@ -4420,166 +4147,168 @@ export const AdminPanel: React.FC = () => {
                 </div>
 
                 {/* Trash Items Table */}
-                <div className="bg-white dark:bg-[#0f0f0f] border border-slate-200 dark:border-[#272727] rounded-3xl overflow-hidden shadow-xs">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-slate-50 dark:bg-[#1a1a1a] text-[10px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-100 dark:border-[#272727]">
-                        <th className="px-6 py-4">Item & Title</th>
-                        <th className="px-6 py-4">Type</th>
-                        <th className="px-6 py-4">Deleted Date</th>
-                        <th className="px-6 py-4">180-Day Vault Status</th>
-                        <th className="px-6 py-4 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-[#272727]">
-                      {trashItems
-                        .filter(t => trashSubFilter === 'all' || t.itemType === trashSubFilter)
-                        .filter(t => (t.title || '').toLowerCase().includes(searchTerm.toLowerCase()) || (t.subtitle || '').toLowerCase().includes(searchTerm.toLowerCase()))
-                        .map((item) => {
-                          const daysLeft = trashService.getDaysRemaining(item.scheduledPurgeDate);
-                          const isRestored = item.status === 'restored';
-                          return (
-                            <tr key={item.id} className="text-xs hover:bg-slate-50/50 dark:hover:bg-[#1a1a1a]/50 transition-colors">
-                              <td className="px-6 py-4">
-                                <div className="flex items-center gap-3">
-                                  <div className="w-14 aspect-video rounded-lg overflow-hidden bg-slate-200 dark:bg-[#272727] shrink-0 border border-slate-200 dark:border-[#333]">
-                                    {item.thumbnailUrl ? (
-                                      <img src={item.thumbnailUrl} alt={item.title} className="w-full h-full object-cover" />
-                                    ) : item.photoURL ? (
-                                      <img src={item.photoURL} alt={item.title} className="w-full h-full object-cover" />
-                                    ) : (
-                                      <div className="w-full h-full flex items-center justify-center text-slate-400 font-black text-[10px]">
-                                        {String(item.itemType || 'item').toUpperCase()}
-                                      </div>
-                                    )}
-                                  </div>
-                                  <div className="min-w-0 max-w-xs">
-                                    <p className="font-black text-slate-900 dark:text-white truncate">{item.title}</p>
-                                    <p className="text-[10px] text-slate-500 font-bold truncate mt-0.5">{item.subtitle || `ID: ${item.itemId}`}</p>
-                                  </div>
-                                </div>
-                              </td>
-
-                              <td className="px-6 py-4">
-                                <span className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider ${
-                                  item.itemType === 'video' 
-                                    ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400' 
-                                    : item.itemType === 'short' 
-                                    ? 'bg-rose-50 text-[#800080] dark:bg-rose-950/40 dark:text-[#800080]'
-                                    : 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400'
-                                }`}>
-                                  {item.itemType}
-                                </span>
-                              </td>
-
-                              <td className="px-6 py-4 text-slate-500 font-bold">
-                                <div className="flex flex-col gap-0.5">
-                                  <span className="text-slate-900 dark:text-white">{new Date(item.deletedAt).toLocaleDateString()}</span>
-                                  <span className="text-[10px] text-slate-400 font-medium">By: {item.deletedByName || item.deletedBy}</span>
-                                </div>
-                              </td>
-
-                              <td className="px-6 py-4">
-                                {isRestored ? (
-                                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
-                                    <Check className="w-3 h-3" />
-                                    <span>Restored to Live</span>
-                                  </span>
-                                ) : (
-                                  <div className="flex flex-col gap-1">
-                                    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black w-fit ${
-                                      daysLeft > 30 
-                                        ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200 dark:border-amber-800' 
-                                        : 'bg-rose-50 text-[#800080] dark:bg-rose-950/40 dark:text-[#800080] border border-rose-200 dark:border-rose-800'
-                                    }`}>
-                                      <Clock className="w-3 h-3" />
-                                      <span>{daysLeft} Days Remaining</span>
-                                    </span>
-                                    <span className="text-[9px] text-slate-400 font-medium">
-                                      Purge on: {new Date(item.scheduledPurgeDate).toLocaleDateString()}
-                                    </span>
-                                  </div>
-                                )}
-                              </td>
-
-                              <td className="px-6 py-4 text-right space-x-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedTrashDetail(item)}
-                                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-[#222] dark:hover:bg-[#333] text-slate-700 dark:text-slate-300 font-bold text-[11px] rounded-xl transition-all cursor-pointer"
-                                  title="View full metadata details"
-                                >
-                                  Details
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleRestoreTrash(item)}
-                                  disabled={isRestoringTrashId === item.id || isRestored}
-                                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-black text-[11px] rounded-xl transition-all shadow-sm cursor-pointer disabled:cursor-not-allowed inline-flex items-center gap-1"
-                                  title="Restore and resume item back to platform"
-                                >
-                                  {isRestoringTrashId === item.id ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  ) : (
-                                    <RotateCcw className="w-3 h-3" />
-                                  )}
-                                  <span>{isRestored ? 'Restored' : 'Resume'}</span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => handlePurgeTrash(item)}
-                                  disabled={isPurgingTrashId === item.id}
-                                  className="p-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-[#800080] rounded-lg transition-colors cursor-pointer"
-                                  title="Purge permanently from archive"
-                                >
-                                  {isPurgingTrashId === item.id ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  )}
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-
-                      {trashItems.length === 0 && (
-                        <tr>
-                          <td colSpan={5} className="py-20 text-center text-slate-400 font-bold">
-                            <Archive className="w-12 h-12 mx-auto mb-3 text-slate-300 opacity-60" />
-                            <p className="text-sm text-slate-600 dark:text-slate-300 font-black">Compliance Vault is Empty</p>
-                            <p className="text-xs text-slate-400 mt-1">No deleted videos, clips, or accounts in the 180-day trash archive.</p>
-                          </td>
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 dark:bg-slate-900/60 text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                          <th className="px-5 py-3">Item & Title</th>
+                          <th className="px-5 py-3">Type</th>
+                          <th className="px-5 py-3">Deleted Date</th>
+                          <th className="px-5 py-3">180-Day Vault Status</th>
+                          <th className="px-5 py-3 text-right">Actions</th>
                         </tr>
-                      )}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                        {trashItems
+                          .filter(t => trashSubFilter === 'all' || t.itemType === trashSubFilter)
+                          .filter(t => (t.title || '').toLowerCase().includes(searchTerm.toLowerCase()) || (t.subtitle || '').toLowerCase().includes(searchTerm.toLowerCase()))
+                          .map((item) => {
+                            const daysLeft = trashService.getDaysRemaining(item.scheduledPurgeDate);
+                            const isRestored = item.status === 'restored';
+                            return (
+                              <tr key={item.id} className="text-xs hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
+                                <td className="px-5 py-3.5">
+                                  <div className="flex items-center gap-3">
+                                    <div className="w-14 aspect-video rounded-md overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0 border border-slate-200 dark:border-slate-700">
+                                      {item.thumbnailUrl ? (
+                                        <img src={item.thumbnailUrl} alt={item.title} className="w-full h-full object-cover" />
+                                      ) : item.photoURL ? (
+                                        <img src={item.photoURL} alt={item.title} className="w-full h-full object-cover" />
+                                      ) : (
+                                        <div className="w-full h-full flex items-center justify-center text-slate-400 font-semibold text-[10px]">
+                                          {String(item.itemType || 'item').toUpperCase()}
+                                        </div>
+                                      )}
+                                    </div>
+                                    <div className="min-w-0 max-w-xs">
+                                      <p className="font-semibold text-slate-900 dark:text-white truncate">{item.title}</p>
+                                      <p className="text-[11px] text-slate-500 truncate mt-0.5">{item.subtitle || `ID: ${item.itemId}`}</p>
+                                    </div>
+                                  </div>
+                                </td>
+
+                                <td className="px-5 py-3.5">
+                                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide ${
+                                    item.itemType === 'video' 
+                                      ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400' 
+                                      : item.itemType === 'short' 
+                                      ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400'
+                                      : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
+                                  }`}>
+                                    {item.itemType}
+                                  </span>
+                                </td>
+
+                                <td className="px-5 py-3.5 text-slate-500 tabular-nums">
+                                  <div className="flex flex-col gap-0.5">
+                                    <span className="font-medium text-slate-900 dark:text-white">{new Date(item.deletedAt).toLocaleDateString()}</span>
+                                    <span className="text-[11px] text-slate-400">By: {item.deletedByName || item.deletedBy}</span>
+                                  </div>
+                                </td>
+
+                                <td className="px-5 py-3.5">
+                                  {isRestored ? (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                                      <Check className="w-3 h-3" />
+                                      <span>Restored to Live</span>
+                                    </span>
+                                  ) : (
+                                    <div className="flex flex-col gap-1">
+                                      <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold w-fit tabular-nums ${
+                                        daysLeft > 30 
+                                          ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200 dark:border-amber-800' 
+                                          : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-400 border border-rose-200 dark:border-rose-800'
+                                      }`}>
+                                        <Clock className="w-3 h-3" />
+                                        <span>{daysLeft} Days Remaining</span>
+                                      </span>
+                                      <span className="text-[10px] text-slate-400 tabular-nums">
+                                        Purge on: {new Date(item.scheduledPurgeDate).toLocaleDateString()}
+                                      </span>
+                                    </div>
+                                  )}
+                                </td>
+
+                                <td className="px-5 py-3.5 text-right whitespace-nowrap space-x-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedTrashDetail(item)}
+                                    className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-medium text-xs rounded-lg transition-colors cursor-pointer"
+                                    title="View full metadata details"
+                                  >
+                                    Details
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRestoreTrash(item)}
+                                    disabled={isRestoringTrashId === item.id || isRestored}
+                                    className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-medium text-xs rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed inline-flex items-center gap-1"
+                                    title="Restore and resume item back to platform"
+                                  >
+                                    {isRestoringTrashId === item.id ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <RotateCcw className="w-3 h-3" />
+                                    )}
+                                    <span>{isRestored ? 'Restored' : 'Resume'}</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePurgeTrash(item)}
+                                    disabled={isPurgingTrashId === item.id}
+                                    className="p-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 rounded-lg transition-colors cursor-pointer"
+                                    title="Purge permanently from archive"
+                                  >
+                                    {isPurgingTrashId === item.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+
+                        {trashItems.length === 0 && (
+                          <tr>
+                            <td colSpan={5} className="py-16 text-center text-slate-400">
+                              <Archive className="w-10 h-10 mx-auto mb-2.5 text-slate-300 dark:text-slate-600" />
+                              <p className="text-sm text-slate-600 dark:text-slate-300 font-semibold">Compliance Vault is Empty</p>
+                              <p className="text-xs text-slate-400 mt-1">No deleted videos, clips, or accounts in the 180-day trash archive.</p>
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             )}
 
             {/* PLATFORM TOOLS & BROADCAST SECTION */}
             {activeSection === 'tools' && (
-              <div className="space-y-8 animate-in fade-in duration-300">
+              <div className="space-y-5">
 
                 {/* FEATURED TOOL: FIREBASE VIDEO & VIEWS/LIKES EDITOR */}
-                <div className="bg-linear-to-r from-amber-500/10 via-orange-500/10 to-amber-600/10 border-2 border-amber-500/40 rounded-3xl p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 shadow-sm">
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 border-l-4 border-l-amber-500 rounded-xl p-5 sm:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
                   <div className="flex items-start gap-4">
-                    <div className="p-3.5 bg-amber-500 text-white rounded-2xl shadow-md shadow-amber-500/20 shrink-0">
-                      <Database className="w-6 h-6" />
+                    <div className="p-3 bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-900/50 rounded-lg shrink-0">
+                      <Database className="w-5 h-5" />
                     </div>
                     <div className="space-y-1">
-                      <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-black uppercase tracking-wider">
+                      <div className="inline-flex items-center gap-2 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 text-[10px] font-semibold uppercase tracking-wider">
                         <span>Direct Database Tool</span>
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                       </div>
-                      <h3 className="text-xl font-black text-slate-900 dark:text-white">
+                      <h3 className="text-base font-semibold text-slate-900 dark:text-white">
                         Firebase Video Editor (Views & Likes Live Editor)
                       </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 font-medium max-w-xl">
-                        Search any video, inspect thumbnail, and directly update real <strong>views</strong>, <strong>likes</strong>, <strong>comments</strong>, or <strong>title</strong> inside Firestore. 100% genuine database updates that sync across the app.
+                      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xl">
+                        Search any video, inspect thumbnail, and directly update real <strong className="font-semibold text-slate-700 dark:text-slate-300">views</strong>, <strong className="font-semibold text-slate-700 dark:text-slate-300">likes</strong>, <strong className="font-semibold text-slate-700 dark:text-slate-300">comments</strong>, or <strong className="font-semibold text-slate-700 dark:text-slate-300">title</strong> inside Firestore.
                       </p>
                     </div>
                   </div>
@@ -4587,48 +4316,49 @@ export const AdminPanel: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setActiveSection('firebase_edit')}
-                    className="px-6 py-3 bg-amber-600 hover:bg-amber-700 text-white rounded-2xl text-xs font-black transition-all cursor-pointer shadow-lg shadow-amber-600/20 active:scale-95 flex items-center gap-2 shrink-0 self-stretch md:self-auto justify-center"
+                    className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-2 shrink-0 self-stretch md:self-auto justify-center"
                   >
-                    <Edit3 className="w-4 h-4 stroke-[2.5]" />
+                    <Edit3 className="w-4 h-4" />
                     <span>Open Firebase Video Editor</span>
                   </button>
                 </div>
                 
                 {/* TOOL 1: SITE-WIDE BROADCAST ANNOUNCEMENT */}
-                <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl p-6 sm:p-8 shadow-sm space-y-6">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-[#272727]">
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
                     <div className="flex items-center gap-3">
-                      <div className="p-3 bg-blue-50 dark:bg-blue-950/40 text-blue-600 rounded-2xl">
-                        <Megaphone className="w-6 h-6" />
+                      <div className="p-2.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg">
+                        <Megaphone className="w-5 h-5" />
                       </div>
                       <div>
-                        <h3 className="text-lg font-black text-slate-900 dark:text-white">Site-Wide Broadcast Announcement</h3>
-                        <p className="text-xs text-slate-500 font-medium">Display an important alert or welcome banner across the top of the platform for all users.</p>
+                        <h3 className="text-base font-semibold text-slate-900 dark:text-white">Site-Wide Broadcast Announcement</h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">Display an important alert or welcome banner across the top of the platform for all users.</p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 self-start sm:self-auto">
-                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">Active Status:</label>
+                    <div className="flex items-center gap-2.5 self-start sm:self-auto">
+                      <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Active Status:</label>
                       <button
                         type="button"
                         onClick={() => setAnnouncementActive(!announcementActive)}
-                        className={`px-4 py-1.5 rounded-full text-xs font-black transition-all cursor-pointer ${
+                        className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                           announcementActive 
-                            ? 'bg-emerald-600 text-white shadow-md' 
-                            : 'bg-slate-200 dark:bg-[#272727] text-slate-500'
+                            ? 'bg-emerald-600 text-white' 
+                            : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
                         }`}
                       >
-                        {announcementActive ? '● Live on Site' : '○ Disabled'}
+                        <span className={`w-1.5 h-1.5 rounded-full ${announcementActive ? 'bg-white' : 'bg-slate-400'}`} />
+                        <span>{announcementActive ? 'Live on Site' : 'Disabled'}</span>
                       </button>
                     </div>
                   </div>
 
                   {/* Live Preview Box */}
                   <div>
-                    <label className="block text-[11px] font-black uppercase text-slate-400 tracking-wider mb-2">Live Banner Preview</label>
-                    <div className={`p-4 rounded-2xl flex items-center justify-between gap-3 text-xs font-bold shadow-sm transition-all ${
+                    <label className="block text-[11px] font-semibold uppercase text-slate-400 tracking-wider mb-2">Live Banner Preview</label>
+                    <div className={`p-3.5 rounded-lg flex items-center justify-between gap-3 text-xs font-medium transition-colors ${
                       !announcementActive 
-                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 border border-dashed border-slate-300 dark:border-slate-700'
+                        ? 'bg-slate-100 dark:bg-slate-900 text-slate-500 border border-dashed border-slate-300 dark:border-slate-700'
                         : announcementType === 'alert'
                           ? 'bg-amber-600 text-white'
                           : announcementType === 'success'
@@ -4642,7 +4372,7 @@ export const AdminPanel: React.FC = () => {
                         </span>
                       </div>
                       {String(announcementLinkText ?? '').trim() && (
-                        <span className="px-2.5 py-1 bg-white/20 rounded-lg text-[11px] font-extrabold underline shrink-0">
+                        <span className="px-2.5 py-1 bg-white/20 rounded-md text-[11px] font-semibold underline shrink-0">
                           {announcementLinkText}
                         </span>
                       )}
@@ -4652,26 +4382,26 @@ export const AdminPanel: React.FC = () => {
                   {/* Form Controls */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-1.5 md:col-span-2">
-                      <label className="text-xs font-extrabold text-slate-700 dark:text-slate-300">Announcement Message</label>
+                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">Announcement Message</label>
                       <textarea
                         value={announcementText}
                         onChange={(e) => setAnnouncementText(e.target.value)}
                         placeholder="e.g. Welcome to SocialIndia! Upload your first video or clip today and get featured."
                         rows={2}
-                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-2xl text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                        className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                       />
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-extrabold text-slate-700 dark:text-slate-300">Banner Theme Color</label>
+                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">Banner Theme Color</label>
                       <div className="flex gap-2">
                         <button
                           type="button"
                           onClick={() => setAnnouncementType('info')}
-                          className={`flex-1 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                          className={`flex-1 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                             announcementType === 'info'
                               ? 'bg-blue-600 text-white border-blue-600'
-                              : 'bg-slate-50 dark:bg-[#1a1a1a] border-slate-200 dark:border-[#333] text-slate-600 dark:text-slate-400'
+                              : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
                           }`}
                         >
                           Info (Blue)
@@ -4679,10 +4409,10 @@ export const AdminPanel: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setAnnouncementType('success')}
-                          className={`flex-1 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                          className={`flex-1 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                             announcementType === 'success'
                               ? 'bg-emerald-600 text-white border-emerald-600'
-                              : 'bg-slate-50 dark:bg-[#1a1a1a] border-slate-200 dark:border-[#333] text-slate-600 dark:text-slate-400'
+                              : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
                           }`}
                         >
                           Success (Green)
@@ -4690,10 +4420,10 @@ export const AdminPanel: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setAnnouncementType('alert')}
-                          className={`flex-1 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                          className={`flex-1 py-2 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                             announcementType === 'alert'
                               ? 'bg-amber-600 text-white border-amber-600'
-                              : 'bg-slate-50 dark:bg-[#1a1a1a] border-slate-200 dark:border-[#333] text-slate-600 dark:text-slate-400'
+                              : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
                           }`}
                         >
                           Alert (Amber)
@@ -4702,23 +4432,23 @@ export const AdminPanel: React.FC = () => {
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-extrabold text-slate-700 dark:text-slate-300">Button / Link (Optional)</label>
+                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">Button / Link (Optional)</label>
                       <input
                         type="text"
                         value={announcementLinkText}
                         onChange={(e) => setAnnouncementLinkText(e.target.value)}
                         placeholder="Button text e.g. Explore Now"
-                        className="w-full px-4 py-2 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                        className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                       />
                     </div>
                   </div>
 
-                  <div className="flex justify-end pt-2">
+                  <div className="flex justify-end pt-1">
                     <button
                       type="button"
                       onClick={handleSaveAnnouncement}
                       disabled={isSavingAnnouncement}
-                      className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-black rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                      className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50"
                     >
                       {isSavingAnnouncement ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                       <span>Save & Publish Broadcast</span>
@@ -4727,15 +4457,15 @@ export const AdminPanel: React.FC = () => {
                 </div>
 
                 {/* TOOL 2: CONTENT HEALTH & DIAGNOSTIC SCANNER */}
-                <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl p-6 sm:p-8 shadow-sm space-y-6">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-[#272727]">
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
                     <div className="flex items-center gap-3">
-                      <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 rounded-2xl">
-                        <Activity className="w-6 h-6" />
+                      <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 rounded-lg">
+                        <Activity className="w-5 h-5" />
                       </div>
                       <div>
-                        <h3 className="text-lg font-black text-slate-900 dark:text-white">Platform Health & Diagnostic Scanner</h3>
-                        <p className="text-xs text-slate-500 font-medium">Check the current video list for missing thumbnails, descriptions and engagement totals.</p>
+                        <h3 className="text-base font-semibold text-slate-900 dark:text-white">Platform Health & Diagnostic Scanner</h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">Check the current video list for missing thumbnails, descriptions and engagement totals.</p>
                       </div>
                     </div>
 
@@ -4743,7 +4473,7 @@ export const AdminPanel: React.FC = () => {
                       type="button"
                       onClick={handleRunAuditScan}
                       disabled={auditRunning}
-                      className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50 self-start sm:self-auto"
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50 self-start sm:self-auto"
                     >
                       {auditRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
                       <span>{auditRunning ? 'Scanning...' : 'Run Diagnostics Scan'}</span>
@@ -4751,63 +4481,63 @@ export const AdminPanel: React.FC = () => {
                   </div>
 
                   {auditStats ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 animate-in fade-in">
-                      <div className="p-4 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#272727] rounded-2xl">
-                        <p className="text-[10px] font-black uppercase text-slate-400">Total Videos</p>
-                        <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{auditStats.totalVideos}</p>
-                        <p className="text-[11px] text-slate-500 font-semibold mt-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                      <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg">
+                        <p className="text-[11px] font-medium uppercase text-slate-400">Total Videos</p>
+                        <p className="text-2xl font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">{auditStats.totalVideos}</p>
+                        <p className="text-xs text-slate-500 mt-1 tabular-nums">
                           {auditStats.standardCount} videos • {auditStats.shortsCount} clips
                         </p>
                       </div>
 
-                      <div className="p-4 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#272727] rounded-2xl">
-                        <p className="text-[10px] font-black uppercase text-slate-400">Platform Views</p>
-                        <p className="text-2xl font-black text-blue-600 mt-1">{formatViews(auditStats.totalPlatformViews)}</p>
-                        <p className="text-[11px] text-slate-500 font-semibold mt-1">{auditStats.totalLikes} total likes</p>
+                      <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg">
+                        <p className="text-[11px] font-medium uppercase text-slate-400">Platform Views</p>
+                        <p className="text-2xl font-semibold text-blue-600 dark:text-blue-400 mt-1 tabular-nums">{formatViews(auditStats.totalPlatformViews)}</p>
+                        <p className="text-xs text-slate-500 mt-1 tabular-nums">{auditStats.totalLikes} total likes</p>
                       </div>
 
-                      <div className="p-4 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#272727] rounded-2xl">
-                        <p className="text-[10px] font-black uppercase text-slate-400">Thumbnail Health</p>
-                        <p className={`text-2xl font-black mt-1 ${auditStats.missingThumbnails > 0 ? 'text-amber-500' : 'text-emerald-500'}`}>
+                      <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg">
+                        <p className="text-[11px] font-medium uppercase text-slate-400">Thumbnail Health</p>
+                        <p className={`text-2xl font-semibold mt-1 tabular-nums ${auditStats.missingThumbnails > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                           {auditStats.missingThumbnails === 0 ? '100% OK' : `${auditStats.missingThumbnails} Missing`}
                         </p>
-                        <p className="text-[11px] text-slate-500 font-semibold mt-1">Posters verified</p>
+                        <p className="text-xs text-slate-500 mt-1">Posters verified</p>
                       </div>
 
-                      <div className="p-4 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#272727] rounded-2xl">
-                        <p className="text-[10px] font-black uppercase text-slate-400">Empty descriptions</p>
-                        <p className={`text-2xl font-black mt-1 ${auditStats.emptyDescriptions > 0 ? 'text-amber-500' : 'text-emerald-500'}`}>
+                      <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-lg">
+                        <p className="text-[11px] font-medium uppercase text-slate-400">Empty descriptions</p>
+                        <p className={`text-2xl font-semibold mt-1 tabular-nums ${auditStats.emptyDescriptions > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                           {auditStats.emptyDescriptions}
                         </p>
-                        <p className="text-[11px] text-slate-500 font-semibold mt-1">In the current video list</p>
+                        <p className="text-xs text-slate-500 mt-1">In the current video list</p>
                       </div>
                     </div>
                   ) : (
-                    <div className="p-8 text-center bg-slate-50 dark:bg-[#1a1a1a] rounded-2xl border border-dashed border-slate-200 dark:border-[#333]">
-                      <p className="text-xs text-slate-500 font-bold">Run a content check against the videos currently loaded in this panel.</p>
+                    <div className="p-8 text-center bg-slate-50 dark:bg-slate-900/60 rounded-lg border border-dashed border-slate-200 dark:border-slate-700">
+                      <p className="text-xs text-slate-500 font-medium">Run a content check against the videos currently loaded in this panel.</p>
                     </div>
                   )}
                 </div>
 
                 {/* TOOL 3: QUICK USER ROLE & PRIVILEGE MANAGER */}
-                <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl p-6 sm:p-8 shadow-sm space-y-6">
-                  <div className="flex items-center gap-3 pb-5 border-b border-slate-100 dark:border-[#272727]">
-                    <div className="p-3 bg-purple-50 dark:bg-purple-950/40 text-[#800080] rounded-2xl">
-                      <ShieldCheck className="w-6 h-6" />
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5">
+                  <div className="flex items-center gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+                    <div className="p-2.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 rounded-lg">
+                      <ShieldCheck className="w-5 h-5" />
                     </div>
                     <div>
-                      <h3 className="text-lg font-black text-slate-900 dark:text-white">Quick User Privilege & Role Manager</h3>
-                      <p className="text-xs text-slate-500 font-medium">Promote users to Creator, Moderator, or Admin instantly.</p>
+                      <h3 className="text-base font-semibold text-slate-900 dark:text-white">Quick User Privilege & Role Manager</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Promote users to Creator, Moderator, or Admin instantly.</p>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className="space-y-1.5 md:col-span-2">
-                      <label className="text-xs font-extrabold text-slate-700 dark:text-slate-300">Select User Account</label>
+                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">Select User Account</label>
                       <select
                         value={selectedUserForRole}
                         onChange={(e) => setSelectedUserForRole(e.target.value)}
-                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                        className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
                       >
                         <option value="">-- Choose User to Update --</option>
                         {users.map(u => (
@@ -4819,11 +4549,11 @@ export const AdminPanel: React.FC = () => {
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-xs font-extrabold text-slate-700 dark:text-slate-300">New Target Role</label>
+                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">New Target Role</label>
                       <select
                         value={selectedNewRole}
                         onChange={(e) => setSelectedNewRole(e.target.value as any)}
-                        className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                        className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
                       >
                         <option value="creator">Creator (Verified Channel)</option>
                         <option value="moderator">Moderator (Flag & Report Control)</option>
@@ -4833,12 +4563,12 @@ export const AdminPanel: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex justify-end pt-2">
+                  <div className="flex justify-end pt-1">
                     <button
                       type="button"
                       onClick={handleQuickRoleChange}
                       disabled={isUpdatingUserRole || !selectedUserForRole}
-                      className="px-6 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs font-black rounded-xl transition-all shadow-md flex items-center gap-2 cursor-pointer"
+                      className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-2 cursor-pointer"
                     >
                       {isUpdatingUserRole ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
                       <span>Assign Role</span>
@@ -4856,53 +4586,53 @@ export const AdminPanel: React.FC = () => {
               const missingLegacyUsers = users.filter((u) => u.newsletter === undefined);
 
               return (
-                <div className="space-y-6 animate-in fade-in duration-300">
+                <div className="space-y-5">
                   {/* Subscriber Summary Stats */}
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-2xl p-5 shadow-xs">
-                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Active Subscribers</p>
-                      <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
+                    <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Active Subscribers</p>
+                      <p className="text-2xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
                         {activeSubscribers.length}
                       </p>
-                      <p className="text-[11px] text-slate-500 font-semibold mt-0.5">Receive Team SocialIndia tips</p>
+                      <p className="text-xs text-slate-500 mt-0.5">Receive Team SocialIndia tips</p>
                     </div>
 
-                    <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-2xl p-5 shadow-xs">
-                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Opted Out (Inactive)</p>
-                      <p className="text-2xl font-black text-slate-700 dark:text-slate-300 mt-1">
+                    <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Opted Out (Inactive)</p>
+                      <p className="text-2xl font-semibold text-slate-700 dark:text-slate-300 mt-1 tabular-nums">
                         {optedOutUsers.length}
                       </p>
-                      <p className="text-[11px] text-slate-500 font-semibold mt-0.5">Turned off in Settings</p>
+                      <p className="text-xs text-slate-500 mt-0.5">Turned off in Settings</p>
                     </div>
 
-                    <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-2xl p-5 shadow-xs">
-                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Total Users</p>
-                      <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                    <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Total Users</p>
+                      <p className="text-2xl font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">
                         {users.length}
                       </p>
-                      <p className="text-[11px] text-slate-500 font-semibold mt-0.5">Default newsletter: Active</p>
+                      <p className="text-xs text-slate-500 mt-0.5">Default newsletter: Active</p>
                     </div>
 
-                    <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-2xl p-5 shadow-xs">
-                      <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Tips Sent</p>
-                      <p className="text-2xl font-black text-blue-600 dark:text-blue-400 mt-1">
+                    <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Tips Sent</p>
+                      <p className="text-2xl font-semibold text-blue-600 dark:text-blue-400 mt-1 tabular-nums">
                         {newsletterCampaigns.length}
                       </p>
-                      <p className="text-[11px] text-slate-500 font-semibold mt-0.5">Delivered to Notifications</p>
+                      <p className="text-xs text-slate-500 mt-0.5">Delivered to Notifications</p>
                     </div>
                   </div>
 
                   {/* Legacy Sync Action Card if any users lack the field */}
                   {missingLegacyUsers.length > 0 && (
-                    <div className="bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="text-xs font-semibold text-blue-900 dark:text-blue-200">
+                    <div className="bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="text-xs font-medium text-blue-900 dark:text-blue-200 tabular-nums">
                         {missingLegacyUsers.length} existing user account(s) don&apos;t have a saved newsletter status yet. Activate newsletter for all of them now.
                       </div>
                       <button
                         type="button"
                         onClick={handleActivateNewsletterForAllMissing}
                         disabled={isBackfillingNewsletter}
-                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-black rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                        className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 disabled:opacity-50"
                       >
                         {isBackfillingNewsletter ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                         <span>Activate Missing Users</span>
@@ -4911,32 +4641,32 @@ export const AdminPanel: React.FC = () => {
                   )}
 
                   {/* Compose Newsletter Tip Card */}
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                     <form
                       onSubmit={handleSendNewsletterTip}
-                      className="lg:col-span-2 bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl p-6 sm:p-7 shadow-sm space-y-5"
+                      className="lg:col-span-2 bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5"
                     >
-                      <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-[#272727]">
+                      <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
                         <div className="flex items-center gap-3">
-                          <div className="p-3 bg-blue-50 dark:bg-blue-950/40 text-blue-600 rounded-2xl">
-                            <Mail className="w-6 h-6" />
+                          <div className="p-2.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg">
+                            <Mail className="w-5 h-5" />
                           </div>
                           <div>
-                            <h3 className="text-lg font-black text-slate-900 dark:text-white">
+                            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
                               Send Newsletter Tip
                             </h3>
-                            <p className="text-xs text-slate-500 font-medium">
-                              Sent from <strong>Team SocialIndia</strong> to every user&apos;s Notification Bell (for users with Newsletter Active).
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              Sent from <strong className="font-semibold text-slate-700 dark:text-slate-300">Team SocialIndia</strong> to every user&apos;s Notification Bell (for users with Newsletter Active).
                             </p>
                           </div>
                         </div>
                       </div>
 
                       {newsletterResultMsg && (
-                        <div className={`p-3.5 rounded-2xl text-xs font-bold flex items-center gap-2 ${
+                        <div className={`p-3 rounded-lg text-xs font-medium flex items-center gap-2 border ${
                           newsletterResultMsg.type === 'success'
-                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                            : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                            : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
                         }`}>
                           {newsletterResultMsg.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
                           <span>{newsletterResultMsg.text}</span>
@@ -4945,7 +4675,7 @@ export const AdminPanel: React.FC = () => {
 
                       {/* Quick Tip Starters */}
                       <div className="space-y-1.5">
-                        <p className="text-[11px] font-black uppercase tracking-wider text-slate-400">Quick Tip Ideas</p>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Quick Tip Ideas</p>
                         <div className="flex flex-wrap gap-2">
                           {[
                             {
@@ -4971,7 +4701,7 @@ export const AdminPanel: React.FC = () => {
                                 setNewsletterTitle(preset.title);
                                 setNewsletterMessage(preset.message);
                               }}
-                              className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 text-[11px] font-bold transition-colors cursor-pointer"
+                              className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 text-xs font-medium transition-colors cursor-pointer"
                             >
                               + {preset.label}
                             </button>
@@ -4980,7 +4710,7 @@ export const AdminPanel: React.FC = () => {
                       </div>
 
                       <div className="space-y-1.5">
-                        <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                           Tip Title
                         </label>
                         <input
@@ -4989,12 +4719,12 @@ export const AdminPanel: React.FC = () => {
                           onChange={(e) => setNewsletterTitle(e.target.value)}
                           placeholder="e.g. Weekly Creator Tip from Team SocialIndia"
                           maxLength={120}
-                          className="w-full px-4 py-3 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-2xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                          className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                         />
                       </div>
 
                       <div className="space-y-1.5">
-                        <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                           Tip Message
                         </label>
                         <textarea
@@ -5003,19 +4733,19 @@ export const AdminPanel: React.FC = () => {
                           onChange={(e) => setNewsletterMessage(e.target.value)}
                           placeholder="Write useful tips, feature highlights, or creator advice to appear in users' notifications..."
                           maxLength={500}
-                          className="w-full px-4 py-3 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-2xl text-xs sm:text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 resize-none"
+                          className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 resize-none"
                         />
-                        <div className="flex justify-between text-[11px] text-slate-400 font-medium">
+                        <div className="flex justify-between text-[11px] text-slate-400 tabular-nums">
                           <span>Only users with Newsletter = Active will receive this notification.</span>
                           <span>{newsletterMessage.length}/500</span>
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-end gap-3 pt-2">
+                      <div className="flex items-center justify-end gap-3 pt-1">
                         <button
                           type="submit"
                           disabled={isSendingNewsletter || !newsletterTitle.trim() || !newsletterMessage.trim() || activeSubscribers.length === 0}
-                          className="px-6 py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-black rounded-2xl shadow-md shadow-blue-600/20 flex items-center gap-2 transition-all cursor-pointer active:scale-95"
+                          className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-medium rounded-lg flex items-center gap-2 transition-colors cursor-pointer tabular-nums"
                         >
                           {isSendingNewsletter ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                           <span>Send Tip to {activeSubscribers.length} Active User{activeSubscribers.length === 1 ? '' : 's'}</span>
@@ -5024,34 +4754,34 @@ export const AdminPanel: React.FC = () => {
                     </form>
 
                     {/* Live Notification Preview */}
-                    <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl p-6 shadow-sm space-y-4 h-fit">
-                      <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                        <Bell className="w-4 h-4 text-blue-600" />
+                    <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4 h-fit">
+                      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        <Bell className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                         <span>Notification Preview</span>
                       </div>
 
-                      <div className="p-4 rounded-2xl bg-[#eff6ff] dark:bg-blue-950/25 border border-blue-200/80 dark:border-blue-800/60 flex gap-3 items-start">
+                      <div className="p-3.5 rounded-lg bg-blue-50/70 dark:bg-blue-950/25 border border-blue-200/80 dark:border-blue-800/60 flex gap-3 items-start">
                         <img
                           src="/socialindia-icon.png"
                           alt="Team SocialIndia"
-                          className="w-9 h-9 rounded-full object-cover shrink-0 border border-blue-200 dark:border-blue-800 bg-white"
+                          className="w-8 h-8 rounded-lg object-cover shrink-0 border border-blue-200 dark:border-blue-800 bg-white"
                         />
                         <div className="flex-1 min-w-0">
-                          <p className="text-[11px] font-extrabold text-slate-900 dark:text-slate-100">
+                          <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                             Team SocialIndia
                           </p>
-                          <p className="text-[10px] font-bold text-slate-600 dark:text-slate-300 mt-0.5 break-words">
+                          <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300 mt-0.5 break-words">
                             {newsletterTitle.trim() || 'Tip Title preview'}
                           </p>
-                          <p className="text-xs text-slate-700 dark:text-slate-200 font-medium leading-normal mt-1 break-words">
+                          <p className="text-xs text-slate-700 dark:text-slate-200 leading-normal mt-1 break-words">
                             {newsletterMessage.trim() || 'Your tip message will appear right here inside every active user’s Notification bell.'}
                           </p>
                           <span className="text-[10px] text-slate-400 block mt-1.5">Just now</span>
                         </div>
                       </div>
 
-                      <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200/80 dark:border-[#272727] text-[11px] text-slate-600 dark:text-slate-300 space-y-1.5">
-                        <p className="font-extrabold text-slate-800 dark:text-slate-100">Delivery Rules</p>
+                      <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 space-y-1 tabular-nums">
+                        <p className="font-semibold text-slate-800 dark:text-slate-100">Delivery Rules</p>
                         <p>• Sender shown: <strong>Team SocialIndia</strong></p>
                         <p>• Targets: <strong>{activeSubscribers.length}</strong> active subscribers</p>
                         <p>• Skips: <strong>{optedOutUsers.length}</strong> opted-out user(s)</p>
@@ -5060,39 +4790,39 @@ export const AdminPanel: React.FC = () => {
                   </div>
 
                   {/* Previously Sent Newsletter Tips History */}
-                  <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl p-6 shadow-sm space-y-4">
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
                     <div className="flex items-center justify-between">
-                      <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                        <History className="w-4 h-4 text-blue-600" />
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                        <History className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                         <span>Sent Newsletter Tips History</span>
                       </h3>
-                      <span className="text-xs font-bold text-slate-400">
+                      <span className="text-xs font-medium text-slate-400 tabular-nums">
                         {newsletterCampaigns.length} sent
                       </span>
                     </div>
 
                     {newsletterCampaigns.length === 0 ? (
-                      <div className="p-8 text-center rounded-2xl bg-slate-50 dark:bg-[#1a1a1a] border border-dashed border-slate-200 dark:border-[#333] text-xs font-semibold text-slate-500">
+                      <div className="p-8 text-center rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-dashed border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-500">
                         No newsletter tips sent yet. Use the form above to send your first tip from Team SocialIndia!
                       </div>
                     ) : (
-                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                      <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
                         {newsletterCampaigns.map((camp) => (
                           <div key={camp.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                             <div className="space-y-1 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-xs font-black text-slate-900 dark:text-white">{camp.title}</span>
-                                <span className="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-300 text-[10px] font-bold">
+                                <span className="text-xs font-semibold text-slate-900 dark:text-white">{camp.title}</span>
+                                <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-[10px] font-medium">
                                   {camp.senderName || 'Team SocialIndia'}
                                 </span>
                               </div>
                               <p className="text-xs text-slate-600 dark:text-slate-300 break-words">{camp.message}</p>
                             </div>
-                            <div className="text-right shrink-0 space-y-0.5">
-                              <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-black">
+                            <div className="text-right shrink-0 space-y-0.5 tabular-nums">
+                              <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
                                 {camp.recipientCount} users notified
                               </span>
-                              <p className="text-[10px] text-slate-400 font-medium">
+                              <p className="text-[11px] text-slate-400">
                                 {formatTimeAgo(camp.sentAt) || formatShortDate(camp.sentAt)}
                               </p>
                             </div>
@@ -5107,7 +4837,7 @@ export const AdminPanel: React.FC = () => {
 
             {/* SECTION: FIREBASE VIDEO & METRICS EDIT TOOL */}
             {activeSection === 'firebase_edit' && (
-              <div className="animate-in fade-in duration-200">
+              <div>
                 <FirebaseVideoEditor 
                   addToast={addToast} 
                   onRefreshParentVideos={() => {
@@ -5119,23 +4849,23 @@ export const AdminPanel: React.FC = () => {
 
             {/* SECTION: SOUND LIBRARY MANAGER */}
             {activeSection === 'sounds' && (
-              <div className="space-y-8 animate-in fade-in duration-200">
+              <div className="space-y-5">
                 {/* Add New Song Form Card */}
-                <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl p-6 sm:p-8 shadow-sm space-y-6">
-                  <div className="flex items-center gap-3 pb-5 border-b border-slate-100 dark:border-[#272727]">
-                    <div className="p-3 bg-amber-50 dark:bg-amber-950/40 text-amber-600 rounded-2xl">
-                      <Music className="w-6 h-6" />
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5">
+                  <div className="flex items-center gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+                    <div className="p-2.5 bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 rounded-lg">
+                      <Music className="w-5 h-5" />
                     </div>
                     <div>
-                      <h3 className="text-lg font-black text-slate-900 dark:text-white">Add New Music / Sound Track</h3>
-                      <p className="text-xs text-slate-500 font-medium">Upload or add new background music tracks for creators to use in Clips.</p>
+                      <h3 className="text-base font-semibold text-slate-900 dark:text-white">Add New Music / Sound Track</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Upload or add new background music tracks for creators to use in Clips.</p>
                     </div>
                   </div>
 
                   <form onSubmit={handleAddSong} className="space-y-4">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Song Title *
                         </label>
                         <input
@@ -5144,12 +4874,12 @@ export const AdminPanel: React.FC = () => {
                           placeholder="e.g. Desi Bass & Dhol Beats"
                           value={newSongTitle}
                           onChange={(e) => setNewSongTitle(e.target.value)}
-                          className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                          className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Artist / Musician *
                         </label>
                         <input
@@ -5158,26 +4888,26 @@ export const AdminPanel: React.FC = () => {
                           placeholder="e.g. DJ Bharat Swag"
                           value={newSongArtist}
                           onChange={(e) => setNewSongArtist(e.target.value)}
-                          className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                          className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                         />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Cover Image (URL or upload)
                         </label>
                         <input
                           type="text"
-                          placeholder="https://images.unsplash.com/..."
+                          placeholder="https://cdn.example.com/cover.jpg"
                           value={newSongCoverUrl}
                           onChange={(e) => {
                             setNewSongCoverUrl(e.target.value);
                             setNewSongCoverFile(null);
                             setNewSongCoverPreview('');
                           }}
-                          className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                          className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                         />
                         <input
                           type="file"
@@ -5198,35 +4928,35 @@ export const AdminPanel: React.FC = () => {
                               addToast(error instanceof Error ? error.message : 'Could not read the selected image.', 'error');
                             }
                           }}
-                          className="mt-2 block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-xs file:font-bold file:text-blue-700"
+                          className="mt-2 block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-blue-700"
                         />
                         {newSongCoverPreview && (
-                          <img src={newSongCoverPreview} alt="Selected cover preview" className="mt-2 h-12 w-12 rounded-lg object-cover" />
+                          <img src={newSongCoverPreview} alt="Selected cover preview" className="mt-2 h-12 w-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700" />
                         )}
                       </div>
 
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Audio MP3 File URL *
                         </label>
                         <input
                           type="text"
                           required
-                          placeholder="https://cdn.pixabay.com/.../song.mp3"
+                          placeholder="https://cdn.example.com/audio/track.mp3"
                           value={newSongAudioUrl}
                           onChange={(e) => setNewSongAudioUrl(e.target.value)}
-                          className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                          className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                           Category
                         </label>
                         <select
                           value={newSongCategory}
                           onChange={(e) => setNewSongCategory(e.target.value)}
-                          className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                          className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
                         >
                           <option value="Punjabi & Bollywood">Punjabi & Bollywood</option>
                           <option value="Lo-Fi & Chill">Lo-Fi & Chill</option>
@@ -5238,13 +4968,13 @@ export const AdminPanel: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex justify-end pt-2">
+                    <div className="flex justify-end pt-1">
                       <button
                         type="submit"
                         disabled={isAddingSong}
-                        className="px-6 py-2.5 bg-[#065fd4] hover:bg-[#054fb1] text-white font-extrabold text-xs rounded-xl shadow-md cursor-pointer transition-all flex items-center gap-2 disabled:opacity-50"
+                        className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs rounded-lg cursor-pointer transition-colors flex items-center gap-1.5 disabled:opacity-50"
                       >
-                        {isAddingSong ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4 stroke-[3]" />}
+                        {isAddingSong ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
                         <span>Add Song to Library</span>
                       </button>
                     </div>
@@ -5252,27 +4982,28 @@ export const AdminPanel: React.FC = () => {
                 </div>
 
                 {/* Sound Library Catalog Table */}
-                <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl overflow-hidden shadow-sm">
-                  <div className="p-5 border-b border-slate-100 dark:border-[#272727] flex items-center justify-between">
-                    <h3 className="text-xs font-black uppercase tracking-wider text-slate-400">
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 tabular-nums">
                       Platform Sound Catalog ({sounds.length} Tracks)
                     </h3>
                   </div>
 
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                  <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
                     {sounds.map((s) => (
-                      <div key={s.soundId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-[#181818] transition-colors">
+                      <div key={s.soundId} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
                         <div className="flex items-center gap-3.5 min-w-0">
-                          <img src={s.coverUrl} alt={s.title} className="w-12 h-12 rounded-xl object-cover shrink-0 border border-slate-200 dark:border-slate-800 shadow-xs" />
+                          <img src={s.coverUrl} alt={s.title} className="w-11 h-11 rounded-lg object-cover shrink-0 border border-slate-200 dark:border-slate-700" />
                           <div className="min-w-0">
-                            <h4 className="text-xs font-black text-slate-900 dark:text-white truncate">
+                            <h4 className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                               {s.title}
                             </h4>
-                            <p className="text-[11px] text-slate-500 font-bold truncate mt-0.5">
-                              {s.artist} • <span className="text-blue-500">{s.category}</span>
+                            <p className="text-xs text-slate-500 truncate mt-0.5">
+                              {s.artist} • <span className="text-blue-600 dark:text-blue-400">{s.category}</span>
                             </p>
-                            <p className="text-[10px] text-emerald-600 font-black mt-0.5">
-                              🔥 {s.usesCount || 0} REAL Clips created
+                            <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mt-0.5 tabular-nums inline-flex items-center gap-1">
+                              <TrendingUp className="w-3 h-3" />
+                              <span>{s.usesCount || 0} Clips created</span>
                             </p>
                           </div>
                         </div>
@@ -5285,7 +5016,7 @@ export const AdminPanel: React.FC = () => {
                               setEditingSoundCoverFile(null);
                               setEditingSoundCoverPreview('');
                             }}
-                            className="px-2.5 py-1.5 text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-bold active:scale-95"
+                            className="px-2.5 py-1.5 text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-medium"
                             title="Edit sound track details"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
@@ -5294,7 +5025,7 @@ export const AdminPanel: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleDeleteSong(s.soundId)}
-                            className="p-2 text-[#800080] hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-colors cursor-pointer active:scale-95"
+                            className="p-2 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors cursor-pointer"
                             title="Delete sound track"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -5309,94 +5040,94 @@ export const AdminPanel: React.FC = () => {
 
             {/* SECTION: AD CAMPAIGNS MANAGER */}
             {activeSection === 'advertising' && (
-              <div className="space-y-8 animate-in fade-in duration-200">
+              <div className="space-y-5">
                 {/* Stats Header Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                  <div className="p-5 rounded-3xl bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] shadow-xs">
-                    <p className="text-[10px] font-black uppercase text-slate-400">Total Campaigns</p>
-                    <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{adCampaigns.length}</p>
-                    <p className="text-[11px] text-blue-500 font-bold mt-1">Platform Promotions</p>
+                  <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                    <p className="text-[11px] font-medium uppercase text-slate-400">Total Campaigns</p>
+                    <p className="text-2xl font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">{adCampaigns.length}</p>
+                    <p className="text-xs text-blue-600 dark:text-blue-400 mt-1">Platform Promotions</p>
                   </div>
-                  <div className="p-5 rounded-3xl bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] shadow-xs">
-                    <p className="text-[10px] font-black uppercase text-slate-400">Active Ads</p>
-                    <p className="text-2xl font-black text-emerald-500 mt-1">{adCampaigns.filter(a => a.status === 'active' || !a.status).length}</p>
-                    <p className="text-[11px] text-emerald-600 font-bold mt-1">Live in feed</p>
+                  <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                    <p className="text-[11px] font-medium uppercase text-slate-400">Active Ads</p>
+                    <p className="text-2xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">{adCampaigns.filter(a => a.status === 'active' || !a.status).length}</p>
+                    <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-1">Live in feed</p>
                   </div>
-                  <div className="p-5 rounded-3xl bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] shadow-xs">
-                    <p className="text-[10px] font-black uppercase text-slate-400">Total Ad Revenue</p>
-                    <p className="text-2xl font-black text-[#00A3FF] mt-1">
+                  <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                    <p className="text-[11px] font-medium uppercase text-slate-400">Total Ad Revenue</p>
+                    <p className="text-2xl font-semibold font-mono text-sky-600 dark:text-sky-400 mt-1 tabular-nums">
                       ${adCampaigns.reduce((acc, a) => acc + (a.totalLimit || a.spent || 0), 0).toFixed(2)}
                     </p>
-                    <p className="text-[11px] text-slate-500 font-bold mt-1">Wallet deducted</p>
+                    <p className="text-xs text-slate-500 mt-1">Wallet deducted</p>
                   </div>
-                  <div className="p-5 rounded-3xl bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] shadow-xs">
-                    <p className="text-[10px] font-black uppercase text-slate-400">Total Ad Clicks</p>
-                    <p className="text-2xl font-black text-[#800080] mt-1">
+                  <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                    <p className="text-[11px] font-medium uppercase text-slate-400">Total Ad Clicks</p>
+                    <p className="text-2xl font-semibold text-indigo-600 dark:text-indigo-400 mt-1 tabular-nums">
                       {adCampaigns.reduce((acc, a) => acc + (a.results || 0), 0)}
                     </p>
-                    <p className="text-[11px] text-slate-500 font-bold mt-1">User Engagements</p>
+                    <p className="text-xs text-slate-500 mt-1">User Engagements</p>
                   </div>
                 </div>
 
                 {/* Ad Campaigns Table */}
-                <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl overflow-hidden shadow-sm">
-                  <div className="p-6 border-b border-slate-100 dark:border-[#272727] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                      <h3 className="text-base font-black text-slate-900 dark:text-white">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
                         User Ad Campaigns Hub ({adCampaigns.length})
                       </h3>
-                      <p className="text-xs text-slate-500 font-medium">Manage and audit sponsored video and banner ads across SocialIndia.</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Manage and audit sponsored video and banner ads across SocialIndia.</p>
                     </div>
                   </div>
 
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 dark:bg-[#1A1A1A] text-slate-500 font-black uppercase tracking-wider border-b border-slate-200 dark:border-[#272727]">
+                      <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 text-[11px] font-semibold uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
                         <tr>
-                          <th className="p-4">Status</th>
-                          <th className="p-4">Ad Title / Sponsor</th>
-                          <th className="p-4">Placement</th>
-                          <th className="p-4">Target Country</th>
-                          <th className="p-4">Pricing</th>
-                          <th className="p-4">Spent / Total Limit</th>
-                          <th className="p-4 text-right">Actions</th>
+                          <th className="px-5 py-3">Status</th>
+                          <th className="px-5 py-3">Ad Title / Sponsor</th>
+                          <th className="px-5 py-3">Placement</th>
+                          <th className="px-5 py-3">Target Country</th>
+                          <th className="px-5 py-3">Pricing</th>
+                          <th className="px-5 py-3">Spent / Total Limit</th>
+                          <th className="px-5 py-3 text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-[#222222] font-semibold text-slate-800 dark:text-slate-200">
+                      <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70 text-slate-800 dark:text-slate-200">
                         {adCampaigns.length === 0 ? (
                           <tr>
-                            <td colSpan={7} className="py-16 text-center text-slate-400 font-bold">
+                            <td colSpan={7} className="py-14 text-center text-slate-400 font-medium">
                               No advertising campaigns created yet.
                             </td>
                           </tr>
                         ) : (
                           adCampaigns.map((ad, idx) => (
-                            <tr key={ad.adId || idx} className="hover:bg-slate-50 dark:hover:bg-[#181818] transition-colors">
-                              <td className="p-4">
-                                <span className="px-3 py-1 bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 rounded-full font-black text-[10px] uppercase">
+                            <tr key={ad.adId || idx} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
+                              <td className="px-5 py-3.5">
+                                <span className="px-2 py-0.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 rounded-md font-semibold text-[10px] uppercase">
                                   {ad.status || 'Active'}
                                 </span>
                               </td>
-                              <td className="p-4">
-                                <p className="font-black text-slate-900 dark:text-white">{ad.sponsorName || ad.headline || 'Untitled Ad'}</p>
-                                <p className="text-[10px] text-slate-400 truncate max-w-xs">{ad.description || ad.targetUrl}</p>
+                              <td className="px-5 py-3.5">
+                                <p className="font-semibold text-slate-900 dark:text-white">{ad.sponsorName || ad.headline || 'Untitled Ad'}</p>
+                                <p className="text-[11px] text-slate-400 truncate max-w-xs">{ad.description || ad.targetUrl}</p>
                               </td>
-                              <td className="p-4">{ad.placement || 'Video Ad'}</td>
-                              <td className="p-4 font-bold text-blue-500">{ad.targetCountry || 'Global'}</td>
-                              <td className="p-4">
-                                <span className="px-2 py-0.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 rounded text-[10px] font-black uppercase">
+                              <td className="px-5 py-3.5">{ad.placement || 'Video Ad'}</td>
+                              <td className="px-5 py-3.5 font-medium text-blue-600 dark:text-blue-400">{ad.targetCountry || 'Global'}</td>
+                              <td className="px-5 py-3.5">
+                                <span className="px-2 py-0.5 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 rounded-md text-[10px] font-semibold uppercase">
                                   {ad.pricingType === 'view' ? 'Pay Per View' : 'Pay Per Click ($0.7)'}
                                 </span>
                               </td>
-                              <td className="p-4 font-mono font-bold text-emerald-600">
+                              <td className="px-5 py-3.5 font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
                                 ${(ad.spent || 0).toFixed(2)} / ${(ad.totalLimit || 0).toFixed(2)}
                               </td>
-                              <td className="p-4 text-right">
+                              <td className="px-5 py-3.5 text-right">
                                 <a
                                   href={ad.targetUrl || '#'}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 px-3 py-1 bg-slate-100 dark:bg-[#2B2B2B] hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-bold cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-md text-xs font-medium cursor-pointer"
                                 >
                                   <span>View Link</span>
                                   <ExternalLink className="w-3 h-3" />
@@ -5414,95 +5145,95 @@ export const AdminPanel: React.FC = () => {
 
             {/* SECTION: PRO MEMBERS MANAGER ($10) */}
             {activeSection === 'pro_members' && (
-              <div className="space-y-8 animate-in fade-in duration-200">
+              <div className="space-y-5">
                 {/* Stats Header Grid */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="p-5 rounded-3xl bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] shadow-xs">
-                    <p className="text-[10px] font-black uppercase text-slate-400">Total Pro Members</p>
-                    <p className="text-2xl font-black text-amber-500 mt-1">
+                  <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                    <p className="text-[11px] font-medium uppercase text-slate-400">Total Pro Members</p>
+                    <p className="text-2xl font-semibold text-amber-600 dark:text-amber-400 mt-1 tabular-nums">
                       {users.filter(u => u.role === 'creator' || u.role === 'admin').length}
                     </p>
-                    <p className="text-[11px] text-amber-600 font-bold mt-1">Verified Channel Badge ✓</p>
+                    <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">Verified Channel Badge</p>
                   </div>
-                  <div className="p-5 rounded-3xl bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] shadow-xs">
-                    <p className="text-[10px] font-black uppercase text-slate-400">Estimated Pro Revenue</p>
-                    <p className="text-2xl font-black text-emerald-500 mt-1">
+                  <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                    <p className="text-[11px] font-medium uppercase text-slate-400">Estimated Pro Revenue</p>
+                    <p className="text-2xl font-semibold font-mono text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
                       ${(users.filter(u => u.role === 'creator' || u.role === 'admin').length * 10).toFixed(2)} USD
                     </p>
-                    <p className="text-[11px] text-slate-500 font-bold mt-1">$10 / Member Subscription</p>
+                    <p className="text-xs text-slate-500 mt-1">$10 / Member Subscription</p>
                   </div>
-                  <div className="p-5 rounded-3xl bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] shadow-xs">
-                    <p className="text-[10px] font-black uppercase text-slate-400">Standard Free Members</p>
-                    <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                  <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                    <p className="text-[11px] font-medium uppercase text-slate-400">Standard Free Members</p>
+                    <p className="text-2xl font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">
                       {users.filter(u => u.role !== 'creator' && u.role !== 'admin').length}
                     </p>
-                    <p className="text-[11px] text-slate-500 font-bold mt-1">Eligible for Pro Upgrade</p>
+                    <p className="text-xs text-slate-500 mt-1">Eligible for Pro Upgrade</p>
                   </div>
                 </div>
 
                 {/* Pro Members Table */}
-                <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl overflow-hidden shadow-sm">
-                  <div className="p-6 border-b border-slate-100 dark:border-[#272727] flex items-center justify-between">
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                     <div>
-                      <h3 className="text-base font-black text-slate-900 dark:text-white">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                         Pro Package ($10) Subscribed Members
                       </h3>
-                      <p className="text-xs text-slate-500 font-medium">Manage Pro subscriptions, grant verified channel badges, and view wallet balances.</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">Manage Pro subscriptions, grant verified channel badges, and view wallet balances.</p>
                     </div>
                   </div>
 
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 dark:bg-[#1A1A1A] text-slate-500 font-black uppercase tracking-wider border-b border-slate-200 dark:border-[#272727]">
+                      <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 text-[11px] font-semibold uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
                         <tr>
-                          <th className="p-4">User</th>
-                          <th className="p-4">Role</th>
-                          <th className="p-4">Verified Badge</th>
-                          <th className="p-4">Wallet Balance</th>
-                          <th className="p-4">Points</th>
-                          <th className="p-4 text-right">Pro Status Action</th>
+                          <th className="px-5 py-3">User</th>
+                          <th className="px-5 py-3">Role</th>
+                          <th className="px-5 py-3">Verified Badge</th>
+                          <th className="px-5 py-3">Wallet Balance</th>
+                          <th className="px-5 py-3">Points</th>
+                          <th className="px-5 py-3 text-right">Pro Status Action</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-[#222222] font-semibold text-slate-800 dark:text-slate-200">
+                      <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70 text-slate-800 dark:text-slate-200">
                         {users.map((u) => {
                           const isProUser = isUserVerified(u);
                           return (
-                            <tr key={u.uid} className="hover:bg-slate-50 dark:hover:bg-[#181818] transition-colors">
-                              <td className="p-4">
+                            <tr key={u.uid} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
+                              <td className="px-5 py-3.5">
                                 <div className="flex items-center gap-3">
-                                  <div className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center font-black text-xs shrink-0 overflow-hidden">
-                                    {u.photoURL ? <img src={u.photoURL} className="w-full h-full object-cover" /> : getInitials(u.displayName)}
+                                  <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden border border-slate-200 dark:border-slate-700">
+                                    {u.photoURL ? <img src={u.photoURL} alt={u.displayName || u.username} className="w-full h-full object-cover" /> : getInitials(u.displayName)}
                                   </div>
                                   <div>
-                                    <p className="font-black text-slate-900 dark:text-white flex items-center gap-1">
+                                    <p className="font-semibold text-slate-900 dark:text-white flex items-center gap-1">
                                       <span>{u.displayName || u.username}</span>
-                                      {isProUser && <CheckCircle2 className="w-3.5 h-3.5 text-[#00A3FF] fill-[#00A3FF] text-white" />}
+                                      {isProUser && <CheckCircle2 className="w-3.5 h-3.5 text-sky-500" />}
                                     </p>
-                                    <p className="text-[10px] text-slate-400">@{u.username}</p>
+                                    <p className="text-[11px] text-slate-400">@{u.username}</p>
                                   </div>
                                 </div>
                               </td>
-                              <td className="p-4 uppercase font-black text-[10px]">
-                                <span className={`px-2.5 py-1 rounded-full ${isProUser ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600'}`}>
+                              <td className="px-5 py-3.5 uppercase font-semibold text-[10px]">
+                                <span className={`px-2 py-0.5 rounded-md ${isProUser ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
                                   {u.role}
                                 </span>
                               </td>
-                              <td className="p-4">
+                              <td className="px-5 py-3.5">
                                 {isProUser ? (
-                                  <span className="text-emerald-500 font-bold flex items-center gap-1 text-[11px]">
-                                    <Check className="w-3.5 h-3.5 stroke-[3]" /> Active Verified ✓
+                                  <span className="text-emerald-600 dark:text-emerald-400 font-medium inline-flex items-center gap-1 text-xs">
+                                    <Check className="w-3.5 h-3.5" /> Active Verified
                                   </span>
                                 ) : (
-                                  <span className="text-slate-400 text-[11px]">Free Member</span>
+                                  <span className="text-slate-400 text-xs">Free Member</span>
                                 )}
                               </td>
-                              <td className="p-4 font-mono font-bold text-blue-500">
+                              <td className="px-5 py-3.5 font-mono font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
                                 ${(u.walletBalance || 0).toFixed(2)} USD
                               </td>
-                              <td className="p-4 font-mono font-bold text-amber-500">
+                              <td className="px-5 py-3.5 font-mono font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
                                 {u.points || 0} pts
                               </td>
-                              <td className="p-4 text-right">
+                              <td className="px-5 py-3.5 text-right">
                                 {!isProUser ? (
                                   <button
                                     onClick={async () => {
@@ -5515,7 +5246,7 @@ export const AdminPanel: React.FC = () => {
                                         addToast('Failed to grant Pro status.', 'error');
                                       }
                                     }}
-                                    className="px-3 py-1.5 bg-[#00A3FF] hover:bg-[#0082CC] text-white rounded-xl text-xs font-black transition-all shadow-xs cursor-pointer"
+                                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium transition-colors cursor-pointer"
                                   >
                                     Grant Pro Package
                                   </button>
@@ -5531,7 +5262,7 @@ export const AdminPanel: React.FC = () => {
                                         addToast('Failed to revoke Pro status.', 'error');
                                       }
                                     }}
-                                    className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-rose-500 hover:text-white text-slate-600 dark:text-slate-300 rounded-xl text-xs font-bold transition-all cursor-pointer"
+                                    className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-rose-600 hover:text-white text-slate-600 dark:text-slate-300 rounded-lg text-xs font-medium transition-colors cursor-pointer"
                                   >
                                     Revoke Pro
                                   </button>
@@ -5568,68 +5299,66 @@ export const AdminPanel: React.FC = () => {
               });
 
               return (
-                <div className="space-y-6 animate-in fade-in duration-200">
+                <div className="space-y-6">
                   {/* Stats Counter Bar */}
                   <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                    <div className="p-5 rounded-3xl bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] shadow-xs">
-                      <p className="text-[10px] font-black uppercase text-slate-400">Total Applications</p>
-                      <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-medium uppercase text-slate-400">Total Applications</p>
+                      <p className="text-2xl font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">
                         {verificationRequests.length}
                       </p>
-                      <p className="text-[11px] text-slate-500 font-bold mt-1">Received all time</p>
+                      <p className="text-xs text-slate-500 mt-1">Received all time</p>
                     </div>
 
-                    <div className="p-5 rounded-3xl bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] shadow-xs">
-                      <p className="text-[10px] font-black uppercase text-amber-500">Pending Review</p>
-                      <p className="text-2xl font-black text-amber-500 mt-1">
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-medium uppercase text-amber-600 dark:text-amber-400">Pending Review</p>
+                      <p className="text-2xl font-semibold text-amber-600 dark:text-amber-400 mt-1 tabular-nums">
                         {pendingCount}
                       </p>
-                      <p className="text-[11px] text-amber-600 font-bold mt-1">Awaiting Admin Action</p>
+                      <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">Awaiting Admin Action</p>
                     </div>
 
-                    <div className="p-5 rounded-3xl bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] shadow-xs">
-                      <p className="text-[10px] font-black uppercase text-emerald-500">Approved & Verified</p>
-                      <p className="text-2xl font-black text-emerald-500 mt-1">
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-medium uppercase text-emerald-600 dark:text-emerald-400">Approved & Verified</p>
+                      <p className="text-2xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
                         {approvedCount}
                       </p>
-                      <p className="text-[11px] text-emerald-600 font-bold mt-1">Active Blue Ticks Granted ✓</p>
+                      <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-1">Active Blue Ticks Granted</p>
                     </div>
 
-                    <div className="p-5 rounded-3xl bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] shadow-xs">
-                      <p className="text-[10px] font-black uppercase text-[#800080]">Rejected Applications</p>
-                      <p className="text-2xl font-black text-[#800080] mt-1">
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-medium uppercase text-rose-600 dark:text-rose-400">Rejected Applications</p>
+                      <p className="text-2xl font-semibold text-rose-600 dark:text-rose-400 mt-1 tabular-nums">
                         {rejectedCount}
                       </p>
-                      <p className="text-[11px] text-[#800080] font-bold mt-1">Declined by Admin</p>
+                      <p className="text-xs text-rose-600 dark:text-rose-400 mt-1">Declined by Admin</p>
                     </div>
                   </div>
 
                   {/* Filter & Search Bar */}
-                  <div className="p-4 bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] rounded-3xl flex flex-col md:flex-row items-center justify-between gap-4 shadow-xs">
-                    <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto scrollbar-none">
+                  <div className="p-3.5 bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col md:flex-row items-center justify-between gap-3">
+                    <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg overflow-x-auto w-full md:w-auto scrollbar-none">
                       {(['all', 'pending', 'approved', 'rejected'] as const).map((filter) => {
-                        const count = filter === 'all' 
-                          ? verificationRequests.length 
-                          : filter === 'pending' 
-                          ? pendingCount 
-                          : filter === 'approved' 
-                          ? approvedCount 
+                        const count = filter === 'all'
+                          ? verificationRequests.length
+                          : filter === 'pending'
+                          ? pendingCount
+                          : filter === 'approved'
+                          ? approvedCount
                           : rejectedCount;
                         return (
                           <button
                             key={filter}
                             type="button"
                             onClick={() => setVerificationFilter(filter)}
-                            className={`px-3.5 py-1.5 rounded-xl text-xs font-black capitalize transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                            className={`px-3 py-1.5 rounded-md text-xs font-medium capitalize transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 ${
                               verificationFilter === filter
-                                ? 'bg-[#2563EB] text-white shadow-sm'
-                                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#1a1a1e]'
+                                ? 'bg-white dark:bg-[#111318] text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                             }`}
                           >
                             <span>{filter}</span>
-                            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                              verificationFilter === filter ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                            }`}>
+                            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                               {count}
                             </span>
                           </button>
@@ -5644,19 +5373,19 @@ export const AdminPanel: React.FC = () => {
                         value={verificationSearch}
                         onChange={(e) => setVerificationSearch(e.target.value)}
                         placeholder="Search applicant, channel, or ID..."
-                        className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-[#18181c] border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#2563EB]"
+                        className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
                   </div>
 
                   {/* Requests List */}
                   {filteredRequests.length === 0 ? (
-                    <div className="bg-white dark:bg-[#121215] border border-slate-200 dark:border-slate-800 rounded-3xl p-12 text-center space-y-3">
-                      <ShieldCheck className="w-12 h-12 text-slate-300 dark:text-slate-700 mx-auto" />
-                      <h4 className="text-sm font-black text-slate-700 dark:text-slate-300">No Verification Requests Found</h4>
+                    <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-12 text-center space-y-2">
+                      <ShieldCheck className="w-10 h-10 text-slate-300 dark:text-slate-700 mx-auto" />
+                      <h4 className="text-sm font-semibold text-slate-700 dark:text-slate-300">No Verification Requests Found</h4>
                       <p className="text-xs text-slate-500 max-w-sm mx-auto">
                         {verificationFilter === 'pending'
-                          ? 'All verification requests have been processed! No pending applications in queue.'
+                          ? 'All verification requests have been processed. No pending applications in queue.'
                           : 'No applications match your current search or filter query.'}
                       </p>
                     </div>
@@ -5671,25 +5400,25 @@ export const AdminPanel: React.FC = () => {
                         return (
                           <div
                             key={req.id}
-                            className="bg-white dark:bg-[#121215] border border-slate-200/80 dark:border-[#222225] rounded-3xl p-6 shadow-xs hover:border-slate-300 dark:hover:border-[#333] transition-all space-y-4"
+                            className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors space-y-4"
                           >
                             {/* Card Top: User Info & Status */}
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/70 dark:border-slate-800">
                               <div className="flex items-center gap-3 min-w-0">
-                                <div className="w-11 h-11 rounded-full bg-blue-600 text-white flex items-center justify-center font-black text-sm shrink-0 overflow-hidden shadow-xs">
+                                <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden">
                                   {req.userPhotoURL ? <img src={req.userPhotoURL} className="w-full h-full object-cover" /> : getInitials(req.displayName || req.fullName)}
                                 </div>
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                    <h4 className="text-sm font-black text-slate-900 dark:text-white truncate">
+                                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                                       {req.fullName}
                                     </h4>
                                     {userHasBadge && (
                                       <span title="Active Verified Badge">
-                                        <CheckCircle2 className="w-4 h-4 text-[#00A3FF] fill-[#00A3FF] text-white shrink-0" />
+                                        <CheckCircle2 className="w-4 h-4 text-sky-500 shrink-0" />
                                       </span>
                                     )}
-                                    <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-black uppercase text-slate-600 dark:text-slate-400">
+                                    <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold uppercase text-slate-600 dark:text-slate-400">
                                       {targetUser?.role || 'User'}
                                     </span>
                                   </div>
@@ -5700,7 +5429,10 @@ export const AdminPanel: React.FC = () => {
                                     {req.contactPhone && (
                                       <>
                                         <span>•</span>
-                                        <span className="font-mono text-slate-600 dark:text-slate-400">📞 {req.contactPhone}</span>
+                                        <span className="font-mono text-slate-600 dark:text-slate-400 inline-flex items-center gap-1">
+                                          <Phone className="w-3 h-3" />
+                                          {req.contactPhone}
+                                        </span>
                                       </>
                                     )}
                                   </p>
@@ -5709,17 +5441,17 @@ export const AdminPanel: React.FC = () => {
 
                               <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
                                 {req.status === 'pending' ? (
-                                  <span className="px-3 py-1 rounded-full bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-black text-[11px] flex items-center gap-1.5 shadow-xs">
-                                    <Clock className="w-3.5 h-3.5 animate-spin" />
+                                  <span className="px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-amber-700 dark:text-amber-300 font-semibold text-[11px] flex items-center gap-1.5">
+                                    <Clock className="w-3.5 h-3.5" />
                                     <span>Pending Review</span>
                                   </span>
                                 ) : req.status === 'approved' ? (
-                                  <span className="px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-black text-[11px] flex items-center gap-1.5 shadow-xs">
-                                    <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                    <span>Approved & Verified ✓</span>
+                                  <span className="px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300 font-semibold text-[11px] flex items-center gap-1.5">
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Approved & Verified</span>
                                   </span>
                                 ) : (
-                                  <span className="px-3 py-1 rounded-full bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-[#800080] dark:text-[#800080] font-black text-[11px] flex items-center gap-1.5 shadow-xs">
+                                  <span className="px-2.5 py-1 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-400 font-semibold text-[11px] flex items-center gap-1.5">
                                     <XCircle className="w-3.5 h-3.5" />
                                     <span>Rejected</span>
                                   </span>
@@ -5728,22 +5460,22 @@ export const AdminPanel: React.FC = () => {
                             </div>
 
                             {/* Card Body: Details Grid */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs bg-slate-50 dark:bg-[#161619] p-4 rounded-2xl border border-slate-100 dark:border-slate-800">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs bg-slate-50 dark:bg-slate-900/50 p-4 rounded-lg border border-slate-200/70 dark:border-slate-800">
                               <div>
-                                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Channel / Brand Name</p>
-                                <p className="font-black text-slate-900 dark:text-white mt-1 text-xs">{req.channelName}</p>
+                                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Channel / Brand Name</p>
+                                <p className="font-semibold text-slate-900 dark:text-white mt-1 text-xs">{req.channelName}</p>
                               </div>
 
                               <div>
-                                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Category</p>
-                                <p className="font-bold text-[#2563EB] dark:text-blue-400 mt-1">{req.category}</p>
+                                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Category</p>
+                                <p className="font-medium text-blue-600 dark:text-blue-400 mt-1">{req.category}</p>
                               </div>
 
                               <div className="sm:col-span-2">
-                                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Identity Document Proof</p>
+                                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Identity Document Proof</p>
                                 <div className="flex items-center gap-2 mt-1 flex-wrap">
-                                  <span className="font-bold text-slate-800 dark:text-slate-200">{req.documentType}:</span>
-                                  <span className="font-mono font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-[#1f1f24] px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
+                                  <span className="font-medium text-slate-800 dark:text-slate-200">{req.documentType}:</span>
+                                  <span className="font-mono text-slate-600 dark:text-slate-300 bg-white dark:bg-[#111318] px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
                                     {req.documentNumberOrLink}
                                   </span>
                                   {isDocUrl && (
@@ -5751,7 +5483,7 @@ export const AdminPanel: React.FC = () => {
                                       href={req.documentNumberOrLink.startsWith('http') ? req.documentNumberOrLink : `https://${req.documentNumberOrLink}`}
                                       target="_blank"
                                       rel="noreferrer"
-                                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-[#2563EB] dark:text-blue-400 font-bold hover:underline"
+                                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-medium hover:underline"
                                     >
                                       <span>View Document</span>
                                       <ExternalLink className="w-3 h-3" />
@@ -5762,49 +5494,49 @@ export const AdminPanel: React.FC = () => {
 
                               {req.socialLinks && (
                                 <div className="sm:col-span-2 lg:col-span-4">
-                                  <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Social Media & Public Reference Links</p>
-                                  <p className="font-medium text-blue-600 dark:text-blue-400 mt-1 break-all bg-white dark:bg-[#1a1a1e] p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
+                                  <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Social Media & Public Reference Links</p>
+                                  <p className="font-medium text-blue-600 dark:text-blue-400 mt-1 break-all bg-white dark:bg-[#111318] p-2.5 rounded-lg border border-slate-200 dark:border-slate-800">
                                     {req.socialLinks}
                                   </p>
                                 </div>
                               )}
 
                               <div className="sm:col-span-2 lg:col-span-4">
-                                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Reason / Bio Pitch for Verification</p>
-                                <div className="mt-1 bg-white dark:bg-[#1a1a1e] p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 font-medium leading-relaxed">
+                                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Reason / Bio Pitch for Verification</p>
+                                <div className="mt-1 bg-white dark:bg-[#111318] p-3 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 leading-relaxed">
                                   "{req.reason}"
                                 </div>
                               </div>
 
                               {req.status === 'rejected' && req.rejectionReason && (
-                                <div className="sm:col-span-2 lg:col-span-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-[#800080] dark:text-[#800080]">
-                                  <span className="font-bold">Rejection Reason Provided: </span>
+                                <div className="sm:col-span-2 lg:col-span-4 p-3 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-400">
+                                  <span className="font-semibold">Rejection Reason Provided: </span>
                                   <span>"{req.rejectionReason}"</span>
                                 </div>
                               )}
                             </div>
 
                             {/* Card Footer: Timestamps and Action Buttons */}
-                            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-2">
-                              <p className="text-[11px] text-slate-400 font-medium">
+                            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-1">
+                              <p className="text-[11px] text-slate-400 font-mono tabular-nums">
                                 Submitted: {new Date(req.submittedAt).toLocaleString()}
                                 {req.reviewedAt && (
-                                  <span className="ml-2 font-semibold">
+                                  <span className="ml-2">
                                     • Reviewed: {new Date(req.reviewedAt).toLocaleDateString()}
                                   </span>
                                 )}
                               </p>
 
-                              <div className="flex items-center gap-2.5 self-end sm:self-center">
+                              <div className="flex items-center gap-2 self-end sm:self-center">
                                 {req.status === 'pending' && (
                                   <>
                                     <button
                                       type="button"
                                       disabled={isProcessing}
                                       onClick={() => handleOpenRejectVerificationModal(req)}
-                                      className="px-4 py-2 bg-rose-50 hover:bg-rose-100 text-[#800080] dark:bg-rose-950/40 dark:hover:bg-rose-950/70 dark:text-[#800080] font-bold text-xs rounded-xl border border-rose-200 dark:border-rose-900/60 flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
+                                      className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/30 dark:hover:bg-rose-950/60 dark:text-rose-400 font-medium text-xs rounded-lg border border-rose-200 dark:border-rose-900 flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
                                     >
-                                      <XCircle className="w-4 h-4" />
+                                      <XCircle className="w-3.5 h-3.5" />
                                       <span>Reject</span>
                                     </button>
 
@@ -5812,12 +5544,12 @@ export const AdminPanel: React.FC = () => {
                                       type="button"
                                       disabled={isProcessing}
                                       onClick={() => handleApproveVerification(req)}
-                                      className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-md shadow-emerald-600/25 flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
+                                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
                                     >
                                       {isProcessing ? (
-                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                       ) : (
-                                        <CheckCircle2 className="w-4 h-4" />
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
                                       )}
                                       <span>Approve & Grant Blue Tick</span>
                                     </button>
@@ -5828,7 +5560,7 @@ export const AdminPanel: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => handleRevokeVerification(req.userId, req.id)}
-                                    className="px-4 py-2 bg-slate-100 hover:bg-rose-50 hover:text-[#800080] dark:bg-slate-800 dark:hover:bg-rose-950/40 dark:hover:text-[#800080] text-slate-600 dark:text-slate-400 font-bold text-xs rounded-xl transition-all cursor-pointer"
+                                    className="px-3.5 py-2 bg-slate-100 hover:bg-rose-50 hover:text-rose-600 dark:bg-slate-800 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 text-slate-600 dark:text-slate-300 font-medium text-xs rounded-lg transition-colors cursor-pointer"
                                   >
                                     Revoke Blue Tick
                                   </button>
@@ -5839,9 +5571,9 @@ export const AdminPanel: React.FC = () => {
                                     type="button"
                                     disabled={isProcessing}
                                     onClick={() => handleApproveVerification(req)}
-                                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
+                                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
                                   >
-                                    {isProcessing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                                    {isProcessing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                                     <span>Re-approve & Grant Badge</span>
                                   </button>
                                 )}
@@ -5860,22 +5592,22 @@ export const AdminPanel: React.FC = () => {
 
         {/* TRASH ITEM DETAIL MODAL */}
         {selectedTrashDetail && (
-          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200 overflow-y-auto">
-            <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl space-y-6 my-6 max-h-[90vh] overflow-y-auto">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#272727]">
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+            <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl max-w-2xl w-full p-6 shadow-lg space-y-5 my-6 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
                 <div className="flex items-center gap-3">
-                  <div className="p-3 bg-blue-50 dark:bg-blue-950/40 text-blue-600 rounded-2xl">
-                    <FileText className="w-6 h-6" />
+                  <div className="p-2.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg border border-blue-200/70 dark:border-blue-900">
+                    <FileText className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-base font-black text-slate-900 dark:text-white">Compliance Archive Metadata</h3>
-                    <p className="text-xs text-slate-500 font-bold">Snapshot preserved under Indian IT Rules 2021</p>
+                    <h3 className="text-base font-semibold text-slate-900 dark:text-white">Compliance Archive Metadata</h3>
+                    <p className="text-xs text-slate-500">Snapshot preserved under Indian IT Rules 2021</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedTrashDetail(null)}
-                  className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#272727]"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   <XCircle className="w-5 h-5" />
                 </button>
@@ -5883,21 +5615,21 @@ export const AdminPanel: React.FC = () => {
 
               {/* Summary Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#1a1a1a] border border-slate-100 dark:border-[#272727] space-y-1">
-                  <p className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Item Details</p>
-                  <p className="text-xs font-black text-slate-900 dark:text-white truncate">{selectedTrashDetail.title}</p>
+                <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 space-y-1">
+                  <p className="text-[11px] font-medium uppercase text-slate-400 tracking-wider">Item Details</p>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{selectedTrashDetail.title}</p>
                   <p className="text-[11px] text-slate-500">{selectedTrashDetail.subtitle}</p>
-                  <span className="inline-block mt-1 px-2 py-0.5 rounded text-[9px] font-black uppercase bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                  <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
                     Type: {selectedTrashDetail.itemType}
                   </span>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#1a1a1a] border border-slate-100 dark:border-[#272727] space-y-1">
-                  <p className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Audit Timestamps</p>
-                  <p className="text-[11px] text-slate-700 dark:text-slate-300">
+                <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 space-y-1">
+                  <p className="text-[11px] font-medium uppercase text-slate-400 tracking-wider">Audit Timestamps</p>
+                  <p className="text-[11px] text-slate-700 dark:text-slate-300 font-mono">
                     <strong>Deleted:</strong> {new Date(selectedTrashDetail.deletedAt).toLocaleString()}
                   </p>
-                  <p className="text-[11px] text-slate-700 dark:text-slate-300">
+                  <p className="text-[11px] text-slate-700 dark:text-slate-300 font-mono">
                     <strong>Auto-Purge Date:</strong> {new Date(selectedTrashDetail.scheduledPurgeDate).toLocaleDateString()}
                   </p>
                   <p className="text-[11px] text-slate-500">
@@ -5908,20 +5640,20 @@ export const AdminPanel: React.FC = () => {
 
               {/* Data Snapshot JSON Viewer */}
               <div>
-                <label className="block text-[10px] font-black uppercase text-slate-400 tracking-wider mb-2">
+                <label className="block text-[11px] font-medium uppercase text-slate-400 tracking-wider mb-2">
                   Complete Lossless Database Snapshot (JSON)
                 </label>
-                <div className="p-4 bg-slate-900 text-slate-100 rounded-2xl text-[11px] font-mono overflow-x-auto max-h-56 overflow-y-auto border border-slate-800">
+                <div className="p-4 bg-slate-950 text-slate-100 rounded-lg text-[11px] font-mono overflow-x-auto max-h-56 overflow-y-auto border border-slate-800">
                   <pre>{JSON.stringify(selectedTrashDetail.dataSnapshot, null, 2)}</pre>
                 </div>
               </div>
 
               {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100 dark:border-[#272727]">
+              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setSelectedTrashDetail(null)}
-                  className="px-5 py-2.5 bg-slate-100 dark:bg-[#272727] text-slate-700 dark:text-slate-300 text-xs font-bold rounded-xl hover:bg-slate-200 transition-colors"
+                  className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-medium rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
                 >
                   Close
                 </button>
@@ -5932,9 +5664,9 @@ export const AdminPanel: React.FC = () => {
                       await handleRestoreTrash(selectedTrashDetail);
                       setSelectedTrashDetail(null);
                     }}
-                    className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl transition-all shadow-md shadow-emerald-600/20 flex items-center gap-2"
+                    className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
                   >
-                    <RotateCcw className="w-4 h-4" />
+                    <RotateCcw className="w-3.5 h-3.5" />
                     <span>Resume & Restore Item</span>
                   </button>
                 )}
@@ -5945,38 +5677,38 @@ export const AdminPanel: React.FC = () => {
 
         {/* User Delete Confirmation Modal */}
         {userToDelete && (
-          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-            <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
-              <div className="flex items-center gap-3 text-[#800080]">
-                <div className="p-3 bg-rose-50 dark:bg-rose-950/40 rounded-2xl">
-                  <Trash2 className="w-6 h-6" />
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl max-w-md w-full p-6 shadow-lg space-y-5">
+              <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400">
+                <div className="p-2.5 bg-rose-50 dark:bg-rose-950/40 rounded-lg border border-rose-200/70 dark:border-rose-900">
+                  <Trash2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-black text-slate-900 dark:text-white">Delete User Account</h3>
-                  <p className="text-xs text-slate-500 font-medium">180-Day Compliance Vault Archive</p>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-white">Delete User Account</h3>
+                  <p className="text-xs text-slate-500">180-Day Compliance Vault Archive</p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-[#1a1a1a] rounded-2xl border border-slate-100 dark:border-[#272727]">
-                <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
-                  {userToDelete.photoURL ? <img src={userToDelete.photoURL} className="w-full h-full rounded-full object-cover" /> : getInitials(userToDelete.displayName)}
+              <div className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-200 dark:border-slate-800">
+                <div className="w-9 h-9 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden">
+                  {userToDelete.photoURL ? <img src={userToDelete.photoURL} className="w-full h-full object-cover" /> : getInitials(userToDelete.displayName)}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{userToDelete.displayName}</p>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{userToDelete.displayName}</p>
                   <p className="text-[11px] text-slate-500 mt-0.5">@{userToDelete.username} • {userToDelete.role}</p>
                 </div>
               </div>
 
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed font-medium">
-                Deleting this user will deactivate their public profile. Their full profile snapshot will be safely preserved in the <strong className="text-slate-900 dark:text-white">180-Day Compliance Trash Vault</strong> where you can restore it anytime if needed.
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                Deleting this user will deactivate their public profile. Their full profile snapshot will be safely preserved in the <strong className="text-slate-900 dark:text-white font-semibold">180-Day Compliance Trash Vault</strong> where you can restore it anytime if needed.
               </p>
 
-              <div className="flex gap-3 pt-2">
+              <div className="flex gap-2.5 pt-2">
                 <button
                   type="button"
                   onClick={() => setUserToDelete(null)}
                   disabled={isDeletingUser}
-                  className="flex-1 py-3 px-4 rounded-xl border border-slate-200 dark:border-[#333] text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222] transition-colors cursor-pointer"
+                  className="flex-1 py-2.5 px-4 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -5984,7 +5716,7 @@ export const AdminPanel: React.FC = () => {
                   type="button"
                   onClick={handleConfirmDeleteUser}
                   disabled={isDeletingUser}
-                  className="flex-1 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-all shadow-lg shadow-rose-600/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="flex-1 py-2.5 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   {isDeletingUser ? 'Archiving...' : 'Move to Trash Vault'}
                 </button>
@@ -5995,38 +5727,38 @@ export const AdminPanel: React.FC = () => {
 
         {/* Video Delete Confirmation Modal */}
         {videoToDelete && (
-          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-            <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
-              <div className="flex items-center gap-3 text-[#800080]">
-                <div className="p-3 bg-rose-50 dark:bg-rose-950/40 rounded-2xl">
-                  <Trash2 className="w-6 h-6" />
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl max-w-md w-full p-6 shadow-lg space-y-5">
+              <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400">
+                <div className="p-2.5 bg-rose-50 dark:bg-rose-950/40 rounded-lg border border-rose-200/70 dark:border-rose-900">
+                  <Trash2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-black text-slate-900 dark:text-white">Delete Video (Archive to Vault)</h3>
-                  <p className="text-xs text-slate-500 font-medium">Safely retained in 180-Day Compliance Vault.</p>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-white">Delete Video (Archive to Vault)</h3>
+                  <p className="text-xs text-slate-500">Safely retained in 180-Day Compliance Vault.</p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-[#1a1a1a] rounded-2xl border border-slate-100 dark:border-[#272727]">
-                <div className="w-20 aspect-video rounded-lg overflow-hidden bg-slate-200 dark:bg-[#333] shrink-0">
+              <div className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-200 dark:border-slate-800">
+                <div className="w-20 aspect-video rounded-md overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0">
                   <img src={videoToDelete.thumbnailUrl} alt={videoToDelete.title} className="w-full h-full object-cover" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{videoToDelete.title}</p>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{videoToDelete.title}</p>
                   <p className="text-[11px] text-slate-500 mt-0.5">By @{videoToDelete.creatorUsername}</p>
                 </div>
               </div>
 
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed font-medium">
-                This video will be removed from public feeds and archived in the <strong className="text-slate-900 dark:text-white">180-Day Compliance Trash Vault</strong>. You can resume or permanently purge it from there at any time.
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                This video will be removed from public feeds and archived in the <strong className="text-slate-900 dark:text-white font-semibold">180-Day Compliance Trash Vault</strong>. You can resume or permanently purge it from there at any time.
               </p>
 
-              <div className="flex gap-3 pt-2">
+              <div className="flex gap-2.5 pt-2">
                 <button
                   type="button"
                   onClick={() => setVideoToDelete(null)}
                   disabled={isDeletingVideo}
-                  className="flex-1 py-3 px-4 rounded-xl border border-slate-200 dark:border-[#333] text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222] transition-colors cursor-pointer"
+                  className="flex-1 py-2.5 px-4 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -6034,7 +5766,7 @@ export const AdminPanel: React.FC = () => {
                   type="button"
                   onClick={handleConfirmDeleteVideo}
                   disabled={isDeletingVideo}
-                  className="flex-1 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black transition-all shadow-lg shadow-rose-600/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="flex-1 py-2.5 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   {isDeletingVideo ? 'Archiving...' : 'Move to Trash Vault'}
                 </button>
@@ -6045,35 +5777,37 @@ export const AdminPanel: React.FC = () => {
 
         {/* ADMIN WALLET CREDIT MODAL */}
         {walletModalUser && (
-          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-            <div className="bg-white dark:bg-[#121212] border border-slate-200 dark:border-[#272727] rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
-              <div className="flex items-center gap-3 text-emerald-600">
-                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 rounded-2xl">
-                  <Wallet className="w-6 h-6 text-emerald-600" />
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl max-w-md w-full p-6 shadow-lg space-y-5">
+              <div className="flex items-center gap-3 text-emerald-600 dark:text-emerald-400">
+                <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/40 rounded-lg border border-emerald-200/70 dark:border-emerald-900">
+                  <Wallet className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-black text-slate-900 dark:text-white">Credit Money to User Wallet</h3>
-                  <p className="text-xs text-slate-500 font-medium">Direct Admin Funds Allocation</p>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-white">Credit Money to User Wallet</h3>
+                  <p className="text-xs text-slate-500">Direct Admin Funds Allocation</p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-[#1a1a1a] rounded-2xl border border-slate-100 dark:border-[#272727]">
-                <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
-                  {walletModalUser.photoURL ? <img src={walletModalUser.photoURL} className="w-full h-full rounded-full object-cover" /> : getInitials(walletModalUser.displayName)}
+              <div className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-200 dark:border-slate-800">
+                <div className="w-9 h-9 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden">
+                  {walletModalUser.photoURL ? <img src={walletModalUser.photoURL} className="w-full h-full object-cover" /> : getInitials(walletModalUser.displayName)}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{walletModalUser.displayName}</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">@{walletModalUser.username} • Current Balance: ₹{(walletModalUser.walletBalance || 0).toFixed(2)} INR</p>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{walletModalUser.displayName}</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                    @{walletModalUser.username} • Balance: ₹{(walletModalUser.walletBalance || 0).toFixed(2)} INR
+                  </p>
                 </div>
               </div>
 
               <form onSubmit={handleAdminCreditWallet} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Amount to Add (₹ INR)
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">₹</span>
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">₹</span>
                     <input
                       type="number"
                       step="0.01"
@@ -6081,7 +5815,7 @@ export const AdminPanel: React.FC = () => {
                       required
                       value={creditAmount}
                       onChange={(e) => setCreditAmount(parseFloat(e.target.value) || 0)}
-                      className="w-full pl-8 pr-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full pl-8 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-mono tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
@@ -6092,65 +5826,71 @@ export const AdminPanel: React.FC = () => {
                       type="button"
                       key={amt}
                       onClick={() => setCreditAmount(amt)}
-                      className={`flex-1 py-1.5 rounded-lg text-xs font-black border transition-all cursor-pointer ${creditAmount === amt ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 dark:bg-[#1a1a1a] border-slate-200 dark:border-[#333] text-slate-600 dark:text-slate-300'}`}
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-mono font-medium border transition-colors cursor-pointer ${
+                        creditAmount === amt
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
                     >
-                      +${amt}
+                      +₹{amt}
                     </button>
                   ))}
                 </div>
 
-                <div className="flex gap-3 pt-2">
+                <div className="flex gap-2.5 pt-2">
                   <button
                     type="button"
                     onClick={() => setWalletModalUser(null)}
                     disabled={isCrediting}
-                    className="flex-1 py-3 px-4 rounded-xl border border-slate-200 dark:border-[#333] text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222] transition-colors cursor-pointer"
+                    className="flex-1 py-2.5 px-4 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={isCrediting || creditAmount <= 0}
-                    className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition-all shadow-lg shadow-emerald-600/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="flex-1 py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {isCrediting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                    <span>Add ${creditAmount.toFixed(2)} to Wallet</span>
+                    <span>Add ₹{creditAmount.toFixed(2)} to Wallet</span>
                   </button>
                 </div>
               </form>
             </div>
           </div>
         )}
+
         {/* BONUS MONEY CREDIT MODAL */}
         {bonusModalUser && (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222] rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5 animate-zoom-in">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#222] pb-4">
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl max-w-md w-full p-6 shadow-lg space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center font-black">
-                    <Gift className="w-5 h-5 stroke-[2.5]" />
+                  <div className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border border-amber-200/70 dark:border-amber-900 flex items-center justify-center">
+                    <Gift className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white">Add Bonus Money</h3>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Add Bonus Money</h3>
                     <p className="text-xs text-slate-500">Reward bonus funds into user account</p>
                   </div>
                 </div>
-                <button 
+                <button
+                  type="button"
                   onClick={() => setBonusModalUser(null)}
-                  className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-[#222] text-slate-400 cursor-pointer"
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 cursor-pointer"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
               {/* User details card */}
-              <div className="p-4 bg-slate-50 dark:bg-[#1a1a1a] rounded-2xl border border-slate-200/60 dark:border-[#2b2b2b] flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
+              <div className="p-3.5 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden">
                   {bonusModalUser.photoURL ? <img src={bonusModalUser.photoURL} className="w-full h-full object-cover" /> : getInitials(bonusModalUser.displayName)}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{bonusModalUser.displayName}</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{bonusModalUser.displayName}</p>
+                  <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
                     @{bonusModalUser.username} • Bonus: ₹{(bonusModalUser.bonusBalance || 0).toFixed(2)} • Wallet: ₹{(bonusModalUser.walletBalance || 0).toFixed(2)}
                   </p>
                 </div>
@@ -6158,48 +5898,48 @@ export const AdminPanel: React.FC = () => {
 
               <form onSubmit={handleAdminAddBonus} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                     Credit Destination
                   </label>
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => setBonusCreditTarget('bonus')}
-                      className={`p-2.5 rounded-xl border text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                      className={`p-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
                         bonusCreditTarget === 'bonus'
-                          ? 'bg-amber-500/15 border-amber-500 text-amber-500 shadow-xs'
-                          : 'bg-slate-50 dark:bg-[#1a1a1a] border-slate-200 dark:border-[#333] text-slate-500'
+                          ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-500 text-amber-700 dark:text-amber-400'
+                          : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-500'
                       }`}
                     >
-                      <Gift className="w-4 h-4" />
-                      <span>🎁 Bonus Money (₹)</span>
+                      <Gift className="w-3.5 h-3.5" />
+                      <span>Bonus Money (₹)</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setBonusCreditTarget('wallet')}
-                      className={`p-2.5 rounded-xl border text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                      className={`p-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
                         bonusCreditTarget === 'wallet'
-                          ? 'bg-emerald-500/15 border-emerald-500 text-emerald-500 shadow-xs'
-                          : 'bg-slate-50 dark:bg-[#1a1a1a] border-slate-200 dark:border-[#333] text-slate-500'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-500 text-emerald-700 dark:text-emerald-400'
+                          : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-500'
                       }`}
                     >
-                      <Wallet className="w-4 h-4" />
-                      <span>💰 Main Wallet (₹)</span>
+                      <Wallet className="w-3.5 h-3.5" />
+                      <span>Main Wallet (₹)</span>
                     </button>
                   </div>
-                  <p className="text-[10px] text-slate-400 mt-1">
-                    {bonusCreditTarget === 'bonus' 
+                  <p className="text-[11px] text-slate-400 mt-1.5">
+                    {bonusCreditTarget === 'bonus'
                       ? 'Bonus Money can be used to unlock & watch paid videos/clips.'
                       : 'Direct cash added to creator wallet balance, withdrawable anytime.'}
                   </p>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Amount to Add (₹ INR) *
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-black text-emerald-600">₹</span>
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-emerald-600">₹</span>
                     <input
                       type="number"
                       step="1"
@@ -6208,7 +5948,7 @@ export const AdminPanel: React.FC = () => {
                       required
                       value={bonusAmount}
                       onChange={(e) => setBonusAmount(parseFloat(e.target.value) || 0)}
-                      className="w-full pl-8 pr-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                      className="w-full pl-8 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-mono tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                     />
                   </div>
                 </div>
@@ -6219,7 +5959,11 @@ export const AdminPanel: React.FC = () => {
                       type="button"
                       key={amt}
                       onClick={() => setBonusAmount(amt)}
-                      className={`flex-1 py-1.5 rounded-lg text-xs font-black border transition-all cursor-pointer ${bonusAmount === amt ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-xs' : 'bg-slate-50 dark:bg-[#1a1a1a] border-slate-200 dark:border-[#333] text-slate-600 dark:text-slate-300'}`}
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-mono font-medium border transition-colors cursor-pointer ${
+                        bonusAmount === amt
+                          ? 'bg-amber-500 text-slate-950 border-amber-500'
+                          : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
                     >
                       +₹{amt}
                     </button>
@@ -6227,7 +5971,7 @@ export const AdminPanel: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Reason / Description
                   </label>
                   <input
@@ -6235,23 +5979,23 @@ export const AdminPanel: React.FC = () => {
                     value={bonusReason}
                     onChange={(e) => setBonusReason(e.target.value)}
                     placeholder="e.g. Creator Welcome Gift, Festival Bonus"
-                    className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
                   />
                 </div>
 
-                <div className="flex gap-3 pt-2">
+                <div className="flex gap-2.5 pt-2">
                   <button
                     type="button"
                     onClick={() => setBonusModalUser(null)}
                     disabled={isAddingBonus}
-                    className="flex-1 py-3 px-4 rounded-xl border border-slate-200 dark:border-[#333] text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222] transition-colors cursor-pointer"
+                    className="flex-1 py-2.5 px-4 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={isAddingBonus || bonusAmount <= 0}
-                    className="flex-1 py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black transition-all shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="flex-1 py-2.5 px-4 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {isAddingBonus ? <Loader2 className="w-4 h-4 animate-spin" /> : <Gift className="w-4 h-4" />}
                     <span>Add ₹{bonusAmount.toFixed(2)} Bonus</span>
@@ -6264,67 +6008,70 @@ export const AdminPanel: React.FC = () => {
 
         {/* PAYOUT DECISION / CONFIRMATION MODAL */}
         {payoutModalState.isOpen && payoutModalState.request && (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222] rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#222] pb-4">
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl max-w-lg w-full p-6 shadow-lg space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
                 <div className="flex items-center gap-3">
-                  <div className={`w-10 h-10 rounded-2xl flex items-center justify-center font-black ${
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center border ${
                     payoutModalState.type === 'approve'
-                      ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
-                      : 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-200/70 dark:border-emerald-900'
+                      : 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border-rose-200/70 dark:border-rose-900'
                   }`}>
-                    {payoutModalState.type === 'approve' ? <Check className="w-5 h-5 stroke-[3]" /> : <X className="w-5 h-5 stroke-[3]" />}
+                    {payoutModalState.type === 'approve' ? <Check className="w-4 h-4" /> : <X className="w-4 h-4" />}
                   </div>
                   <div>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                       {payoutModalState.type === 'approve' ? 'Approve & Settle Payout' : 'Reject & Refund Withdrawal'}
                     </h3>
                     <p className="text-xs text-slate-500">
-                      {payoutModalState.type === 'approve' 
-                        ? 'Confirm payment after transferring funds to creator UPI' 
+                      {payoutModalState.type === 'approve'
+                        ? 'Confirm payment after transferring funds to creator UPI'
                         : 'Decline request and automatically refund money to creator balance'}
                     </p>
                   </div>
                 </div>
-                <button 
+                <button
                   type="button"
                   onClick={() => setPayoutModalState({ isOpen: false, type: 'approve', request: null, notes: '' })}
                   disabled={isProcessingPayoutId === payoutModalState.request.id}
-                  className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-[#222] text-slate-400 cursor-pointer"
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 cursor-pointer"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Creator details card */}
-              <div className="p-4 bg-slate-50 dark:bg-[#1a1a1a] rounded-2xl border border-slate-200/60 dark:border-[#2b2b2b] space-y-3">
+              <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-200 dark:border-slate-800 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
+                    <div className="w-9 h-9 rounded-lg bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden">
                       {payoutModalState.request.userPhotoURL ? <img src={payoutModalState.request.userPhotoURL} className="w-full h-full object-cover" /> : getInitials(payoutModalState.request.displayName)}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{payoutModalState.request.displayName}</p>
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{payoutModalState.request.displayName}</p>
                       <p className="text-[11px] text-slate-500 truncate">@{payoutModalState.request.username} • {payoutModalState.request.userEmail}</p>
                       {payoutModalState.request.phone && (
-                        <p className="text-[10px] text-slate-400 font-mono">📞 {payoutModalState.request.phone}</p>
+                        <p className="text-[11px] text-slate-400 font-mono inline-flex items-center gap-1 mt-0.5">
+                          <Phone className="w-3 h-3" />
+                          <span>{payoutModalState.request.phone}</span>
+                        </p>
                       )}
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <span className="text-[10px] uppercase font-black text-slate-400 block">Amount</span>
-                    <span className="text-xl font-black font-mono text-emerald-600 dark:text-emerald-400">
+                    <span className="text-[10px] uppercase font-medium text-slate-400 block">Amount</span>
+                    <span className="text-xl font-semibold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
                       ₹{payoutModalState.request.amount.toFixed(2)}
                     </span>
                   </div>
                 </div>
 
                 {/* UPI details */}
-                <div className="pt-2 border-t border-slate-200/50 dark:border-[#282828] space-y-2">
-                  <div className="flex items-center justify-between bg-white dark:bg-[#111] p-3 rounded-xl border border-slate-200/60 dark:border-[#333]">
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between bg-white dark:bg-[#111318] p-3 rounded-lg border border-slate-200 dark:border-slate-800">
                     <div>
-                      <p className="text-[9px] font-black uppercase text-slate-400 tracking-wider">UPI ID / VPA</p>
-                      <p className="font-mono font-black text-sm text-slate-900 dark:text-white select-all">
+                      <p className="text-[10px] font-medium uppercase text-slate-400 tracking-wider">UPI ID / VPA</p>
+                      <p className="font-mono font-semibold text-sm text-slate-900 dark:text-white select-all">
                         {payoutModalState.request.upiId}
                       </p>
                     </div>
@@ -6334,8 +6081,9 @@ export const AdminPanel: React.FC = () => {
                         navigator.clipboard.writeText(payoutModalState.request!.upiId);
                         addToast(`Copied UPI ID: ${payoutModalState.request!.upiId}`, 'info');
                       }}
-                      className="px-2.5 py-1.5 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-600 dark:text-blue-400 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                      className="px-2.5 py-1.5 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-600 dark:text-blue-400 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
+                      <Copy className="w-3.5 h-3.5" />
                       <span>Copy</span>
                     </button>
                   </div>
@@ -6345,7 +6093,7 @@ export const AdminPanel: React.FC = () => {
                       href={`upi://pay?pa=${encodeURIComponent(payoutModalState.request.upiId)}&pn=${encodeURIComponent(payoutModalState.request.displayName)}&am=${payoutModalState.request.amount}&cu=INR&tn=${encodeURIComponent('SocialIndia Creator Payout')}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="w-full py-2 bg-slate-100 dark:bg-[#242424] hover:bg-slate-200 dark:hover:bg-[#303030] text-slate-800 dark:text-slate-200 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      className="w-full py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-medium rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <ExternalLink className="w-3.5 h-3.5 text-blue-500" />
                       <span>Open in UPI App (Paytm / PhonePe / GPay)</span>
@@ -6356,7 +6104,7 @@ export const AdminPanel: React.FC = () => {
 
               {/* Notes / Reason input */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   {payoutModalState.type === 'approve' ? 'Transaction UTR / Settlement Reference Notes' : 'Reason for Rejection (Visible to User)'}
                 </label>
                 <input
@@ -6364,17 +6112,17 @@ export const AdminPanel: React.FC = () => {
                   value={payoutModalState.notes}
                   onChange={(e) => setPayoutModalState(prev => ({ ...prev, notes: e.target.value }))}
                   placeholder={payoutModalState.type === 'approve' ? 'e.g. Paid via Paytm / UPI - UTR 412345678901' : 'e.g. Invalid UPI ID or verification required'}
-                  className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                  className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                 />
               </div>
 
               {/* Action buttons */}
-              <div className="flex gap-3 pt-2">
+              <div className="flex gap-2.5 pt-2">
                 <button
                   type="button"
                   onClick={() => setPayoutModalState({ isOpen: false, type: 'approve', request: null, notes: '' })}
                   disabled={isProcessingPayoutId === payoutModalState.request.id}
-                  className="flex-1 py-3 px-4 rounded-xl border border-slate-200 dark:border-[#333] text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222] transition-colors cursor-pointer"
+                  className="flex-1 py-2.5 px-4 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -6382,22 +6130,22 @@ export const AdminPanel: React.FC = () => {
                   type="button"
                   onClick={handleConfirmPayoutAction}
                   disabled={isProcessingPayoutId === payoutModalState.request.id}
-                  className={`flex-1 py-3 px-4 rounded-xl text-white text-xs font-black transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${
+                  className={`flex-1 py-2.5 px-4 rounded-lg text-white text-xs font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${
                     payoutModalState.type === 'approve'
-                      ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20'
-                      : 'bg-rose-600 hover:bg-rose-700 shadow-rose-600/20'
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-rose-600 hover:bg-rose-700'
                   }`}
                 >
                   {isProcessingPayoutId === payoutModalState.request.id ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : payoutModalState.type === 'approve' ? (
-                    <Check className="w-4 h-4 stroke-[3]" />
+                    <Check className="w-4 h-4" />
                   ) : (
-                    <X className="w-4 h-4 stroke-[3]" />
+                    <X className="w-4 h-4" />
                   )}
                   <span>
-                    {payoutModalState.type === 'approve' 
-                      ? `Confirm & Mark ₹${payoutModalState.request.amount.toFixed(2)} Paid` 
+                    {payoutModalState.type === 'approve'
+                      ? `Confirm & Mark ₹${payoutModalState.request.amount.toFixed(2)} Paid`
                       : `Confirm Reject & Refund ₹${payoutModalState.request.amount.toFixed(2)}`}
                   </span>
                 </button>
@@ -6408,15 +6156,15 @@ export const AdminPanel: React.FC = () => {
 
         {/* REJECT VERIFICATION MODAL */}
         {rejectModalRequest && (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222] rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#222] pb-4">
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl max-w-lg w-full p-6 shadow-lg space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-rose-600 text-white flex items-center justify-center font-black shadow-md shadow-rose-600/30">
-                    <XCircle className="w-5 h-5" />
+                  <div className="w-9 h-9 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200/70 dark:border-rose-900 flex items-center justify-center">
+                    <XCircle className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                       Reject Verification Application
                     </h3>
                     <p className="text-xs text-slate-500">
@@ -6427,18 +6175,18 @@ export const AdminPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setRejectModalRequest(null)}
-                  className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-[#222] text-slate-400 cursor-pointer"
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 cursor-pointer"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="p-4 bg-slate-50 dark:bg-[#18181c] rounded-2xl border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs">
-                <p className="font-black text-slate-900 dark:text-white">
+              <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs">
+                <p className="font-semibold text-slate-900 dark:text-white">
                   Applicant: {rejectModalRequest.fullName} (@{rejectModalRequest.username})
                 </p>
                 <p className="text-slate-500">
-                  Channel: <span className="font-bold text-slate-700 dark:text-slate-300">{rejectModalRequest.channelName}</span> • {rejectModalRequest.category}
+                  Channel: <span className="font-medium text-slate-700 dark:text-slate-300">{rejectModalRequest.channelName}</span> • {rejectModalRequest.category}
                 </p>
                 <p className="text-slate-500 font-mono text-[11px]">
                   Document: {rejectModalRequest.documentType} ({rejectModalRequest.documentNumberOrLink})
@@ -6446,7 +6194,7 @@ export const AdminPanel: React.FC = () => {
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
                   Reason for Rejection *
                 </label>
                 <textarea
@@ -6455,7 +6203,7 @@ export const AdminPanel: React.FC = () => {
                   value={rejectReasonInput}
                   onChange={(e) => setRejectReasonInput(e.target.value)}
                   placeholder="e.g. Identity document unreadable, or social links do not verify channel ownership."
-                  className="w-full px-4 py-3 bg-slate-50 dark:bg-[#18181c] border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-rose-500"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
                 />
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {[
@@ -6468,7 +6216,7 @@ export const AdminPanel: React.FC = () => {
                       key={preset}
                       type="button"
                       onClick={() => setRejectReasonInput(preset)}
-                      className="text-[10px] font-bold px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300 cursor-pointer"
+                      className="text-[11px] font-medium px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md text-slate-600 dark:text-slate-300 cursor-pointer"
                     >
                       {preset}
                     </button>
@@ -6476,11 +6224,11 @@ export const AdminPanel: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setRejectModalRequest(null)}
-                  className="px-5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl cursor-pointer"
+                  className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-medium text-xs rounded-lg cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -6488,12 +6236,12 @@ export const AdminPanel: React.FC = () => {
                   type="button"
                   disabled={isProcessingVerificationId === rejectModalRequest.id || !rejectReasonInput.trim()}
                   onClick={handleConfirmRejectVerification}
-                  className="px-6 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs rounded-xl shadow-md shadow-rose-600/25 cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                  className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-medium text-xs rounded-lg cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isProcessingVerificationId === rejectModalRequest.id ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <XCircle className="w-4 h-4" />
+                    <XCircle className="w-3.5 h-3.5" />
                   )}
                   <span>Confirm Rejection</span>
                 </button>
@@ -6504,19 +6252,19 @@ export const AdminPanel: React.FC = () => {
 
         {/* SOUND TRACK EDIT MODAL */}
         {editingSound && (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#222] rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-[#222] pb-4">
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl max-w-lg w-full p-6 shadow-lg space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center font-black">
-                    <Music className="w-5 h-5" />
+                  <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200/70 dark:border-blue-900 flex items-center justify-center">
+                    <Music className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white">Edit Sound Track Details</h3>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Edit Sound Track Details</h3>
                     <p className="text-xs text-slate-500">Update track title, artist, audio link, or category in platform library</p>
                   </div>
                 </div>
-                <button 
+                <button
                   type="button"
                   onClick={() => {
                     setEditingSound(null);
@@ -6524,43 +6272,43 @@ export const AdminPanel: React.FC = () => {
                     setEditingSoundCoverPreview('');
                   }}
                   disabled={isUpdatingSound}
-                  className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-[#222] text-slate-400 cursor-pointer"
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 cursor-pointer"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
               <form onSubmit={handleUpdateSong} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300 mb-1">Track Title *</label>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Track Title *</label>
                     <input
                       type="text"
                       required
                       value={editingSound.title}
                       onChange={(e) => setEditingSound(prev => prev ? { ...prev, title: e.target.value } : null)}
-                      className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                      className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300 mb-1">Artist / Creator *</label>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Artist / Creator *</label>
                     <input
                       type="text"
                       required
                       value={editingSound.artist}
                       onChange={(e) => setEditingSound(prev => prev ? { ...prev, artist: e.target.value } : null)}
-                      className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                      className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300 mb-1">Category / Genre</label>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Category / Genre</label>
                     <select
                       value={editingSound.category}
                       onChange={(e) => setEditingSound(prev => prev ? { ...prev, category: e.target.value } : null)}
-                      className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                      className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                     >
                       <option value="Punjabi & Bollywood">Punjabi & Bollywood</option>
                       <option value="Trending Viral">Trending Viral</option>
@@ -6573,44 +6321,50 @@ export const AdminPanel: React.FC = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300 mb-1">Duration (Seconds)</label>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Duration (Seconds)</label>
                     <input
                       type="number"
                       min="5"
                       max="300"
                       value={editingSound.duration || 30}
                       onChange={(e) => setEditingSound(prev => prev ? { ...prev, duration: parseInt(e.target.value) || 30 } : null)}
-                      className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                      className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-mono tabular-nums text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300 mb-1">Audio MP3 URL *</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Audio MP3 URL *</label>
                   <input
                     type="url"
                     required
                     value={editingSound.audioUrl}
                     onChange={(e) => setEditingSound(prev => prev ? { ...prev, audioUrl: e.target.value } : null)}
                     placeholder="https://... audio stream file"
-                    className="w-full px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                    className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                   />
                   {editingSound.audioUrl && (
-                    <div className="mt-2 p-2 bg-slate-50 dark:bg-[#181818] rounded-xl border border-slate-200/60 dark:border-[#333]">
-                      <p className="text-[10px] font-bold text-slate-400 mb-1">Live Audio Preview:</p>
+                    <div className="mt-2 p-2.5 bg-slate-50 dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-medium text-slate-400 mb-1">Live Audio Preview:</p>
                       <audio src={editingSound.audioUrl} controls className="w-full h-8" />
                     </div>
                   )}
                 </div>
 
                 <div>
-                  <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300 mb-1">Cover Artwork URL</label>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Cover Artwork URL</label>
                   <div className="flex gap-3 items-center">
-                    <img 
-                      src={editingSoundCoverPreview || editingSound.coverUrl || 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=300&q=80'}
-                      alt="Cover preview" 
-                      className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-[#333] shrink-0"
-                    />
+                    {editingSoundCoverPreview || editingSound.coverUrl ? (
+                      <img
+                        src={editingSoundCoverPreview || editingSound.coverUrl}
+                        alt="Cover preview"
+                        className="w-11 h-11 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-400 shrink-0">
+                        <Music className="w-5 h-5" />
+                      </div>
+                    )}
                     <input
                       type="url"
                       value={editingSound.coverUrl}
@@ -6619,8 +6373,8 @@ export const AdminPanel: React.FC = () => {
                         setEditingSoundCoverFile(null);
                         setEditingSoundCoverPreview('');
                       }}
-                      placeholder="https://images.unsplash.com/..."
-                      className="flex-1 px-4 py-2.5 bg-slate-50 dark:bg-[#1a1a1a] border border-slate-200 dark:border-[#333] rounded-xl text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                      placeholder="https://cdn.example.com/cover.jpg"
+                      className="flex-1 px-3.5 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                     />
                   </div>
                   <input
@@ -6642,11 +6396,11 @@ export const AdminPanel: React.FC = () => {
                         addToast(error instanceof Error ? error.message : 'Could not read the selected image.', 'error');
                       }
                     }}
-                    className="mt-2 block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-2 file:text-xs file:font-bold file:text-blue-700"
+                    className="mt-2 block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-blue-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-blue-700 dark:file:bg-blue-950/40 dark:file:text-blue-400"
                   />
                 </div>
 
-                <div className="flex gap-3 pt-2">
+                <div className="flex gap-2.5 pt-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -6655,14 +6409,14 @@ export const AdminPanel: React.FC = () => {
                       setEditingSoundCoverPreview('');
                     }}
                     disabled={isUpdatingSound}
-                    className="flex-1 py-3 px-4 rounded-xl border border-slate-200 dark:border-[#333] text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#222] transition-colors cursor-pointer"
+                    className="flex-1 py-2.5 px-4 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={isUpdatingSound}
-                    className="flex-1 py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="flex-1 py-2.5 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {isUpdatingSound ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                     <span>Save Sound Changes</span>
@@ -6693,38 +6447,20 @@ export const AdminPanel: React.FC = () => {
 // Helper Components
 const StatCard: React.FC<{ icon: any, label: string, value: number, color: 'blue' | 'indigo' | 'amber' | 'emerald' }> = ({ icon: Icon, label, value, color }) => {
   const colorMap = {
-    blue: {
-      bg: 'bg-white dark:bg-[#121215]',
-      border: 'border-slate-200/80 dark:border-[#222225]',
-      icon: 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-    },
-    indigo: {
-      bg: 'bg-white dark:bg-[#121215]',
-      border: 'border-slate-200/80 dark:border-[#222225]',
-      icon: 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-    },
-    amber: {
-      bg: 'bg-white dark:bg-[#121215]',
-      border: 'border-slate-200/80 dark:border-[#222225]',
-      icon: 'bg-amber-500 text-white shadow-md shadow-amber-500/30'
-    },
-    emerald: {
-      bg: 'bg-white dark:bg-[#121215]',
-      border: 'border-slate-200/80 dark:border-[#222225]',
-      icon: 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
-    },
+    blue: 'bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400 border-blue-200/70 dark:border-blue-900',
+    indigo: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-400 border-indigo-200/70 dark:border-indigo-900',
+    amber: 'bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400 border-amber-200/70 dark:border-amber-900',
+    emerald: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400 border-emerald-200/70 dark:border-emerald-900',
   };
 
-  const style = colorMap[color];
-
   return (
-    <div className={`p-5 rounded-3xl border ${style.bg} ${style.border} shadow-xs hover:shadow-md transition-all hover:-translate-y-0.5 flex items-center gap-4`}>
-      <div className={`p-3.5 rounded-2xl ${style.icon} shrink-0`}>
-        <Icon className="w-5 h-5 stroke-[2.5]" />
+    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111318] flex items-center gap-3.5">
+      <div className={`p-2.5 rounded-lg border shrink-0 ${colorMap[color]}`}>
+        <Icon className="w-4 h-4" />
       </div>
       <div>
-        <p className="text-[10px] font-black uppercase text-slate-400 dark:text-slate-500 tracking-wider mb-0.5">{label}</p>
-        <p className="text-2xl font-black text-slate-900 dark:text-white leading-none">{value.toLocaleString()}</p>
+        <p className="text-[11px] font-medium uppercase text-slate-400 dark:text-slate-500 tracking-wider mb-0.5">{label}</p>
+        <p className="text-2xl font-semibold text-slate-900 dark:text-white leading-none tabular-nums">{value.toLocaleString()}</p>
       </div>
     </div>
   );

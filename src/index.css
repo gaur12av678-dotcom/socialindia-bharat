@@ -644,95 +644,23 @@ button.si-create-sticker-btn :is(span, svg) {
 }
 
 .admin-workspace {
-  background-color: #f4f6fa;
-  color: #1e293b;
+  background-color: #f8fafc;
+  color: #0f172a;
 }
 
 .dark .admin-workspace {
-  background-color: #111827;
-  color: #e5eaf2;
-}
-
-.admin-palette-scope [class*="text-white"],
-.admin-palette-scope [style*="color: #ffffff"],
-.admin-palette-scope [style*="color: rgb(255, 255, 255)"] {
-  color: #f5d0fe !important;
-  -webkit-text-fill-color: #f5d0fe !important;
-}
-
-.admin-palette-scope button[class*="text-white"] {
-  background-color: #6b21a8 !important;
-  background-image: none !important;
-}
-
-.admin-palette-scope button[class*="text-white"]:hover {
-  background-color: #581c87 !important;
-}
-
-.admin-palette-scope [class*="bg-linear-to-r"][class*="text-white"] {
-  background-image: linear-gradient(to right, #6b21a8, #9d174d) !important;
-}
-
-.admin-sidebar {
-  border-color: #e1e6ef;
-  box-shadow: 0 8px 24px rgb(15 23 42 / 0.04);
-}
-
-.dark .admin-sidebar {
-  border-color: #293548;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
-}
-
-.admin-sidebar > div:not(:first-child) {
-  margin-top: 1.25rem;
-}
-
-.admin-sidebar > div:not(:first-child) > p {
-  margin-bottom: 0.5rem;
-  color: #718096;
-  font-size: 0.7rem;
-  letter-spacing: 0.09em;
-}
-
-.dark .admin-sidebar > div:not(:first-child) > p {
-  color: #94a3b8;
-}
-
-.admin-sidebar button:not([style*="display: none"]) {
-  min-height: 2.5rem;
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.admin-sidebar .animate-pulse {
-  animation: none;
-}
-
-.admin-main > div:first-child p {
-  font-size: 0.875rem;
-  line-height: 1.5;
-}
-
-.admin-main [class*="text-[9px]"] {
-  font-size: 0.6875rem;
-}
-
-.admin-main [class*="text-[10px]"] {
-  font-size: 0.75rem;
-}
-
-.admin-main [class*="text-[11px]"] {
-  font-size: 0.8125rem;
+  background-color: #0b0d11;
+  color: #f1f5f9;
 }
 
 .admin-main :is(button, a, input, select, textarea):focus-visible {
-  outline: 3px solid rgb(49 93 201 / 0.4);
+  outline: 2px solid rgb(37 99 235 / 0.45);
   outline-offset: 2px;
 }
 
 .admin-main tbody tr {
   content-visibility: auto;
-  contain-intrinsic-size: auto 4.5rem;
+  contain-intrinsic-size: auto 4.25rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
