@@ -36,7 +36,7 @@ export default defineConfig(({ command }) => {
     build: {
       sourcemap: false,
     },
-    esbuild: command === 'build' ? { drop: ['console', 'debugger'] } : undefined,
+    esbuild: command === 'build' ? { drop: ['console', 'debugger'], legalComments: 'none' } : undefined,
     resolve: {
       alias: {
         '@': import.meta.dirname ?? path.resolve('.'),

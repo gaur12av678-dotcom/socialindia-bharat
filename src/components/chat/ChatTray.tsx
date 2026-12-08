@@ -315,7 +315,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
   }, [searchQuery]);
 
   return (
-    <div className="shrink-0 bg-white dark:bg-[#171719] border-t border-slate-200 dark:border-[#2a2a2e] rounded-t-3xl shadow-2xl flex flex-col overflow-hidden select-none wa-tray-slide-up">
+    <div className="shrink-0 bg-white dark:bg-[#12151c] border-t border-slate-200/80 dark:border-white/[0.08] rounded-t-2xl shadow-2xl flex flex-col overflow-hidden select-none wa-tray-slide-up">
       {/* Hidden inputs for Custom Sticker, Custom GIF & GIF file upload */}
       <input
         ref={customStickerInputRef}
@@ -369,23 +369,23 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
         }}
       />
 
-      {/* Top Drag Handle Pill (matches Image 2) */}
+      {/* Top Drag Handle */}
       <div className="flex justify-center pt-2 pb-1">
-        <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-600/70" />
+        <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/20" />
       </div>
 
       {/* Top Controls Row: Search | [ Emoji | Sticker | GIF ] | Close */}
-      <div className="px-3 pb-2.5 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-[#252529]">
+      <div className="px-3 pb-2.5 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-white/[0.06]">
         <button
           type="button"
           onClick={() => {
             setShowSearchBar((prev) => !prev);
             if (showSearchBar) setSearchQuery('');
           }}
-          className={`p-2 rounded-full transition-colors cursor-pointer shrink-0 ${
+          className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl transition-colors cursor-pointer shrink-0 ${
             showSearchBar
-              ? 'bg-orange-500/15 text-orange-600 dark:text-orange-400'
-              : 'text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#242428]'
+              ? 'bg-blue-600/12 text-blue-600 dark:text-blue-400'
+              : 'text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
           }`}
           title={isHindi ? 'खोजें' : 'Search'}
           aria-label={isHindi ? 'खोजें' : 'Search'}
@@ -393,9 +393,9 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
           <Search className="w-4 h-4" />
         </button>
 
-        {/* 3-Segment Pill Switcher matching Image 2 */}
+        {/* 3-Segment Switcher */}
         <div
-          className="inline-flex items-center rounded-full border border-slate-300 dark:border-[#3a3a40] bg-slate-100/70 dark:bg-[#1e1e22] overflow-hidden"
+          className="inline-flex items-center rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-100 dark:bg-[#1a1f28] p-0.5 gap-0.5"
           role="tablist"
           aria-label={isHindi ? 'इमोजी, स्टिकर और GIF' : 'Emoji, Sticker, and GIF tabs'}
         >
@@ -404,10 +404,10 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
             role="tab"
             aria-selected={activeTab === 'emoji'}
             onClick={() => handleTabSwitch('emoji')}
-            className={`px-5 sm:px-7 py-1.5 flex items-center justify-center transition-colors cursor-pointer border-r border-slate-300 dark:border-[#3a3a40] ${
+            className={`px-5 sm:px-7 py-1.5 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
               activeTab === 'emoji'
-                ? 'bg-[#8a340b] text-white'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-[#2a2a30]'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-white/[0.06]'
             }`}
             title={isHindi ? 'इमोजी' : 'Emojis'}
             aria-label={isHindi ? 'इमोजी' : 'Emojis'}
@@ -420,10 +420,10 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
             role="tab"
             aria-selected={activeTab === 'sticker'}
             onClick={() => handleTabSwitch('sticker')}
-            className={`px-5 sm:px-7 py-1.5 flex items-center justify-center transition-colors cursor-pointer border-r border-slate-300 dark:border-[#3a3a40] ${
+            className={`px-5 sm:px-7 py-1.5 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
               activeTab === 'sticker'
-                ? 'bg-[#8a340b] text-white'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-[#2a2a30]'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-white/[0.06]'
             }`}
             title={isHindi ? 'स्टिकर्स' : 'Stickers'}
             aria-label={isHindi ? 'स्टिकर्स' : 'Stickers'}
@@ -436,15 +436,15 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
             role="tab"
             aria-selected={activeTab === 'gif'}
             onClick={() => handleTabSwitch('gif')}
-            className={`px-5 sm:px-7 py-1.5 flex items-center justify-center transition-colors cursor-pointer ${
+            className={`px-5 sm:px-7 py-1.5 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
               activeTab === 'gif'
-                ? 'bg-[#8a340b] text-white'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-[#2a2a30]'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-white/[0.06]'
             }`}
             title="GIF"
             aria-label="GIF"
           >
-            <span className="px-1.5 py-0.5 rounded border border-current text-[10px] font-black leading-none tracking-tight">
+            <span className="px-1.5 py-0.5 rounded border border-current text-[10px] font-bold leading-none tracking-tight">
               GIF
             </span>
           </button>
@@ -453,7 +453,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="p-2 rounded-full text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#242428] cursor-pointer shrink-0"
+          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer shrink-0 transition-colors"
           title={isHindi ? 'बंद करें' : 'Close'}
           aria-label={isHindi ? 'बंद करें' : 'Close'}
         >
@@ -463,7 +463,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
 
       {/* Expandable Search Input */}
       {showSearchBar && (
-        <div className="px-3 py-2 border-b border-slate-100 dark:border-[#242428] bg-slate-50/70 dark:bg-[#131315]">
+        <div className="px-3 py-2 border-b border-slate-100 dark:border-white/[0.06] bg-slate-50/70 dark:bg-[#0e1116]">
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -484,7 +484,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                   ? 'GIF खोजें...'
                   : 'Search GIFs (party, lol, namaste)...'
               }
-              className="w-full pl-8 pr-8 py-1.5 rounded-xl bg-white dark:bg-[#222226] border border-slate-200 dark:border-[#333339] text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-orange-500"
+              className="w-full pl-8 pr-8 py-1.5 rounded-xl bg-white dark:bg-[#1a1f28] border border-slate-200/80 dark:border-white/[0.08] text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
             />
             {searchQuery && (
               <button
@@ -524,7 +524,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
       {activeTab === 'emoji' && (
         <div key="tab-emoji" className="flex flex-col h-[260px] sm:h-[290px] wa-tab-fade">
           {!searchQuery && (
-            <div className="flex items-center justify-around px-2 py-1.5 border-b border-slate-100 dark:border-[#242428] bg-slate-50 dark:bg-[#1c1c20]">
+            <div className="flex items-center justify-around px-2 py-1.5 border-b border-slate-100 dark:border-white/[0.06] bg-slate-50 dark:bg-[#161a22]">
               {EMOJI_CATEGORIES.map((cat) => {
                 const isActive = activeEmojiCat === cat.id;
                 return (
@@ -534,8 +534,8 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                     onClick={() => setActiveEmojiCat(cat.id)}
                     className={`p-1.5 rounded-xl transition-all cursor-pointer ${
                       isActive
-                        ? 'bg-[#ea580c] text-white shadow-xs'
-                        : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#28282e]'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-white/[0.08]'
                     }`}
                     title={isHindi ? cat.hindiName : cat.name}
                   >
@@ -557,7 +557,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                   type="button"
                   onClick={() => onSelectEmoji(emoji)}
                   aria-label={emoji}
-                  className="w-9 h-9 mx-auto flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-[#26262b] active:scale-90 transition-transform cursor-pointer"
+                  className="w-9 h-9 mx-auto flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-white/[0.06] active:scale-90 transition-transform cursor-pointer"
                 >
                   <TwemojiImg emoji={emoji} className="w-6 h-6 pointer-events-none" />
                 </button>
@@ -567,7 +567,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
         </div>
       )}
 
-      {/* TAB 2: STICKERS (Matches Image 2 layout) */}
+      {/* TAB 2: STICKERS */}
       {activeTab === 'sticker' && (
         <div key="tab-sticker" className="flex flex-col h-[280px] sm:h-[310px] wa-tab-fade">
           <div ref={stickerScrollRef} className="flex-1 overflow-y-auto p-3 space-y-4">
@@ -579,10 +579,10 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                 }}
               >
                 <div className="flex items-center justify-between gap-2 mb-2">
-                  <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                     {isHindi ? 'कस्टम स्टिकर्स' : 'Custom stickers'}
                   </p>
-                  <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+                  <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
                     {isHindi ? 'सिर्फ़ आपके डिवाइस में सेव' : 'Saved on this device only'}
                   </span>
                 </div>
@@ -592,7 +592,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                       type="button"
                       disabled={creatingSticker}
                       onClick={() => customStickerInputRef.current?.click()}
-                      className="si-create-sticker-btn aspect-square rounded-2xl bg-[#8a340b] hover:bg-[#9a3412] text-white flex flex-col items-center justify-center gap-1.5 shadow-sm transition-transform active:scale-95 cursor-pointer disabled:opacity-60"
+                      className="si-create-sticker-btn aspect-square rounded-2xl bg-blue-600 hover:bg-blue-700 text-white flex flex-col items-center justify-center gap-1.5 shadow-sm transition-transform active:scale-95 cursor-pointer disabled:opacity-60"
                     >
                       {creatingSticker ? (
                         <Loader2 className="w-6 h-6 animate-spin" />
@@ -601,7 +601,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                           <Plus className="w-4 h-4 stroke-[2.5]" />
                         </div>
                       )}
-                      <span className="text-[11px] font-bold">
+                      <span className="text-[11px] font-semibold">
                         {isHindi ? 'बनाएं' : 'Create'}
                       </span>
                     </button>
@@ -610,7 +610,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                   {displayedCustomStickers.map((cs) => (
                     <div
                       key={cs.id}
-                      className="relative group aspect-square rounded-2xl bg-slate-100 dark:bg-[#222226] p-1.5 flex items-center justify-center hover:ring-2 hover:ring-orange-500 transition-all cursor-pointer"
+                      className="relative group aspect-square rounded-2xl bg-slate-100 dark:bg-[#1a1f28] p-1.5 flex items-center justify-center hover:ring-2 hover:ring-blue-600 transition-all cursor-pointer"
                       onClick={() => onSelectSticker(cs.dataUrl)}
                       title={cs.name}
                     >
@@ -671,15 +671,15 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
             )}
           </div>
 
-          {/* Bottom Pack Switcher Strip (Matches Image 2 bottom bar) */}
-          <div className="px-3 py-1.5 border-t border-slate-100 dark:border-[#242428] bg-slate-50 dark:bg-[#141416] flex items-center justify-between gap-2">
+          {/* Bottom Pack Switcher Strip */}
+          <div className="px-3 py-1.5 border-t border-slate-100 dark:border-white/[0.06] bg-slate-50 dark:bg-[#0e1116] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => scrollToPack('custom')}
                 className={`p-1.5 rounded-lg border-b-2 transition-colors cursor-pointer shrink-0 ${
                   activeStickerPack === 'custom'
-                    ? 'border-orange-500 text-orange-500'
+                    ? 'border-blue-600 text-blue-600 dark:text-blue-400'
                     : 'border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
                 }`}
                 title={isHindi ? 'कस्टम स्टिकर्स' : 'Custom stickers'}
@@ -694,8 +694,8 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                   onClick={() => scrollToPack(pack.id)}
                   className={`p-1 rounded-lg border-b-2 transition-colors cursor-pointer shrink-0 ${
                     activeStickerPack === pack.id
-                      ? 'border-orange-500 bg-orange-500/10'
-                      : 'border-transparent hover:bg-slate-200/60 dark:hover:bg-[#232328]'
+                      ? 'border-blue-600 bg-blue-600/10'
+                      : 'border-transparent hover:bg-slate-200/60 dark:hover:bg-white/[0.06]'
                   }`}
                   title={isHindi ? pack.hindiName : pack.name}
                 >
@@ -711,7 +711,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
             <button
               type="button"
               onClick={() => customStickerInputRef.current?.click()}
-              className="p-1.5 rounded-lg text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#242428] cursor-pointer shrink-0"
+              className="p-1.5 rounded-lg text-slate-500 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
               title={isHindi ? 'कस्टम स्टिकर जोड़ें' : 'Add custom sticker'}
             >
               <Plus className="w-4 h-4" />
@@ -725,10 +725,10 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
         <div key="tab-gif" className="flex flex-col h-[280px] sm:h-[310px] wa-tab-fade">
           <div className="flex-1 overflow-y-auto p-3 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                 {isHindi ? 'कस्टम GIF' : 'Custom GIFs'}
               </p>
-              <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+              <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
                 {isHindi ? 'सिर्फ़ आपके डिवाइस में सेव' : 'Saved on this device only'}
               </span>
             </div>
@@ -739,7 +739,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                 type="button"
                 disabled={creatingGif}
                 onClick={() => customGifInputRef.current?.click()}
-                className="si-create-sticker-btn h-24 rounded-2xl bg-[#8a340b] hover:bg-[#9a3412] text-white flex flex-col items-center justify-center gap-1.5 shadow-sm transition-transform active:scale-95 cursor-pointer disabled:opacity-60"
+                className="si-create-sticker-btn h-24 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white flex flex-col items-center justify-center gap-1.5 shadow-sm transition-transform active:scale-95 cursor-pointer disabled:opacity-60"
               >
                 {creatingGif ? (
                   <Loader2 className="w-5 h-5 animate-spin" />
@@ -748,7 +748,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                     <Plus className="w-4 h-4 stroke-[2.5]" />
                   </div>
                 )}
-                <span className="text-[11px] font-bold">
+                <span className="text-[11px] font-semibold">
                   {isHindi ? 'GIF बनाएं' : 'Create GIF'}
                 </span>
               </button>
@@ -757,10 +757,10 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
               <button
                 type="button"
                 onClick={() => gifFileInputRef.current?.click()}
-                className="h-24 rounded-2xl border-2 border-dashed border-orange-500/50 bg-orange-500/10 hover:bg-orange-500/20 text-orange-600 dark:text-orange-400 flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-95"
+                className="h-24 rounded-2xl border-2 border-dashed border-blue-500/45 bg-blue-500/[0.06] hover:bg-blue-500/12 text-blue-600 dark:text-blue-400 flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-95"
               >
                 <Upload className="w-5 h-5" />
-                <span className="text-[11px] font-black text-center px-1">
+                <span className="text-[11px] font-semibold text-center px-1">
                   {isHindi ? 'GIF भेजें' : 'Upload .GIF'}
                 </span>
               </button>
@@ -769,7 +769,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                 <div
                   key={cg.id}
                   onClick={() => onSelectGif(cg.dataUrl)}
-                  className="relative group h-24 rounded-2xl overflow-hidden bg-slate-100 dark:bg-[#222226] hover:ring-2 hover:ring-orange-500 active:scale-95 transition-all cursor-pointer"
+                  className="relative group h-24 rounded-2xl overflow-hidden bg-slate-100 dark:bg-[#1a1f28] hover:ring-2 hover:ring-blue-600 active:scale-95 transition-all cursor-pointer"
                   title={cg.name}
                 >
                   <img
@@ -777,7 +777,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                     alt={cg.name}
                     className="w-full h-full object-cover pointer-events-none"
                   />
-                  <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/65 text-[9px] font-black text-white">
+                  <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/65 text-[9px] font-bold text-white">
                     GIF
                   </span>
                   <button
@@ -796,7 +796,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                   key={gif.id}
                   type="button"
                   onClick={() => onSelectGif(`gif://${gif.id}`)}
-                  className="relative h-24 rounded-2xl overflow-hidden bg-slate-900 hover:ring-2 hover:ring-orange-500 active:scale-95 transition-all cursor-pointer group"
+                  className="relative h-24 rounded-2xl overflow-hidden bg-slate-900 hover:ring-2 hover:ring-blue-600 active:scale-95 transition-all cursor-pointer group"
                   title={gif.title}
                 >
                   <img
@@ -804,7 +804,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                     alt={gif.title}
                     className="w-full h-full object-cover pointer-events-none"
                   />
-                  <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/60 text-[9px] font-black text-white">
+                  <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/60 text-[9px] font-bold text-white">
                     GIF
                   </span>
                 </button>

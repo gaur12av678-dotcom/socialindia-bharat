@@ -13,7 +13,6 @@ import {
   Loader2, 
   ArrowLeft,
   Lock,
-  Compass,
   Smile,
   Paperclip,
   X,
@@ -98,10 +97,10 @@ const ChatMessageText: React.FC<{ text: string; isMine: boolean }> = React.memo(
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                className={`underline font-bold break-all cursor-pointer transition-colors ${
+                className={`underline font-semibold break-all cursor-pointer transition-colors ${
                   isMine
-                    ? 'text-[#027eb5] dark:text-[#53bdeb] hover:opacity-80'
-                    : 'text-[#027eb5] dark:text-[#53bdeb] hover:opacity-80'
+                    ? 'text-white decoration-white/75 hover:decoration-white'
+                    : 'text-blue-600 dark:text-blue-400 decoration-blue-600/40 dark:decoration-blue-400/40 hover:decoration-current'
                 }`}
               >
                 {token.value}
@@ -227,6 +226,7 @@ export const ChatPage: React.FC = () => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesBoardRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef<boolean>(true);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const textInputRef = useRef<HTMLInputElement>(null);
@@ -946,6 +946,7 @@ export const ChatPage: React.FC = () => {
     prevSelectedChatForScrollRef.current = selectedUserId;
     if (switchedChat) {
       isNearBottomRef.current = true;
+      setShowScrollToBottom(false);
     }
 
     if (messages.length === 0 && !mediaPreviewUrl) return;
@@ -2185,23 +2186,24 @@ export const ChatPage: React.FC = () => {
 
   if (appLoading && !activeUid) {
     return (
-      <div className="h-[100dvh] flex bg-white dark:bg-[#0f0f0f] overflow-hidden animate-pulse">
-        <div className="w-full md:w-80 lg:w-96 border-r border-slate-200 dark:border-slate-800 p-4 space-y-4">
-          <div className="h-9 bg-slate-200 dark:bg-slate-800 rounded-xl w-full" />
+      <div className="h-[100dvh] flex bg-[#f4f6f9] dark:bg-[#0b0e14] overflow-hidden animate-pulse">
+        <div className="w-full md:w-[340px] lg:w-[360px] bg-white dark:bg-[#0e1116] border-r border-slate-200/80 dark:border-white/[0.07] p-4 space-y-4">
+          <div className="h-10 bg-slate-200/80 dark:bg-white/[0.06] rounded-xl w-full" />
+          <div className="h-9 bg-slate-100 dark:bg-white/[0.04] rounded-xl w-full" />
           <div className="space-y-3 pt-2">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="flex items-center gap-3 p-2">
-                <div className="w-11 h-11 rounded-full bg-slate-200 dark:bg-slate-800 shrink-0" />
+                <div className="w-11 h-11 rounded-full bg-slate-200/80 dark:bg-white/[0.06] shrink-0" />
                 <div className="flex-1 space-y-2">
-                  <div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded-full w-2/3" />
-                  <div className="h-3 bg-slate-200 dark:bg-slate-800 rounded-full w-1/2" />
+                  <div className="h-3.5 bg-slate-200/80 dark:bg-white/[0.06] rounded-md w-2/3" />
+                  <div className="h-3 bg-slate-100 dark:bg-white/[0.04] rounded-md w-1/2" />
                 </div>
               </div>
             ))}
           </div>
         </div>
         <div className="hidden md:flex flex-1 items-center justify-center p-8">
-          <div className="w-64 h-40 rounded-3xl bg-slate-100 dark:bg-slate-900" />
+          <div className="w-72 h-44 rounded-2xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.06]" />
         </div>
       </div>
     );
@@ -2209,21 +2211,21 @@ export const ChatPage: React.FC = () => {
 
   if (!activeUid) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-900 flex flex-col items-center justify-center p-6 text-center">
-        <div className="p-4 bg-blue-50 dark:bg-blue-950/40 rounded-full text-blue-600 mb-4">
-          <Lock className="w-8 h-8" />
+      <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#0b0e14] flex flex-col items-center justify-center p-6 text-center">
+        <div className="w-14 h-14 bg-blue-50 dark:bg-blue-500/15 border border-blue-200/70 dark:border-blue-500/25 rounded-2xl text-blue-600 dark:text-blue-400 flex items-center justify-center mb-4">
+          <Lock className="w-6 h-6" />
         </div>
-        <h2 className="text-lg font-black text-slate-900 dark:text-white">
-          {isHindi ? 'सुरक्षित संदेश कार्यक्षेत्र' : 'Secure Workspace Messages'}
+        <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+          {isHindi ? 'सुरक्षित संदेश' : 'Secure Messages'}
         </h2>
-        <p className="text-xs text-slate-500 max-w-sm mt-1 leading-relaxed">
+        <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mt-1.5 leading-relaxed">
           {isHindi 
-            ? 'सीधे चैट करने, क्रिएटर्स से बात करने और तुरंत मैसेज भेजने के लिए कृपया साइन इन करें।' 
-            : 'Please sign in to access your direct chat workspace, talk to creators, and send instant real-time messages.'}
+            ? 'सीधे चैट करने, क्रिएटर्स से बात करने और तुरंत एंड-टू-एंड सुरक्षित मैसेज भेजने के लिए कृपया साइन इन करें।' 
+            : 'Sign in to access your encrypted messages, creator conversations, and private groups.'}
         </p>
         <button 
           onClick={() => navigate('login')} 
-          className="mt-5 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-black text-xs uppercase tracking-wider rounded-xl cursor-pointer"
+          className="mt-5 min-h-[42px] px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl shadow-xs transition-colors cursor-pointer"
         >
           {t('sign_in', 'Sign In Now')}
         </button>
@@ -2232,7 +2234,7 @@ export const ChatPage: React.FC = () => {
   }
 
   return (
-    <div className="h-[100dvh] w-full max-w-full min-w-0 flex bg-white dark:bg-[#0f0f0f] text-slate-900 dark:text-slate-100 overflow-hidden select-none">
+    <div className="h-[100dvh] w-full max-w-full min-w-0 flex bg-[#f4f6f9] dark:bg-[#0b0e14] text-slate-900 dark:text-slate-100 overflow-hidden select-none">
       
       {/* Hidden File Input for Media Upload */}
       <input
@@ -2261,43 +2263,60 @@ export const ChatPage: React.FC = () => {
       )}
 
       {/* LEFT CHAT DIRECTORY LIST */}
-      <div className={`w-full md:w-80 md:min-w-[20rem] md:max-w-[20rem] shrink-0 overflow-hidden border-r border-slate-200 dark:border-[#222] flex flex-col h-full bg-white dark:bg-[#0f0f0f] ${isCurrentSession && selectedUserId ? 'hidden md:flex' : 'flex'}`}>
+      <div className={`w-full md:w-[340px] lg:w-[360px] shrink-0 overflow-hidden border-r border-slate-200/80 dark:border-white/[0.07] flex flex-col h-full bg-white dark:bg-[#0e1116] ${isCurrentSession && selectedUserId ? 'hidden md:flex' : 'flex'}`}>
         
         {/* Search header bar */}
-        <div className="p-4 border-b border-slate-100 dark:border-[#222] space-y-3 shrink-0">
+        <div className="px-3.5 pt-3.5 pb-3 border-b border-slate-200/70 dark:border-white/[0.07] space-y-3 shrink-0">
           <div className="flex items-center gap-2">
             <button
               onClick={() => navigate('home')}
-              className="p-1.5 hover:bg-slate-50 dark:hover:bg-[#1e1e1e] rounded-xl text-slate-500 shrink-0 cursor-pointer"
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/[0.06] rounded-xl text-slate-600 dark:text-slate-300 shrink-0 cursor-pointer transition-colors"
               title={isHindi ? 'होम पर वापस जाएं' : 'Back to Home'}
+              aria-label={isHindi ? 'होम पर वापस जाएं' : 'Back to Home'}
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <span className="min-w-0 flex-1 truncate font-black text-sm tracking-tight uppercase">{t('chat_direct_messages', 'Direct Messages')}</span>
+            <h1 className="min-w-0 flex-1 truncate font-bold text-base tracking-tight text-slate-900 dark:text-white">
+              {isHindi ? 'संदेश' : 'Messages'}
+            </h1>
             <button
               type="button"
               onClick={() => setShowCreateGroup(true)}
-              className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2 py-1.5 text-[10px] font-black text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-950"
-              title={isHindi ? 'नया ग्रुप बनाएं' : 'Create a group'}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-blue-50 dark:bg-blue-500/15 px-3 py-1.5 text-xs font-semibold text-blue-600 hover:bg-blue-100 dark:text-blue-400 dark:hover:bg-blue-500/25 transition-colors cursor-pointer"
+              title={isHindi ? 'नया ग्रुप बनाएं' : 'New group'}
             >
               <Plus className="h-3.5 w-3.5" />
-              <UsersRound className="h-3.5 w-3.5" />
+              <span>{isHindi ? 'ग्रुप' : 'Group'}</span>
             </button>
           </div>
           
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              placeholder={t('chat_search_placeholder', 'Search chat partners...')}
+              placeholder={t('chat_search_placeholder', 'Search conversations...')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-[#222] rounded-xl text-xs font-bold focus:outline-none focus:border-blue-600 placeholder-slate-400 dark:placeholder-slate-500"
+              className="w-full pl-9 pr-9 py-2.5 bg-slate-100/90 dark:bg-[#161b22] border border-slate-200/70 dark:border-white/[0.07] rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:bg-white dark:focus:bg-[#1a2029] focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 placeholder-slate-400 dark:placeholder-slate-500 transition-colors"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                aria-label={isHindi ? 'खोज साफ़ करें' : 'Clear search'}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          {/* WhatsApp-style chat filter pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5" role="tablist" aria-label={isHindi ? 'चैट फ़िल्टर' : 'Chat filters'}>
+          {/* Segmented filter tabs */}
+          <div
+            className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#161b22] border border-slate-200/60 dark:border-white/[0.05]"
+            role="tablist"
+            aria-label={isHindi ? 'चैट फ़िल्टर' : 'Chat filters'}
+          >
             {(
               [
                 { id: 'all', label: isHindi ? 'सभी' : 'All' },
@@ -2314,19 +2333,19 @@ export const ChatPage: React.FC = () => {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setChatFilter(tab.id)}
-                  className={`inline-flex items-center gap-1.5 shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                  className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                     active
-                      ? 'si-chip-active shadow-xs'
-                      : 'si-chip-inactive'
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  <span>{tab.label}</span>
+                  <span className="truncate">{tab.label}</span>
                   {typeof tab.badge === 'number' && tab.badge > 0 && (
                     <span
-                      className={`inline-flex min-w-[16px] h-4 px-1 items-center justify-center rounded-full text-[10px] font-black ${
+                      className={`inline-flex min-w-[16px] h-4 px-1 items-center justify-center rounded-md text-[10px] font-bold tabular-nums ${
                         active
-                          ? 'bg-white/25 text-white dark:bg-slate-950/15 dark:text-slate-950'
-                          : 'bg-blue-600 text-white dark:bg-blue-500 dark:text-white'
+                          ? 'bg-white/25 text-white'
+                          : 'bg-blue-600 text-white'
                       }`}
                     >
                       {tab.badge}
@@ -2346,9 +2365,9 @@ export const ChatPage: React.FC = () => {
             .filter((s): s is ChatSession => Boolean(s));
           if (shortcutSessions.length === 0) return null;
           return (
-            <div className="px-3 py-2 border-b border-slate-100 dark:border-[#222] bg-slate-50/60 dark:bg-[#121215] shrink-0">
-              <p className="text-[9px] font-black uppercase tracking-wider text-slate-400 mb-1.5">
-                {isHindi ? 'शॉर्टकट्स' : 'Shortcuts'}
+            <div className="px-3.5 py-2.5 border-b border-slate-200/70 dark:border-white/[0.06] bg-slate-50/70 dark:bg-white/[0.02] shrink-0">
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-2">
+                {isHindi ? 'शॉर्टकट्स' : 'Pinned Shortcuts'}
               </p>
               <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar">
                 {shortcutSessions.map(sc => (
@@ -2368,7 +2387,7 @@ export const ChatPage: React.FC = () => {
                         </div>
                       ) : sc.isGroup ? (
                         sc.photoURL ? (
-                          <img src={sc.photoURL} alt={sc.displayName} className="w-10 h-10 rounded-full object-cover border border-orange-500/40" />
+                          <img src={sc.photoURL} alt={sc.displayName} className="w-10 h-10 rounded-full object-cover ring-2 ring-blue-500/35" />
                         ) : (
                           <div className="w-10 h-10 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 flex items-center justify-center">
                             <UsersRound className="w-4 h-4" />
@@ -2380,10 +2399,10 @@ export const ChatPage: React.FC = () => {
                           fallbackPhotoURL={sc.photoURL}
                           fallbackDisplayName={sc.displayName || sc.username}
                           size="sm"
-                          className="w-10 h-10 ring-2 ring-orange-500/40"
+                          className="w-10 h-10 ring-2 ring-blue-500/35"
                         />
                       )}
-                      <span className="text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate w-full text-center">
+                      <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 truncate w-full text-center">
                         {sc.displayName.split(' ')[0]}
                       </span>
                     </button>
@@ -2406,11 +2425,11 @@ export const ChatPage: React.FC = () => {
         })()}
 
         {/* User directory contacts feed */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-[#1a1a1a]">
+        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.05]">
           {loadingSessions ? (
             <div className="p-8 text-center text-slate-400 flex flex-col items-center gap-2">
               <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-              <p className="text-xs font-semibold">{t('chat_loading', 'Loading contacts...')}</p>
+              <p className="text-xs font-medium">{t('chat_loading', 'Loading conversations...')}</p>
             </div>
           ) : visibleSessions.length === 0 ? (
             <div className="p-8 text-center text-slate-400 text-xs font-medium">
@@ -2438,6 +2457,7 @@ export const ChatPage: React.FC = () => {
                       setVisibleMessageLimit(45);
                       shouldInstantScrollRef.current = true;
                       prevMsgCountForScrollRef.current = 0;
+                      setShowScrollToBottom(false);
                       setReplyTo(null);
                       setEditingMessageId(null);
                       setMessageActionId(null);
@@ -2458,10 +2478,10 @@ export const ChatPage: React.FC = () => {
                     setMessageActionId(null);
                     setSidebarContextMenu({ session: s, x: e.clientX, y: e.clientY });
                   }}
-                  className={`w-full p-3.5 flex items-center gap-3 transition-all duration-150 active:scale-[0.99] text-left cursor-pointer ${
+                  className={`w-full min-h-[68px] px-3.5 py-3 flex items-center gap-3 transition-colors duration-150 active:scale-[0.99] text-left cursor-pointer ${
                     isSelected 
-                      ? 'bg-blue-50 dark:bg-blue-950/20 border-r-2 border-blue-600' 
-                      : 'hover:bg-slate-50 dark:hover:bg-[#161616]'
+                      ? 'bg-blue-50/90 dark:bg-blue-500/12' 
+                      : 'hover:bg-slate-50/90 dark:hover:bg-white/[0.04]'
                   }`}
                 >
                   <div className="relative shrink-0">
@@ -2470,7 +2490,7 @@ export const ChatPage: React.FC = () => {
                         <img
                           src={s.photoURL}
                           alt={s.displayName}
-                          className="h-11 w-11 rounded-full object-cover border border-slate-200 dark:border-slate-700"
+                          className="h-11 w-11 rounded-full object-cover border border-slate-200/80 dark:border-white/10"
                         />
                       ) : (
                         <div className={`flex h-11 w-11 items-center justify-center rounded-full ${
@@ -2494,27 +2514,21 @@ export const ChatPage: React.FC = () => {
                         {!isOfficialSocialIndiaAccount(s) && (() => {
                           const p = presenceMap[s.userId];
                           const online = isUserCurrentlyOnline(p?.isOnline ?? s.isOnline, p?.lastSeen ?? s.lastSeen);
+                          if (!online) return null;
                           return (
                             <span
-                              title={online ? (isHindi ? 'ऑनलाइन' : 'Online') : (isHindi ? 'ऑफलाइन' : 'Offline')}
-                              className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white dark:border-[#0f0f0f] ${
-                                online ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600'
-                              }`}
+                              title={isHindi ? 'ऑनलाइन' : 'Online'}
+                              className="absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white dark:border-[#0e1116] bg-emerald-500"
                             />
                           );
                         })()}
                       </>
                     )}
-                    {rowUnreadCount > 0 && (
-                      <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-blue-600 border border-white dark:border-[#0f0f0f] rounded-full flex items-center justify-center text-[8px] text-white font-black">
-                        {rowUnreadCount}
-                      </span>
-                    )}
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <p className="min-w-0 flex items-center gap-1 text-xs font-black text-slate-900 dark:text-white">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="min-w-0 flex items-center gap-1.5 text-[13px] font-semibold text-slate-900 dark:text-white">
                         <span className="truncate">{s.displayName}</span>
                         {(() => {
                           const livePresence = presenceMap[s.userId];
@@ -2540,24 +2554,33 @@ export const ChatPage: React.FC = () => {
                           ) : null;
                         })()}
                       </p>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {rowMuted && <BellOff className="w-3 h-3 text-slate-400" />}
-                        {rowPinned && <Pin className="w-3 h-3 text-orange-500" />}
-                        <span className="text-[9px] font-bold text-slate-400">{formatSessionTime(s.lastMessageTime)}</span>
+                        {rowPinned && <Pin className="w-3 h-3 text-blue-600 dark:text-blue-400" />}
+                        <span className={`text-[11px] font-medium tabular-nums ${rowUnreadCount > 0 ? 'text-blue-600 dark:text-blue-400 font-semibold' : 'text-slate-400'}`}>
+                          {formatSessionTime(s.lastMessageTime)}
+                        </span>
                       </div>
                     </div>
-                    <p className="text-[11px] text-slate-500 truncate mt-0.5 font-semibold emoji-font">
-                      <EmojiText
-                        text={
-                          s.lastMessage ||
-                          (isOfficialCreatorCommunity(s)
-                            ? (isHindi ? 'ऑफिशियल कम्युनिटी · केवल एडमिन संदेश' : 'Official Community · Admin updates')
-                            : s.isGroup
-                            ? (isHindi ? 'ग्रुप चैट' : 'Group chat')
-                            : `@${s.username}`)
-                        }
-                      />
-                    </p>
+                    <div className="flex items-center justify-between gap-2 mt-0.5">
+                      <p className={`text-xs truncate emoji-font ${rowUnreadCount > 0 ? 'font-semibold text-slate-800 dark:text-slate-200' : 'text-slate-500 dark:text-slate-400'}`}>
+                        <EmojiText
+                          text={
+                            s.lastMessage ||
+                            (isOfficialCreatorCommunity(s)
+                              ? (isHindi ? 'ऑफिशियल कम्युनिटी · केवल एडमिन संदेश' : 'Official Community · Admin updates')
+                              : s.isGroup
+                              ? (isHindi ? 'ग्रुप चैट' : 'Group chat')
+                              : `@${s.username}`)
+                          }
+                        />
+                      </p>
+                      {rowUnreadCount > 0 && (
+                        <span className="shrink-0 min-w-[20px] h-5 px-1.5 bg-blue-600 rounded-md flex items-center justify-center text-[10px] text-white font-bold tabular-nums">
+                          {rowUnreadCount}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </button>
               );
@@ -2567,10 +2590,10 @@ export const ChatPage: React.FC = () => {
       </div>
 
       {/* RIGHT MESSAGE WORKSPACE PANE */}
-      <div className={`flex-1 min-w-0 overflow-hidden flex flex-col h-full bg-slate-50 dark:bg-[#121212] ${!isCurrentSession || !selectedUserId ? 'hidden md:flex' : 'flex'}`}>
+      <div className={`flex-1 min-w-0 overflow-hidden flex flex-col h-full bg-[#f4f6f9] dark:bg-[#0b0e14] ${!isCurrentSession || !selectedUserId ? 'hidden md:flex' : 'flex'}`}>
         {isCurrentSession && selectedUserId && selectedUser ? (
           <>
-            {/* Header bar (with Bell & 3-dot Menu; right-click opens 3-dot menu) */}
+            {/* Header bar */}
             <div
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -2579,16 +2602,17 @@ export const ChatPage: React.FC = () => {
                 setThreeDotAnchor(null);
                 setShowThreeDotMenu(true);
               }}
-              className="relative h-14 w-full min-w-0 shrink-0 bg-white dark:bg-[#0f0f0f] border-b border-slate-200 dark:border-[#222] px-3 sm:px-4 flex items-center justify-between gap-2"
+              className="relative h-16 w-full min-w-0 shrink-0 bg-white/95 dark:bg-[#0e1116]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-white/[0.07] px-3 sm:px-4 flex items-center justify-between gap-2 z-20"
             >
-              <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 {/* Back button on mobile */}
                 <button
                   onClick={() => {
                     setSelectedUserId(null);
                     setSelectedUser(null);
                   }}
-                  className="p-1.5 hover:bg-slate-100 dark:hover:bg-[#1e1e1e] rounded-xl text-slate-500 shrink-0 cursor-pointer md:hidden"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/[0.06] rounded-xl text-slate-600 dark:text-slate-300 shrink-0 cursor-pointer md:hidden transition-colors"
+                  aria-label={isHindi ? 'वापस' : 'Back'}
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
@@ -2609,15 +2633,15 @@ export const ChatPage: React.FC = () => {
                       <img
                         src={selectedUser.photoURL}
                         alt={selectedUser.displayName}
-                        className="h-9 w-9 shrink-0 rounded-full object-cover border border-slate-200 dark:border-slate-700"
+                        className="h-10 w-10 shrink-0 rounded-full object-cover border border-slate-200/80 dark:border-white/10"
                       />
                     ) : (
-                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                      <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
                         selectedUser.isPocket
                           ? 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
                           : 'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
                       }`}>
-                        {selectedUser.isPocket ? <HardDrive className="h-4 w-4" /> : <UsersRound className="h-4 w-4" />}
+                        {selectedUser.isPocket ? <HardDrive className="h-4.5 w-4.5" /> : <UsersRound className="h-4.5 w-4.5" />}
                       </div>
                     )
                   ) : (
@@ -2628,7 +2652,7 @@ export const ChatPage: React.FC = () => {
                         fallbackPhotoURL={selectedUser.photoURL}
                         fallbackDisplayName={selectedUser.displayName || selectedUser.username}
                         size="sm"
-                        className="w-9 h-9"
+                        className="w-10 h-10"
                       />
                       {!isOfficialSocialIndiaAccount(selectedUser) && (() => {
                         const p = presenceMap[selectedUser.userId];
@@ -2636,19 +2660,16 @@ export const ChatPage: React.FC = () => {
                           p?.isOnline ?? selectedUser.isOnline,
                           p?.lastSeen ?? selectedUser.lastSeen
                         );
+                        if (!online) return null;
                         return (
-                          <span
-                            className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-[#0f0f0f] ${
-                              online ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600'
-                            }`}
-                          />
+                          <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-[#0e1116] bg-emerald-500" />
                         );
                       })()}
                     </div>
                   )}
 
                   <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-1 text-xs font-black text-slate-900 dark:text-white group-hover/hdr:text-orange-500 transition-colors">
+                    <p className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-white group-hover/hdr:text-blue-600 dark:group-hover/hdr:text-blue-400 transition-colors">
                       <span className="truncate">{selectedUser.displayName}</span>
                       {(() => {
                         const livePresence = presenceMap[selectedUser.userId];
@@ -2665,7 +2686,7 @@ export const ChatPage: React.FC = () => {
                             );
                         return isSelectedVerified ? (
                           <span
-                            className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white"
+                            className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white"
                             title={isOfficialCommunity ? 'Official Community' : 'Verified account'}
                             aria-label={isOfficialCommunity ? 'Official Community' : 'Verified account'}
                           >
@@ -2674,27 +2695,34 @@ export const ChatPage: React.FC = () => {
                         ) : null;
                       })()}
                       {isChatPinned && (
-                        <Pin className="w-3 h-3 text-orange-500 shrink-0" aria-label="Pinned" />
+                        <Pin className="w-3 h-3 text-blue-600 dark:text-blue-400 shrink-0" aria-label="Pinned" />
                       )}
                     </p>
                     {selectedUser.isPocket ? (
-                      <p className="text-[10px] text-slate-500 truncate">
-                        {isHindi ? 'आपकी निजी जगह' : 'Only you can see these messages'}
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1">
+                        <Lock className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="truncate">
+                          {isHindi ? 'आपकी निजी एन्क्रिप्टेड जगह' : 'Private encrypted storage'}
+                        </span>
                       </p>
                     ) : isOfficialCommunity ? (
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate font-semibold">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-medium">
                         {isHindi
-                          ? 'ऑफिशियल कम्युनिटी · केवल @socialindia एडमिन संदेश भेज सकते हैं'
-                          : 'Official Community · Only @socialindia admin can send'}
+                          ? 'ऑफिशियल कम्युनिटी · केवल @socialindia एडमिन संदेश'
+                          : 'Official Community · @socialindia admin updates'}
                       </p>
                     ) : selectedUser.isGroup ? (
-                      <p className="text-[10px] text-slate-500 truncate">
-                        {`${selectedUser.participantIds?.length || 0} ${isHindi ? 'सदस्य' : 'members'}`}
-                        {selectedUser.description ? ` · ${selectedUser.description.replace(/\s+/g, ' ').trim()}` : ` · ${isHindi ? 'ग्रुप जानकारी के लिए टैप करें' : 'Tap for info'}`}
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1">
+                        <Lock className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="truncate tabular-nums">
+                          {`${selectedUser.participantIds?.length || 0} ${isHindi ? 'सदस्य' : 'members'}`}
+                          {selectedUser.description ? ` · ${selectedUser.description.replace(/\s+/g, ' ').trim()}` : ` · ${isHindi ? 'एंड-टू-एंड एन्क्रिप्टेड' : 'End-to-end encrypted'}`}
+                        </span>
                       </p>
                     ) : isOfficialSocialIndiaAccount(selectedUser) ? (
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate font-semibold">
-                        @{selectedUser.username || 'socialindia'}
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-medium flex items-center gap-1">
+                        <Lock className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span>@{selectedUser.username || 'socialindia'} · {isHindi ? 'एन्क्रिप्टेड' : 'Encrypted'}</span>
                       </p>
                     ) : (() => {
                       const p = presenceMap[selectedUser.userId];
@@ -2704,13 +2732,11 @@ export const ChatPage: React.FC = () => {
                         isHindi
                       );
                       return (
-                        <p className={`text-[10px] truncate flex items-center gap-1.5 font-semibold ${
-                          status.online ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
-                        }`}>
-                          <span className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${
-                            status.online ? 'bg-emerald-500' : 'bg-slate-400'
-                          }`} />
-                          <span className="truncate">{status.label}</span>
+                        <p className="text-[11px] truncate flex items-center gap-1.5 font-medium text-slate-500 dark:text-slate-400">
+                          <Lock className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span className={status.online ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''}>
+                            {status.label}
+                          </span>
                         </p>
                       );
                     })()}
@@ -2718,15 +2744,39 @@ export const ChatPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Header Right: Bell (Mute) + 3-Dot Menu (matching Image 3) */}
+              {/* Header Right: Search + Mute + 3-Dot Menu */}
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
+                  onClick={() => {
+                    setShowChatSearch(prev => {
+                      const next = !prev;
+                      if (next) {
+                        setTimeout(() => chatSearchInputRef.current?.focus(), 40);
+                      } else {
+                        setChatSearchQuery('');
+                      }
+                      return next;
+                    });
+                  }}
+                  className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                    showChatSearch
+                      ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/15'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
+                  }`}
+                  title={isHindi ? 'चैट में खोजें' : 'Search in chat'}
+                  aria-label={isHindi ? 'चैट में खोजें' : 'Search in chat'}
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => handleToggleMuteChat()}
-                  className={`p-2 rounded-full transition-colors cursor-pointer ${
+                  className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
                     isChatMuted
-                      ? 'text-orange-500 bg-orange-500/10 hover:bg-orange-500/20'
-                      : 'text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1e1e1e]'
+                      ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/15'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
                   }`}
                   title={isChatMuted ? (isHindi ? 'म्यूट हटाएं' : 'Unmute notifications') : (isHindi ? 'म्यूट करें' : 'Mute notifications')}
                   aria-label={isChatMuted ? 'Unmute' : 'Mute'}
@@ -2749,12 +2799,12 @@ export const ChatPage: React.FC = () => {
                     setThreeDotAnchor(null);
                     setShowThreeDotMenu(prev => !prev);
                   }}
-                  className={`p-2 rounded-full transition-all duration-150 active:scale-90 cursor-pointer ${
+                  className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl transition-all duration-150 active:scale-90 cursor-pointer ${
                     showThreeDotMenu
-                      ? 'bg-slate-100 dark:bg-[#232326] text-orange-500'
-                      : 'text-slate-600 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1e1e1e]'
+                      ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06]'
                   }`}
-                  title={isHindi ? 'चैट विकल्प (दायाँ-क्लिक भी करें)' : 'More options (or right-click)'}
+                  title={isHindi ? 'चैट विकल्प' : 'More options'}
                   aria-label={isHindi ? 'चैट विकल्प' : 'More options'}
                 >
                   <MoreVertical className="w-4 h-4" />
@@ -2797,9 +2847,9 @@ export const ChatPage: React.FC = () => {
               />
             </div>
 
-            {/* In-Chat Search Bar (activated from 3-dot -> Search) */}
+            {/* In-Chat Search Bar */}
             {showChatSearch && (
-              <div className="shrink-0 bg-white dark:bg-[#151619] border-b border-slate-200 dark:border-[#26282d] px-3 py-2 flex items-center gap-2 wa-reply-slide">
+              <div className="shrink-0 bg-white dark:bg-[#0e1116] border-b border-slate-200/80 dark:border-white/[0.07] px-3 sm:px-4 py-2 flex items-center gap-2 wa-reply-slide">
                 <Search className="w-4 h-4 text-slate-400 shrink-0" />
                 <input
                   ref={chatSearchInputRef}
@@ -2807,10 +2857,10 @@ export const ChatPage: React.FC = () => {
                   value={chatSearchQuery}
                   onChange={(e) => setChatSearchQuery(e.target.value)}
                   placeholder={isHindi ? 'इस चैट में संदेश खोजें...' : 'Search messages in this chat...'}
-                  className="flex-1 min-w-0 bg-slate-100 dark:bg-[#202226] rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-orange-500"
+                  className="flex-1 min-w-0 bg-slate-100 dark:bg-[#161b22] border border-slate-200/70 dark:border-white/[0.07] rounded-xl px-3 py-1.5 text-xs font-medium text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
                 />
                 {chatSearchQuery.trim() && (
-                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
                     {chatSearchMatches.length > 0
                       ? `${Math.min(chatSearchMatchIdx + 1, chatSearchMatches.length)} / ${chatSearchMatches.length}`
                       : '0 / 0'}
@@ -2822,7 +2872,7 @@ export const ChatPage: React.FC = () => {
                   onClick={() =>
                     setChatSearchMatchIdx(i => (i - 1 + chatSearchMatches.length) % chatSearchMatches.length)
                   }
-                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-[#24262b] disabled:opacity-40 cursor-pointer"
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-white/[0.06] disabled:opacity-40 cursor-pointer"
                   aria-label="Previous match"
                 >
                   <ChevronUp className="w-4 h-4" />
@@ -2833,7 +2883,7 @@ export const ChatPage: React.FC = () => {
                   onClick={() =>
                     setChatSearchMatchIdx(i => (i + 1) % chatSearchMatches.length)
                   }
-                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-[#24262b] disabled:opacity-40 cursor-pointer"
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-white/[0.06] disabled:opacity-40 cursor-pointer"
                   aria-label="Next match"
                 >
                   <ChevronDown className="w-4 h-4" />
@@ -2844,7 +2894,7 @@ export const ChatPage: React.FC = () => {
                     setShowChatSearch(false);
                     setChatSearchQuery('');
                   }}
-                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-[#24262b] cursor-pointer"
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer"
                   aria-label="Close search"
                 >
                   <X className="w-4 h-4" />
@@ -2856,420 +2906,459 @@ export const ChatPage: React.FC = () => {
             {(() => {
               const boardBg = resolveChatBoardBackground(activeChatBg);
               return (
-                <div
-                  ref={messagesBoardRef}
-                  onScroll={(e) => {
-                    const el = e.currentTarget;
-                    isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 220;
-                  }}
-                  onContextMenu={(e) => {
-                    const target = e.target as HTMLElement | null;
-                    if (target?.closest('[data-msg-bubble="true"], input, textarea, a, button, video')) {
-                      return;
-                    }
-                    e.preventDefault();
-                    setMessageActionId(null);
-                    setSidebarContextMenu(null);
-                    setThreeDotAnchor({ x: e.clientX, y: e.clientY });
-                    setShowThreeDotMenu(true);
-                  }}
-                  className={`dm-message-board flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-4 scrollbar-none ${boardBg.className}`}
-                  style={boardBg.style}
-                >
-              {loadingMessages && messages.length === 0 ? (
-                <div className="dm-loading-state max-w-sm mx-auto space-y-3 py-8" aria-label="Loading messages">
-                  <div className="h-12 w-3/4 rounded-xl bg-white/70 dark:bg-white/10 animate-pulse" />
-                  <div className="h-12 w-2/3 ml-auto rounded-xl bg-white/70 dark:bg-white/10 animate-pulse" />
-                  <div className="h-12 w-3/4 rounded-xl bg-white/70 dark:bg-white/10 animate-pulse" />
-                </div>
-              ) : messages.length === 0 ? (
-                <div className="py-20 text-center text-slate-400 dark:text-slate-500 max-w-sm mx-auto space-y-2">
-                  <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/40 text-blue-500 flex items-center justify-center mx-auto mb-2">
-                    <MessageSquare className="w-6 h-6" />
-                  </div>
-                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                    {selectedUser ? `Say hi 👋 to ${selectedUser.displayName}` : 'No messages yet'}
-                  </p>
-                  <p className="text-[11px] leading-relaxed">{t('chat_empty_desc', 'Introduce yourself, share photos, videos, or discuss awesome ideas together.')}</p>
-                </div>
-              ) : (() => {
-                const hiddenCount = Math.max(0, messages.length - visibleMessageLimit);
-                const displayedMessages = hiddenCount > 0 ? messages.slice(-visibleMessageLimit) : messages;
-                const activeMatchId = chatSearchMatches[chatSearchMatchIdx];
-                return (
-                  <>
-                    {hiddenCount > 0 && (
-                      <div className="flex justify-center pb-2">
-                        <button
-                          type="button"
-                          onClick={() => setVisibleMessageLimit(prev => prev + 60)}
-                          className="px-3.5 py-1.5 rounded-full bg-white/90 dark:bg-[#202c33] text-[11px] font-bold text-blue-600 dark:text-blue-400 shadow-xs border border-slate-200/80 dark:border-[#2a3942] hover:bg-white dark:hover:bg-[#2a3942] transition-colors cursor-pointer"
-                        >
-                          {isHindi ? `पुराने ${Math.min(60, hiddenCount)} संदेश लोड करें` : `Load earlier messages (${hiddenCount})`}
-                        </button>
-                      </div>
-                    )}
-                    {displayedMessages.map((m, idx) => {
-                  const isMine = m.senderId === activeUid;
-                  const dayLabel = formatMsgDay(m.createdAt, displayedMessages[idx - 1]?.createdAt);
-                  const uploadProgressValue = Math.min(100, Math.max(0, m.uploadProgress || 0));
-                  const isVideoMessage = Boolean(m.mediaUrl && m.mediaType === 'video');
-                  const isStandaloneVideo = isVideoMessage && !m.text && !m.replyTo;
-                  const isStickerMessage = Boolean(m.mediaUrl && m.mediaType === 'sticker');
-                  const isGifMessage = Boolean(m.mediaUrl && m.mediaType === 'gif');
-                  const isSearchActiveMatch = showChatSearch && activeMatchId === m.id;
-                  const isSearchHit = showChatSearch && chatSearchMatches.includes(m.id);
-                  return (
-                    <React.Fragment key={m.id}>
-                      {dayLabel && (
-                        <div className="flex justify-center my-3">
-                          <span className="px-3 py-1 bg-slate-200/80 dark:bg-[#222] text-slate-600 dark:text-slate-400 rounded-full text-[10px] font-bold shadow-xs">
-                            {dayLabel}
-                          </span>
+                <div className="relative flex-1 min-h-0 flex flex-col">
+                  <div
+                    ref={messagesBoardRef}
+                    onScroll={(e) => {
+                      const el = e.currentTarget;
+                      const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 220;
+                      isNearBottomRef.current = nearBottom;
+                      setShowScrollToBottom(!nearBottom && el.scrollHeight > el.clientHeight + 240);
+                    }}
+                    onContextMenu={(e) => {
+                      const target = e.target as HTMLElement | null;
+                      if (target?.closest('[data-msg-bubble="true"], input, textarea, a, button, video')) {
+                        return;
+                      }
+                      e.preventDefault();
+                      setMessageActionId(null);
+                      setSidebarContextMenu(null);
+                      setThreeDotAnchor({ x: e.clientX, y: e.clientY });
+                      setShowThreeDotMenu(true);
+                    }}
+                    className={`dm-message-board flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-4 scrollbar-none ${boardBg.className}`}
+                    style={boardBg.style}
+                  >
+                    <div className="max-w-4xl mx-auto w-full space-y-3">
+                      {loadingMessages && messages.length === 0 ? (
+                        <div className="dm-loading-state max-w-sm mx-auto space-y-3 py-8" aria-label="Loading messages">
+                          <div className="h-12 w-3/4 rounded-2xl bg-white/75 dark:bg-white/[0.08] animate-pulse" />
+                          <div className="h-12 w-2/3 ml-auto rounded-2xl bg-blue-600/20 animate-pulse" />
+                          <div className="h-12 w-3/4 rounded-2xl bg-white/75 dark:bg-white/[0.08] animate-pulse" />
                         </div>
-                      )}
-
-                      <div className={`flex items-end gap-2 ${isMine ? 'justify-end' : 'justify-start'}`}>
-                        <UserAvatar
-                          key={`${m.id}_${m.senderId}`}
-                          uid={m.senderId}
-                          fallbackPhotoURL={
-                            isMine
-                              ? currentUserProfile?.photoURL
-                              : (!selectedUser.isGroup && m.senderId === selectedUser.userId ? selectedUser.photoURL : undefined)
-                          }
-                          fallbackDisplayName={
-                            isMine
-                              ? (currentUserProfile?.displayName || 'Me')
-                              : (m.senderDisplayName || (m.senderId === selectedUser.userId ? selectedUser.displayName : 'User'))
-                          }
-                          size="xs"
-                          className={`w-7 h-7 ${isMine ? 'order-2' : 'order-1'}`}
-                        />
-
-                        <div data-msg-id={m.id} className={`relative min-w-0 space-y-1 max-w-[85%] sm:max-w-[70%] ${isMine ? 'order-1 dm-message-mine' : 'order-2 dm-message-theirs'}`}>
-                          {selectedUser.isGroup && (
-                            <p className={`px-1 text-[9px] font-black text-slate-600 dark:text-slate-300 flex items-center gap-1.5 ${isMine ? 'justify-end' : 'justify-start'}`}>
-                              <span>
-                                {isMine
-                                  ? (isHindi ? 'आप' : 'You')
-                                  : (m.senderDisplayName || (isOfficialCommunity ? 'SocialIndia' : (isHindi ? 'ग्रुप सदस्य' : 'Group member')))}
-                              </span>
-                              {isOfficialCommunity && (
-                                <span className="px-1.5 py-0.2 rounded bg-orange-500/15 text-orange-600 dark:text-orange-400 text-[8px] font-black uppercase">
-                                  {isHindi ? 'एडमिन' : 'Admin'}
-                                </span>
-                              )}
+                      ) : messages.length === 0 ? (
+                        <div className="py-16 text-center max-w-sm mx-auto space-y-3">
+                          <div className="w-12 h-12 rounded-2xl bg-white/95 dark:bg-[#161b22] border border-slate-200/80 dark:border-white/[0.08] text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto shadow-xs">
+                            <MessageSquare className="w-5 h-5" />
+                          </div>
+                          <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                            {selectedUser
+                              ? (isHindi ? `${selectedUser.displayName} से बातचीत शुरू करें` : `Say hi to ${selectedUser.displayName}`)
+                              : 'No messages yet'}
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                            {t('chat_empty_desc', 'Send a message, voice note, photo, or sticker to get started.')}
+                          </p>
+                          {!isOfficialCommunity && (
+                            <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                              <Lock className="w-3 h-3" />
+                              <span>{isHindi ? 'संदेश एंड-टू-एंड एन्क्रिप्टेड हैं' : 'Messages are end-to-end encrypted'}</span>
                             </p>
                           )}
-                          <div
-                            data-msg-bubble="true"
-                            onContextMenu={(event) => {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              setShowThreeDotMenu(false);
-                              setSidebarContextMenu(null);
-                              if (!m.id.startsWith('temp_')) setMessageActionId(m.id);
-                            }}
-                            onTouchStart={() => {
-                              if (!m.id.startsWith('temp_')) startMessageLongPress(m.id);
-                            }}
-                            onTouchEnd={cancelMessageLongPress}
-                            onTouchCancel={cancelMessageLongPress}
-                            onTouchMove={cancelMessageLongPress}
-                            className={`transition-transform duration-150 active:scale-[0.985] ${
-                              isStickerMessage
-                                ? 'p-1 bg-transparent shadow-none'
-                                : isGifMessage
-                                ? `p-1 overflow-hidden rounded-2xl shadow-sm ${
-                                    isMine
-                                      ? 'bg-[#d9fdd3] dark:bg-[#005c4b] rounded-tr-lg'
-                                      : 'bg-white dark:bg-[#202c33] border border-[#e9edef] dark:border-[#263238] rounded-tl-lg'
-                                  }`
-                                : isStandaloneVideo
-                                ? `p-0 overflow-hidden rounded-2xl bg-black shadow-sm ${isMine ? 'rounded-tr-lg' : 'rounded-tl-lg'}`
-                                : `${isVideoMessage ? 'p-1' : 'p-3'} rounded-2xl text-xs font-semibold leading-relaxed shadow-xs ${
-                                    isMine
-                                      ? 'bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-white rounded-tr-lg'
-                                      : 'bg-white dark:bg-[#202c33] text-slate-900 dark:text-slate-100 border border-[#e9edef] dark:border-[#263238] rounded-tl-lg'
-                                  }`
-                            }`}
-                            style={
-                              isSearchActiveMatch
-                                ? { outline: '2px solid #f97316', outlineOffset: '2px' }
-                                : isSearchHit
-                                ? { outline: '1.5px solid rgba(249,115,22,0.55)', outlineOffset: '1px' }
-                                : undefined
-                            }
-                          >
-                            {m.replyTo && (
-                              <div className={`mb-2 rounded-lg border-l-2 border-blue-500 bg-black/5 dark:bg-white/10 px-2 py-1.5 ${isVideoMessage ? 'mx-1 mt-1' : ''}`}>
-                                <p className="text-[9px] font-black text-blue-700 dark:text-blue-300">
-                                  {m.replyTo.senderId === activeUid
-                                    ? (isHindi ? 'आप' : 'You')
-                                    : selectedUser.displayName}
-                                </p>
-                                <p className="truncate text-[10px] opacity-75 emoji-font">
-                                  <EmojiText text={m.replyTo.text || (m.replyTo.mediaType === 'image' ? '📷 Photo' : m.replyTo.mediaType === 'video' ? '🎥 Video' : m.replyTo.mediaType === 'audio' ? '🎤 Voice message' : m.replyTo.mediaType === 'sticker' ? '🌟 Sticker' : m.replyTo.mediaType === 'gif' ? '🎞️ GIF' : '')} />
-                                </p>
-                              </div>
-                            )}
-                            {/* Media content: Voice Message */}
-                            {m.mediaType === 'audio' && m.mediaUrl && (
-                              <VoiceMessageBubble message={m} isMine={isMine} />
-                            )}
-                            {/* Media content: Sticker */}
-                            {isStickerMessage && m.mediaUrl && (
-                              <div className="relative inline-block">
-                                <StickerGraphic mediaUrl={m.mediaUrl} className="w-28 h-28 sm:w-32 sm:h-32" />
-                              </div>
-                            )}
-                            {/* Media content: GIF */}
-                            {isGifMessage && m.mediaUrl && (
-                              <div className="relative overflow-hidden rounded-xl">
-                                <GifGraphic mediaUrl={m.mediaUrl} className="w-56 sm:w-64 h-36 sm:h-40" />
-                                <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/65 text-[9px] font-black text-white">
-                                  GIF
-                                </span>
-                              </div>
-                            )}
-                            {/* Media content: Image */}
-                            {m.mediaUrl && (m.mediaType === 'image' || (!m.mediaType && isLikelyImageMediaUrl(m.mediaUrl))) && (
-                              <ChatImageMessage
-                                mediaUrl={m.mediaUrl}
-                                isUploading={m.deliveryStatus === 'uploading'}
-                                uploadProgress={uploadProgressValue}
-                                isHindi={isHindi}
-                                onOpenLightbox={() => setActiveMediaMessageId(m.id)}
-                                onDownload={() => void handleDownloadMessageMedia({ ...m, mediaType: 'image' })}
-                                onImageLoaded={handleChatImageLoaded}
-                              />
-                            )}
-
-                            {/* Media content: Video (WhatsApp-style tap-to-play video only) */}
-                            {m.mediaUrl && m.mediaType === 'video' && (
-                              <div
-                                className={`relative group overflow-hidden bg-black cursor-pointer ${
-                                  isStandaloneVideo ? 'rounded-2xl' : 'mb-1.5 rounded-xl'
-                                }`}
-                                onClick={() => m.deliveryStatus !== 'uploading' && setActiveMediaMessageId(m.id)}
-                              >
-                                <video
-                                  src={m.mediaUrl.startsWith('http') && !m.mediaUrl.includes('#') ? `${m.mediaUrl}#t=0.1` : m.mediaUrl}
-                                  muted
-                                  playsInline
-                                  preload="metadata"
-                                  className="max-h-72 w-full bg-black object-cover pointer-events-none block"
-                                />
-                                {m.deliveryStatus !== 'uploading' && (
-                                  <div className="absolute inset-0 bg-transparent group-hover:bg-black/15 transition-colors flex items-center justify-center">
-                                    <div className="w-12 h-12 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center shadow-md transition-transform group-hover:scale-105">
-                                      <Play className="w-5 h-5 fill-white text-white ml-0.5" />
-                                    </div>
-                                  </div>
-                                )}
-                                {isStandaloneVideo && (
-                                  <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-end gap-1.5 bg-gradient-to-t from-black/70 via-black/25 to-transparent px-2.5 pb-1.5 pt-6 text-[10px] leading-none text-white/95 select-none">
-                                    {m.editedAt && (
-                                      <span
-                                        className="italic font-medium opacity-85"
-                                        title={formatMsgTime(String(m.editedAt))}
-                                      >
-                                        {isHindi ? 'संशोधित' : 'edited'}
-                                      </span>
-                                    )}
-                                    <span className="font-semibold drop-shadow-xs">{formatMsgTime(m.createdAt)}</span>
-                                    {isMine && !isOfficialCommunity && (
-                                      m.deliveryStatus ? (
-                                        <Loader2 className="inline h-2.5 w-2.5 animate-spin" />
-                                      ) : (
-                                        <span className={m.read && !isGroup && !isPocket ? 'text-[#53bdeb] font-extrabold' : 'font-bold text-white/95'}>
-                                          {m.read && !isGroup && !isPocket ? '✓✓' : '✓'}
-                                        </span>
-                                      )
-                                    )}
-                                  </div>
-                                )}
-                                {m.deliveryStatus === 'uploading' && (
-                                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55 text-white">
-                                    <Loader2 className="h-6 w-6 animate-spin" />
-                                    <span className="text-[11px] font-bold">
-                                      {isHindi ? `भेजा जा रहा है ${uploadProgressValue}%` : `Sending ${uploadProgressValue}%`}
-                                    </span>
-                                    <div className="h-1 w-2/3 overflow-hidden rounded-full bg-white/30">
-                                      <div className="h-full bg-white transition-[width]" style={{ width: `${uploadProgressValue}%` }} />
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            )}
-
-                            {/* Text message with WhatsApp-style clickable links */}
-                            {m.text && (() => {
-                              const detectedUrls = extractUrlsFromText(m.text);
-                              const primaryLink = detectedUrls[0];
-                              return (
-                                <div className={isVideoMessage ? 'px-2 pt-0.5' : ''}>
-                                  <p className="break-words whitespace-pre-wrap emoji-font select-text">
-                                    <ChatMessageText text={m.text} isMine={isMine} />
-                                  </p>
-                                  {primaryLink && (
-                                    <a
-                                      href={primaryLink}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      onClick={(e) => e.stopPropagation()}
-                                      className={`mt-2 flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 border transition-colors cursor-pointer ${
-                                        isMine
-                                          ? 'bg-black/5 dark:bg-black/25 border-emerald-700/15 dark:border-white/15 hover:bg-black/10 dark:hover:bg-black/35'
-                                          : 'bg-slate-50 dark:bg-[#182229] border-slate-200 dark:border-[#2a3942] hover:bg-slate-100 dark:hover:bg-[#1f2c34]'
-                                      }`}
-                                    >
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <div className="w-7 h-7 rounded-lg bg-[#027eb5]/12 dark:bg-[#53bdeb]/15 text-[#027eb5] dark:text-[#53bdeb] flex items-center justify-center shrink-0">
-                                          <Globe className="w-3.5 h-3.5" />
-                                        </div>
-                                        <div className="min-w-0">
-                                          <p className="text-[11px] font-bold truncate">
-                                            {formatLinkHost(primaryLink)}
-                                          </p>
-                                          <p className="text-[10px] text-[#027eb5] dark:text-[#53bdeb] truncate">
-                                            {primaryLink}
-                                          </p>
-                                        </div>
-                                      </div>
-                                      <ExternalLink className="w-3.5 h-3.5 text-[#027eb5] dark:text-[#53bdeb] shrink-0" />
-                                    </a>
-                                  )}
-                                </div>
-                              );
-                            })()}
-
-                            {/* WhatsApp-style bottom-right bubble metadata: Edited label + Time + Ticks */}
-                            {!isStandaloneVideo && (
-                              <div className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] leading-none select-none ${
-                                isVideoMessage || isGifMessage ? 'px-2 pb-1' : ''
-                              } ${
-                                isStickerMessage
-                                  ? 'px-2 py-1 rounded-full bg-black/45 text-white w-fit ml-auto backdrop-blur-xs'
-                                  : isMine
-                                  ? 'text-[#55666e] dark:text-[#a6c8bf]'
-                                  : 'text-slate-400 dark:text-slate-400'
-                              }`}>
-                                {m.editedAt && (
-                                  <span
-                                    className="italic font-medium opacity-85"
-                                    title={formatMsgTime(String(m.editedAt))}
-                                  >
-                                    {isHindi ? 'संशोधित' : 'edited'}
-                                  </span>
-                                )}
-                                <span className="font-semibold">{formatMsgTime(m.createdAt)}</span>
-                                {isMine && (
-                                  m.deliveryStatus ? (
-                                    <Loader2 className="inline h-2.5 w-2.5 animate-spin" />
-                                  ) : !isOfficialCommunity ? (
-                                    <span className={m.read && !isGroup && !isPocket ? 'text-[#2563eb] dark:text-[#53bdeb] font-extrabold' : 'font-bold'}>
-                                      {m.read && !isGroup && !isPocket ? '✓✓' : '✓'}
-                                    </span>
-                                  ) : null
-                                )}
-                              </div>
-                            )}
-                          </div>
-
-                          {!m.id.startsWith('temp_') && (
-                            <div className={`flex items-center ${isMine ? 'justify-end' : 'justify-start'}`}>
-                              <button
-                                data-msg-action-trigger="true"
-                                type="button"
-                                onClick={() => setMessageActionId(current => current === m.id ? null : m.id)}
-                                onContextMenu={(e) => {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  setMessageActionId(m.id);
-                                }}
-                                className="inline-flex h-5 w-6 items-center justify-center rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/10 dark:hover:bg-white/10 transition-colors cursor-pointer"
-                                aria-label={isHindi ? 'संदेश विकल्प' : 'Message options'}
-                              >
-                                <MoreHorizontal className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          )}
-                          {messageActionId === m.id && (
-                            <div
-                              data-msg-action-bar="true"
-                              className={`absolute bottom-full z-30 mb-1 flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-700 dark:bg-[#202c33] wa-popover-pop ${
-                                isMine ? 'right-0 origin-bottom-right' : 'left-0 origin-bottom-left'
-                              }`}
-                            >
-                              {canSendToActiveChat && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleReplyToMessage(m)}
-                                  className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold hover:bg-slate-100 dark:hover:bg-white/10"
-                                >
-                                  <Reply className="h-3.5 w-3.5" /> {isHindi ? 'जवाब' : 'Reply'}
-                                </button>
-                              )}
-                              {canSendToActiveChat && isMine && m.text && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleEditMessage(m)}
-                                  className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold hover:bg-slate-100 dark:hover:bg-white/10"
-                                >
-                                  <Edit2 className="h-3.5 w-3.5" /> {isHindi ? 'बदलें' : 'Edit'}
-                                </button>
-                              )}
-                              {canSendToActiveChat && isMine && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteMessage(m)}
-                                  className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" /> {isHindi ? 'हटाएं' : 'Delete'}
-                                </button>
-                              )}
-                              {m.mediaUrl && (m.mediaType === 'image' || m.mediaType === 'video') && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDownloadMessageMedia(m)}
-                                  className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold hover:bg-slate-100 dark:hover:bg-white/10"
-                                >
-                                  <Download className="h-3.5 w-3.5" /> {isHindi ? 'डाउनलोड' : 'Download'}
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => void handleShareMessage(m)}
-                                className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-bold hover:bg-slate-100 dark:hover:bg-white/10"
-                              >
-                                <Share2 className="h-3.5 w-3.5" /> {isHindi ? 'शेयर' : 'Share'}
-                              </button>
-                            </div>
-                          )}
                         </div>
-                      </div>
-                    </React.Fragment>
-                  );
-                })}
-                  </>
-                );
-              })()}
-              <div ref={messagesEndRef} />
-            </div>
+                      ) : (() => {
+                        const hiddenCount = Math.max(0, messages.length - visibleMessageLimit);
+                        const displayedMessages = hiddenCount > 0 ? messages.slice(-visibleMessageLimit) : messages;
+                        const activeMatchId = chatSearchMatches[chatSearchMatchIdx];
+                        return (
+                          <>
+                            {hiddenCount > 0 && (
+                              <div className="flex justify-center pb-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setVisibleMessageLimit(prev => prev + 60)}
+                                  className="px-3.5 py-1.5 rounded-xl bg-white/95 dark:bg-[#161b22] text-xs font-semibold text-blue-600 dark:text-blue-400 shadow-xs border border-slate-200/80 dark:border-white/[0.08] hover:bg-white dark:hover:bg-[#1c222b] transition-colors cursor-pointer tabular-nums"
+                                >
+                                  {isHindi ? `पुराने ${Math.min(60, hiddenCount)} संदेश लोड करें` : `Load earlier messages (${hiddenCount})`}
+                                </button>
+                              </div>
+                            )}
+                            {displayedMessages.map((m, idx) => {
+                              const isMine = m.senderId === activeUid;
+                              const dayLabel = formatMsgDay(m.createdAt, displayedMessages[idx - 1]?.createdAt);
+                              const uploadProgressValue = Math.min(100, Math.max(0, m.uploadProgress || 0));
+                              const isVideoMessage = Boolean(m.mediaUrl && m.mediaType === 'video');
+                              const isStandaloneVideo = isVideoMessage && !m.text && !m.replyTo;
+                              const isStickerMessage = Boolean(m.mediaUrl && m.mediaType === 'sticker');
+                              const isGifMessage = Boolean(m.mediaUrl && m.mediaType === 'gif');
+                              const isSearchActiveMatch = showChatSearch && activeMatchId === m.id;
+                              const isSearchHit = showChatSearch && chatSearchMatches.includes(m.id);
+                              return (
+                                <React.Fragment key={m.id}>
+                                  {dayLabel && (
+                                    <div className="flex justify-center my-4">
+                                      <span className="px-3 py-1 bg-white/90 dark:bg-[#171c25]/90 border border-slate-200/70 dark:border-white/[0.08] text-slate-600 dark:text-slate-300 rounded-md text-[11px] font-medium shadow-xs tabular-nums">
+                                        {dayLabel}
+                                      </span>
+                                    </div>
+                                  )}
+
+                                  <div className={`group/msg flex items-end gap-2 ${isMine ? 'justify-end' : 'justify-start'}`}>
+                                    <UserAvatar
+                                      key={`${m.id}_${m.senderId}`}
+                                      uid={m.senderId}
+                                      fallbackPhotoURL={
+                                        isMine
+                                          ? currentUserProfile?.photoURL
+                                          : (!selectedUser.isGroup && m.senderId === selectedUser.userId ? selectedUser.photoURL : undefined)
+                                      }
+                                      fallbackDisplayName={
+                                        isMine
+                                          ? (currentUserProfile?.displayName || 'Me')
+                                          : (m.senderDisplayName || (m.senderId === selectedUser.userId ? selectedUser.displayName : 'User'))
+                                      }
+                                      size="xs"
+                                      className={`w-7 h-7 shrink-0 ${isMine ? 'order-2' : 'order-1'}`}
+                                    />
+
+                                    <div data-msg-id={m.id} className={`relative min-w-0 space-y-1 max-w-[84%] sm:max-w-[70%] ${isMine ? 'order-1 dm-message-mine' : 'order-2 dm-message-theirs'}`}>
+                                      {selectedUser.isGroup && (
+                                        <p className={`px-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5 ${isMine ? 'justify-end' : 'justify-start'}`}>
+                                          <span>
+                                            {isMine
+                                              ? (isHindi ? 'आप' : 'You')
+                                              : (m.senderDisplayName || (isOfficialCommunity ? 'SocialIndia' : (isHindi ? 'ग्रुप सदस्य' : 'Group member')))}
+                                          </span>
+                                          {isOfficialCommunity && (
+                                            <span className="px-1.5 py-0.5 rounded bg-blue-500/12 text-blue-600 dark:text-blue-400 text-[10px] font-semibold">
+                                              {isHindi ? 'एडमिन' : 'Admin'}
+                                            </span>
+                                          )}
+                                        </p>
+                                      )}
+                                      <div
+                                        data-msg-bubble="true"
+                                        onContextMenu={(event) => {
+                                          event.preventDefault();
+                                          event.stopPropagation();
+                                          setShowThreeDotMenu(false);
+                                          setSidebarContextMenu(null);
+                                          if (!m.id.startsWith('temp_')) setMessageActionId(m.id);
+                                        }}
+                                        onTouchStart={() => {
+                                          if (!m.id.startsWith('temp_')) startMessageLongPress(m.id);
+                                        }}
+                                        onTouchEnd={cancelMessageLongPress}
+                                        onTouchCancel={cancelMessageLongPress}
+                                        onTouchMove={cancelMessageLongPress}
+                                        className={`transition-transform duration-150 active:scale-[0.985] ${
+                                          isStickerMessage
+                                            ? 'p-1 bg-transparent shadow-none'
+                                            : isGifMessage
+                                            ? `p-1 overflow-hidden rounded-2xl shadow-xs ${
+                                                isMine
+                                                  ? 'bg-[#2563eb] rounded-br-md'
+                                                  : 'bg-white dark:bg-[#1a1f28] border border-slate-200/80 dark:border-white/[0.08] rounded-bl-md'
+                                              }`
+                                            : isStandaloneVideo
+                                            ? `p-0 overflow-hidden rounded-2xl bg-black shadow-xs ${isMine ? 'rounded-br-md' : 'rounded-bl-md'}`
+                                            : `${isVideoMessage ? 'p-1' : 'px-3.5 py-2.5'} rounded-2xl text-[13px] font-normal leading-relaxed shadow-xs ${
+                                                isMine
+                                                  ? 'bg-[#2563eb] text-white rounded-br-md'
+                                                  : 'bg-white dark:bg-[#1a1f28] text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-white/[0.08] rounded-bl-md'
+                                              }`
+                                        }`}
+                                        style={
+                                          isSearchActiveMatch
+                                            ? { outline: '2px solid #2563eb', outlineOffset: '2px' }
+                                            : isSearchHit
+                                            ? { outline: '1.5px solid rgba(37,99,235,0.55)', outlineOffset: '1px' }
+                                            : undefined
+                                        }
+                                      >
+                                        {m.replyTo && (
+                                          <div
+                                            className={`mb-2 rounded-lg border-l-2 px-2.5 py-1.5 ${isVideoMessage ? 'mx-1 mt-1' : ''} ${
+                                              isMine
+                                                ? 'border-white/80 bg-white/15 text-white'
+                                                : 'border-blue-600 bg-slate-100 dark:bg-white/[0.06] text-slate-800 dark:text-slate-200'
+                                            }`}
+                                          >
+                                            <p className={`text-[10px] font-semibold ${isMine ? 'text-blue-100' : 'text-blue-600 dark:text-blue-400'}`}>
+                                              {m.replyTo.senderId === activeUid
+                                                ? (isHindi ? 'आप' : 'You')
+                                                : selectedUser.displayName}
+                                            </p>
+                                            <p className={`truncate text-[11px] emoji-font ${isMine ? 'text-white/90' : 'text-slate-600 dark:text-slate-300'}`}>
+                                              <EmojiText text={m.replyTo.text || (m.replyTo.mediaType === 'image' ? '📷 Photo' : m.replyTo.mediaType === 'video' ? '🎥 Video' : m.replyTo.mediaType === 'audio' ? '🎤 Voice message' : m.replyTo.mediaType === 'sticker' ? '🌟 Sticker' : m.replyTo.mediaType === 'gif' ? '🎞️ GIF' : '')} />
+                                            </p>
+                                          </div>
+                                        )}
+                                        {/* Media content: Voice Message */}
+                                        {m.mediaType === 'audio' && m.mediaUrl && (
+                                          <VoiceMessageBubble message={m} isMine={isMine} />
+                                        )}
+                                        {/* Media content: Sticker */}
+                                        {isStickerMessage && m.mediaUrl && (
+                                          <div className="relative inline-block">
+                                            <StickerGraphic mediaUrl={m.mediaUrl} className="w-28 h-28 sm:w-32 sm:h-32" />
+                                          </div>
+                                        )}
+                                        {/* Media content: GIF */}
+                                        {isGifMessage && m.mediaUrl && (
+                                          <div className="relative overflow-hidden rounded-xl">
+                                            <GifGraphic mediaUrl={m.mediaUrl} className="w-56 sm:w-64 h-36 sm:h-40" />
+                                            <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/65 text-[9px] font-bold text-white">
+                                              GIF
+                                            </span>
+                                          </div>
+                                        )}
+                                        {/* Media content: Image */}
+                                        {m.mediaUrl && (m.mediaType === 'image' || (!m.mediaType && isLikelyImageMediaUrl(m.mediaUrl))) && (
+                                          <ChatImageMessage
+                                            mediaUrl={m.mediaUrl}
+                                            isUploading={m.deliveryStatus === 'uploading'}
+                                            uploadProgress={uploadProgressValue}
+                                            isHindi={isHindi}
+                                            onOpenLightbox={() => setActiveMediaMessageId(m.id)}
+                                            onDownload={() => void handleDownloadMessageMedia({ ...m, mediaType: 'image' })}
+                                            onImageLoaded={handleChatImageLoaded}
+                                          />
+                                        )}
+
+                                        {/* Media content: Video */}
+                                        {m.mediaUrl && m.mediaType === 'video' && (
+                                          <div
+                                            className={`relative group overflow-hidden bg-black cursor-pointer ${
+                                              isStandaloneVideo ? 'rounded-2xl' : 'mb-1.5 rounded-xl'
+                                            }`}
+                                            onClick={() => m.deliveryStatus !== 'uploading' && setActiveMediaMessageId(m.id)}
+                                          >
+                                            <video
+                                              src={m.mediaUrl.startsWith('http') && !m.mediaUrl.includes('#') ? `${m.mediaUrl}#t=0.1` : m.mediaUrl}
+                                              muted
+                                              playsInline
+                                              preload="metadata"
+                                              className="max-h-72 w-full bg-black object-cover pointer-events-none block"
+                                            />
+                                            {m.deliveryStatus !== 'uploading' && (
+                                              <div className="absolute inset-0 bg-transparent group-hover:bg-black/15 transition-colors flex items-center justify-center">
+                                                <div className="w-12 h-12 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center shadow-md transition-transform group-hover:scale-105">
+                                                  <Play className="w-5 h-5 fill-white text-white ml-0.5" />
+                                                </div>
+                                              </div>
+                                            )}
+                                            {isStandaloneVideo && (
+                                              <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-end gap-1.5 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-2.5 pb-1.5 pt-6 text-[10px] leading-none text-white/95 select-none tabular-nums">
+                                                {m.editedAt && (
+                                                  <span
+                                                    className="italic font-medium opacity-85"
+                                                    title={formatMsgTime(String(m.editedAt))}
+                                                  >
+                                                    {isHindi ? 'संशोधित' : 'edited'}
+                                                  </span>
+                                                )}
+                                                <span className="font-medium drop-shadow-xs">{formatMsgTime(m.createdAt)}</span>
+                                                {isMine && !isOfficialCommunity && (
+                                                  m.deliveryStatus ? (
+                                                    <Loader2 className="inline h-2.5 w-2.5 animate-spin" />
+                                                  ) : (
+                                                    <span className={m.read && !isGroup && !isPocket ? 'text-sky-300 font-bold' : 'font-semibold text-white/95'}>
+                                                      {m.read && !isGroup && !isPocket ? '✓✓' : '✓'}
+                                                    </span>
+                                                  )
+                                                )}
+                                              </div>
+                                            )}
+                                            {m.deliveryStatus === 'uploading' && (
+                                              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/55 text-white">
+                                                <Loader2 className="h-6 w-6 animate-spin" />
+                                                <span className="text-[11px] font-semibold tabular-nums">
+                                                  {isHindi ? `भेजा जा रहा है ${uploadProgressValue}%` : `Sending ${uploadProgressValue}%`}
+                                                </span>
+                                                <div className="h-1 w-2/3 overflow-hidden rounded-full bg-white/30">
+                                                  <div className="h-full bg-white transition-[width]" style={{ width: `${uploadProgressValue}%` }} />
+                                                </div>
+                                              </div>
+                                            )}
+                                          </div>
+                                        )}
+
+                                        {/* Text message with clickable links */}
+                                        {m.text && (() => {
+                                          const detectedUrls = extractUrlsFromText(m.text);
+                                          const primaryLink = detectedUrls[0];
+                                          return (
+                                            <div className={isVideoMessage ? 'px-2 pt-0.5' : ''}>
+                                              <p className="break-words whitespace-pre-wrap emoji-font select-text">
+                                                <ChatMessageText text={m.text} isMine={isMine} />
+                                              </p>
+                                              {primaryLink && (
+                                                <a
+                                                  href={primaryLink}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  onClick={(e) => e.stopPropagation()}
+                                                  className={`mt-2 flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 border transition-colors cursor-pointer ${
+                                                    isMine
+                                                      ? 'bg-white/12 border-white/20 hover:bg-white/20 text-white'
+                                                      : 'bg-slate-50 dark:bg-white/[0.04] border-slate-200/80 dark:border-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.08]'
+                                                  }`}
+                                                >
+                                                  <div className="flex items-center gap-2 min-w-0">
+                                                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                                                      isMine
+                                                        ? 'bg-white/15 text-white'
+                                                        : 'bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                                                    }`}>
+                                                      <Globe className="w-3.5 h-3.5" />
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                      <p className="text-[11px] font-semibold truncate">
+                                                        {formatLinkHost(primaryLink)}
+                                                      </p>
+                                                      <p className={`text-[10px] truncate ${isMine ? 'text-blue-100' : 'text-blue-600 dark:text-blue-400'}`}>
+                                                        {primaryLink}
+                                                      </p>
+                                                    </div>
+                                                  </div>
+                                                  <ExternalLink className={`w-3.5 h-3.5 shrink-0 ${isMine ? 'text-white/90' : 'text-blue-600 dark:text-blue-400'}`} />
+                                                </a>
+                                              )}
+                                            </div>
+                                          );
+                                        })()}
+
+                                        {/* Bubble metadata: Edited label + Time + Ticks */}
+                                        {!isStandaloneVideo && (
+                                          <div className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] leading-none select-none tabular-nums ${
+                                            isVideoMessage || isGifMessage ? 'px-2 pb-1' : ''
+                                          } ${
+                                            isStickerMessage
+                                              ? 'px-2 py-1 rounded-md bg-black/55 text-white w-fit ml-auto backdrop-blur-xs'
+                                              : isMine
+                                              ? 'text-blue-100/90'
+                                              : 'text-slate-400 dark:text-slate-400'
+                                          }`}>
+                                            {m.editedAt && (
+                                              <span
+                                                className="italic font-medium opacity-85"
+                                                title={formatMsgTime(String(m.editedAt))}
+                                              >
+                                                {isHindi ? 'संशोधित' : 'edited'}
+                                              </span>
+                                            )}
+                                            <span className="font-medium">{formatMsgTime(m.createdAt)}</span>
+                                            {isMine && (
+                                              m.deliveryStatus ? (
+                                                <Loader2 className="inline h-2.5 w-2.5 animate-spin" />
+                                              ) : !isOfficialCommunity ? (
+                                                <span className={m.read && !isGroup && !isPocket ? 'text-sky-200 font-bold' : 'font-semibold text-white/90'}>
+                                                  {m.read && !isGroup && !isPocket ? '✓✓' : '✓'}
+                                                </span>
+                                              ) : null
+                                            )}
+                                          </div>
+                                        )}
+                                      </div>
+
+                                      {!m.id.startsWith('temp_') && (
+                                        <div className={`flex items-center transition-opacity sm:opacity-0 sm:group-hover/msg:opacity-100 focus-within:opacity-100 ${messageActionId === m.id ? '!opacity-100' : ''} ${isMine ? 'justify-end' : 'justify-start'}`}>
+                                          <button
+                                            data-msg-action-trigger="true"
+                                            type="button"
+                                            onClick={() => setMessageActionId(current => current === m.id ? null : m.id)}
+                                            onContextMenu={(e) => {
+                                              e.preventDefault();
+                                              e.stopPropagation();
+                                              setMessageActionId(m.id);
+                                            }}
+                                            className="inline-flex h-6 w-7 items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                                            aria-label={isHindi ? 'संदेश विकल्प' : 'Message options'}
+                                          >
+                                            <MoreHorizontal className="h-3.5 w-3.5" />
+                                          </button>
+                                        </div>
+                                      )}
+                                      {messageActionId === m.id && (
+                                        <div
+                                          data-msg-action-bar="true"
+                                          className={`absolute bottom-full z-30 mb-1 flex items-center gap-0.5 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#1a1f28] p-1 shadow-xl wa-popover-pop ${
+                                            isMine ? 'right-0 origin-bottom-right' : 'left-0 origin-bottom-left'
+                                          }`}
+                                        >
+                                          {canSendToActiveChat && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleReplyToMessage(m)}
+                                              className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                                            >
+                                              <Reply className="h-3.5 w-3.5" /> {isHindi ? 'जवाब' : 'Reply'}
+                                            </button>
+                                          )}
+                                          {canSendToActiveChat && isMine && m.text && (
+                                            <button
+                                              type="button"
+                                              onClick={() => handleEditMessage(m)}
+                                              className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                                            >
+                                              <Edit2 className="h-3.5 w-3.5" /> {isHindi ? 'बदलें' : 'Edit'}
+                                            </button>
+                                          )}
+                                          {canSendToActiveChat && isMine && (
+                                            <button
+                                              type="button"
+                                              onClick={() => void handleDeleteMessage(m)}
+                                              className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                                            >
+                                              <Trash2 className="h-3.5 w-3.5" /> {isHindi ? 'हटाएं' : 'Delete'}
+                                            </button>
+                                          )}
+                                          {m.mediaUrl && (m.mediaType === 'image' || m.mediaType === 'video') && (
+                                            <button
+                                              type="button"
+                                              onClick={() => void handleDownloadMessageMedia(m)}
+                                              className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                                            >
+                                              <Download className="h-3.5 w-3.5" /> {isHindi ? 'डाउनलोड' : 'Download'}
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() => void handleShareMessage(m)}
+                                            className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                                          >
+                                            <Share2 className="h-3.5 w-3.5" /> {isHindi ? 'शेयर' : 'Share'}
+                                          </button>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                </React.Fragment>
+                              );
+                            })}
+                          </>
+                        );
+                      })()}
+                      <div ref={messagesEndRef} />
+                    </div>
+                  </div>
+
+                  {showScrollToBottom && messages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                      className="absolute bottom-4 right-4 z-20 w-10 h-10 rounded-full bg-white dark:bg-[#1a1f28] border border-slate-200/80 dark:border-white/[0.1] shadow-lg text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+                      aria-label={isHindi ? 'नवीनतम संदेश पर जाएं' : 'Scroll to latest messages'}
+                      title={isHindi ? 'नीचे जाएं' : 'Jump to latest'}
+                    >
+                      <ChevronDown className="w-5 h-5" />
+                    </button>
+                  )}
+                </div>
               );
             })()}
 
             {/* Input message form bar (hidden for non-admin users in Official Creator Community) */}
             {canSendToActiveChat && (
-            <div className="px-2.5 py-2 sm:px-4 sm:py-3 bg-white dark:bg-[#0f0f0f] border-t border-slate-200 dark:border-[#222] shrink-0 relative">
+            <div className="px-2.5 py-2.5 sm:px-6 sm:py-3 bg-white/95 dark:bg-[#0e1116]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-white/[0.07] shrink-0">
+              <div className="max-w-4xl mx-auto w-full relative">
 
-              {/* Attachment Tools Popover (triggered by Paperclip inside pill) */}
+              {/* Attachment Tools Popover */}
               {showAttachMenu && (
                 <div
                   ref={attachMenuRef}
-                  className="absolute bottom-full right-14 mb-2 z-50 w-56 rounded-2xl bg-white dark:bg-[#1e1f23] border border-slate-200 dark:border-[#32343a] shadow-2xl p-2 grid grid-cols-2 gap-1.5 wa-attach-pop"
+                  className="absolute bottom-full right-14 mb-2 z-50 w-56 rounded-2xl bg-white dark:bg-[#161920] border border-slate-200/80 dark:border-white/[0.08] shadow-2xl p-2 grid grid-cols-2 gap-1.5 wa-attach-pop"
                 >
                   <button
                     type="button"
@@ -3277,12 +3366,12 @@ export const ChatPage: React.FC = () => {
                       setShowAttachMenu(false);
                       fileInputRef.current?.click();
                     }}
-                    className="flex flex-col items-center gap-1.5 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                    className="flex flex-col items-center gap-1.5 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
                   >
-                    <div className="w-9 h-9 rounded-full bg-indigo-500/15 text-indigo-500 flex items-center justify-center">
+                    <div className="w-9 h-9 rounded-full bg-blue-500/12 text-blue-600 dark:text-blue-400 flex items-center justify-center">
                       <ImageIcon className="w-4 h-4" />
                     </div>
-                    <span className="text-[11px] font-bold">{isHindi ? 'फ़ोटो/वीडियो' : 'Gallery'}</span>
+                    <span className="text-[11px] font-semibold">{isHindi ? 'फ़ोटो/वीडियो' : 'Gallery'}</span>
                   </button>
 
                   {isAndroidApp && (
@@ -3292,12 +3381,12 @@ export const ChatPage: React.FC = () => {
                         setShowAttachMenu(false);
                         cameraInputRef.current?.click();
                       }}
-                      className="flex flex-col items-center gap-1.5 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                      className="flex flex-col items-center gap-1.5 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
                     >
-                      <div className="w-9 h-9 rounded-full bg-rose-500/15 text-rose-500 flex items-center justify-center">
+                      <div className="w-9 h-9 rounded-full bg-rose-500/12 text-rose-500 flex items-center justify-center">
                         <Camera className="w-4 h-4" />
                       </div>
-                      <span className="text-[11px] font-bold">{isHindi ? 'कैमरा' : 'Camera'}</span>
+                      <span className="text-[11px] font-semibold">{isHindi ? 'कैमरा' : 'Camera'}</span>
                     </button>
                   )}
 
@@ -3309,12 +3398,12 @@ export const ChatPage: React.FC = () => {
                       setShowTray(false);
                       setChatLinkError(null);
                     }}
-                    className="flex flex-col items-center gap-1.5 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                    className="flex flex-col items-center gap-1.5 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
                   >
-                    <div className="w-9 h-9 rounded-full bg-sky-500/15 text-sky-500 flex items-center justify-center">
+                    <div className="w-9 h-9 rounded-full bg-sky-500/12 text-sky-600 dark:text-sky-400 flex items-center justify-center">
                       <Link2 className="w-4 h-4" />
                     </div>
-                    <span className="text-[11px] font-bold">{isHindi ? 'लिंक' : 'Add Link'}</span>
+                    <span className="text-[11px] font-semibold">{isHindi ? 'लिंक' : 'Add Link'}</span>
                   </button>
 
                   <button
@@ -3324,12 +3413,12 @@ export const ChatPage: React.FC = () => {
                       setTrayTab('sticker');
                       setShowTray(true);
                     }}
-                    className="flex flex-col items-center gap-1.5 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
+                    className="flex flex-col items-center gap-1.5 p-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer transition-colors"
                   >
-                    <div className="w-9 h-9 rounded-full bg-orange-500/15 text-orange-500 flex items-center justify-center">
+                    <div className="w-9 h-9 rounded-full bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
                       <StickerIcon className="w-4 h-4" />
                     </div>
-                    <span className="text-[11px] font-bold">{isHindi ? 'स्टिकर्स' : 'Stickers'}</span>
+                    <span className="text-[11px] font-semibold">{isHindi ? 'स्टिकर्स' : 'Stickers'}</span>
                   </button>
 
                   <button
@@ -3339,25 +3428,25 @@ export const ChatPage: React.FC = () => {
                       setTrayTab('gif');
                       setShowTray(true);
                     }}
-                    className={`${isAndroidApp ? 'col-span-2 flex items-center justify-center gap-2 py-2 px-3' : 'flex flex-col items-center gap-1.5 p-2.5'} rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer transition-colors`}
+                    className={`${isAndroidApp ? 'col-span-2 flex items-center justify-center gap-2 py-2 px-3' : 'flex flex-col items-center gap-1.5 p-2.5'} rounded-xl hover:bg-slate-100 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-200 cursor-pointer transition-colors`}
                   >
-                    <div className={isAndroidApp ? '' : 'w-9 h-9 rounded-full bg-emerald-500/15 text-emerald-500 flex items-center justify-center'}>
-                      <Film className={`w-4 h-4 ${isAndroidApp ? 'text-emerald-500' : ''}`} />
+                    <div className={isAndroidApp ? '' : 'w-9 h-9 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 flex items-center justify-center'}>
+                      <Film className={`w-4 h-4 ${isAndroidApp ? 'text-emerald-600 dark:text-emerald-400' : ''}`} />
                     </div>
-                    <span className="text-[11px] font-bold">{isHindi ? 'GIF भेजें' : 'Send GIF'}</span>
+                    <span className="text-[11px] font-semibold">{isHindi ? 'GIF भेजें' : 'Send GIF'}</span>
                   </button>
                 </div>
               )}
 
               {/* Media Attachment Preview Bar */}
               {mediaPreviewUrl && (
-                <div className="mb-2.5 p-2 bg-slate-100 dark:bg-[#1a1a1e] rounded-2xl border border-slate-200 dark:border-[#2a2a2e] flex items-center justify-between gap-3 animate-in fade-in duration-150">
+                <div className="mb-2.5 p-2.5 bg-slate-50 dark:bg-[#161b22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-3 animate-in fade-in duration-150">
                   <div className="flex items-center gap-3 min-w-0">
                     {mediaType === 'image' ? (
                       <img
                         src={mediaPreviewUrl}
                         alt="Upload preview"
-                        className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-[#333] shrink-0"
+                        className="w-12 h-12 rounded-xl object-cover border border-slate-200/80 dark:border-white/10 shrink-0"
                       />
                     ) : (
                       <video
@@ -3366,27 +3455,23 @@ export const ChatPage: React.FC = () => {
                         playsInline
                         preload="metadata"
                         aria-label={isHindi ? 'वीडियो पूर्वावलोकन' : 'Video preview'}
-                        className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-[#333] shrink-0"
+                        className="w-12 h-12 rounded-xl object-cover border border-slate-200/80 dark:border-white/10 shrink-0"
                       />
                     )}
                     <div className="min-w-0 text-left">
-                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                         {selectedMediaFile?.name || (isHindi ? 'चुना गया मीडिया' : 'Selected media')}
                       </p>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-[10px] text-slate-500 font-semibold">
-                          {selectedMediaFile ? `${(selectedMediaFile.size / 1024 / 1024).toFixed(2)} MB` : ''}
-                        </span>
-                        <span className="text-[10px] font-black uppercase text-blue-600 bg-blue-50 dark:bg-blue-950/40 px-1.5 py-0.5 rounded-md">
-                          {mediaType === 'image' ? (isHindi ? 'फ़ोटो' : 'Photo') : (isHindi ? 'वीडियो' : 'Video')}
-                        </span>
-                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5 tabular-nums">
+                        {mediaType === 'image' ? (isHindi ? 'फ़ोटो' : 'Photo') : (isHindi ? 'वीडियो' : 'Video')}
+                        {selectedMediaFile ? ` · ${(selectedMediaFile.size / 1024 / 1024).toFixed(2)} MB` : ''}
+                      </p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleClearMedia()}
-                    className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-slate-200 dark:hover:bg-[#252528] rounded-xl cursor-pointer transition-colors"
+                    className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-slate-200/70 dark:hover:bg-white/10 rounded-xl cursor-pointer transition-colors"
                     title={isHindi ? 'मीडिया हटाएं' : 'Remove media'}
                   >
                     <X className="w-4 h-4" />
@@ -3395,14 +3480,14 @@ export const ChatPage: React.FC = () => {
               )}
 
               {(replyTo || editingMessageId) && (
-                <div className="mb-2 flex items-center justify-between gap-3 rounded-xl border-l-2 border-orange-500 bg-orange-50 px-3 py-2 dark:bg-orange-950/25 wa-reply-slide">
+                <div className="mb-2.5 flex items-center justify-between gap-3 rounded-xl border border-blue-200/70 dark:border-blue-800/40 bg-blue-50/85 dark:bg-blue-950/30 px-3 py-2 wa-reply-slide">
                   <div className="min-w-0">
-                    <p className="text-[10px] font-black text-orange-700 dark:text-orange-300">
+                    <p className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
                       {editingMessageId
                         ? (isHindi ? 'संदेश बदल रहे हैं' : 'Editing message')
                         : `${isHindi ? 'जवाब' : 'Replying to'} ${replyTo?.senderId === activeUid ? (isHindi ? 'आप' : 'yourself') : selectedUser.displayName}`}
                     </p>
-                    <p className="truncate text-[11px] text-slate-600 dark:text-slate-300 emoji-font">
+                    <p className="truncate text-xs text-slate-600 dark:text-slate-300 emoji-font">
                       <EmojiText
                         text={editingMessageId
                           ? messageText
@@ -3417,7 +3502,7 @@ export const ChatPage: React.FC = () => {
                       setEditingMessageId(null);
                       setMessageText('');
                     }}
-                    className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-orange-100 dark:hover:bg-orange-900/40"
+                    className="shrink-0 rounded-lg p-1.5 text-slate-500 hover:bg-blue-100 dark:hover:bg-blue-900/40 cursor-pointer transition-colors"
                     aria-label={isHindi ? 'बंद करें' : 'Cancel'}
                   >
                     <X className="h-4 w-4" />
@@ -3427,9 +3512,9 @@ export const ChatPage: React.FC = () => {
 
               {/* Add Link Quick Bar */}
               {showLinkInput && (
-                <div className="mb-2.5 p-2.5 bg-slate-50 dark:bg-[#1a1a1e] rounded-2xl border border-slate-200 dark:border-[#2a2a2e] space-y-1.5">
+                <div className="mb-2.5 p-2.5 bg-slate-50 dark:bg-[#161b22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] space-y-1.5">
                   <div className="flex items-center gap-2">
-                    <Link2 className="w-4 h-4 text-[#027eb5] dark:text-[#53bdeb] shrink-0 ml-1" />
+                    <Link2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 ml-1" />
                     <input
                       type="text"
                       value={chatLinkInput}
@@ -3444,13 +3529,13 @@ export const ChatPage: React.FC = () => {
                         }
                       }}
                       placeholder={isHindi ? 'https://example.com या कोई भी लिंक पेस्ट करें' : 'Paste or type a URL (e.g. https://example.com)'}
-                      className="flex-1 min-w-0 bg-white dark:bg-[#121215] border border-slate-200 dark:border-[#2f3136] rounded-xl px-3 py-1.5 text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-orange-500"
+                      className="flex-1 min-w-0 bg-white dark:bg-[#0e1116] border border-slate-200/80 dark:border-white/[0.08] rounded-xl px-3 py-1.5 text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
                       autoFocus
                     />
                     <button
                       type="button"
                       onClick={handleInsertChatLink}
-                      className="px-3 py-1.5 rounded-xl bg-[#e85d04] hover:bg-[#d94e00] text-white text-[11px] font-bold cursor-pointer shrink-0"
+                      className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer shrink-0 transition-colors"
                     >
                       {isHindi ? 'जोड़ें' : 'Add'}
                     </button>
@@ -3461,14 +3546,14 @@ export const ChatPage: React.FC = () => {
                         setChatLinkInput('');
                         setChatLinkError(null);
                       }}
-                      className="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-slate-200/70 dark:hover:bg-[#252528] cursor-pointer shrink-0"
+                      className="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-slate-200/70 dark:hover:bg-white/10 cursor-pointer shrink-0 transition-colors"
                       aria-label={isHindi ? 'बंद करें' : 'Close'}
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                   {chatLinkError && (
-                    <p className="text-[10px] font-bold text-rose-500 px-1">{chatLinkError}</p>
+                    <p className="text-[11px] font-medium text-rose-500 px-1">{chatLinkError}</p>
                   )}
                 </div>
               )}
@@ -3480,7 +3565,7 @@ export const ChatPage: React.FC = () => {
                     <MicOff className="w-4 h-4" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-black text-rose-700 dark:text-rose-300">
+                    <p className="text-xs font-bold text-rose-700 dark:text-rose-300">
                       {micNotice.title}
                     </p>
                     <p className="text-[11px] font-medium text-rose-600/90 dark:text-rose-300/85 mt-0.5 leading-snug">
@@ -3491,7 +3576,7 @@ export const ChatPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void handleMicButtonClick()}
-                      className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black cursor-pointer transition-colors"
+                      className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer transition-colors"
                     >
                       {isHindi ? 'फिर जांचें' : 'Retry'}
                     </button>
@@ -3507,7 +3592,7 @@ export const ChatPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Composer Bar OR WhatsApp-style Voice Note Recorder */}
+              {/* Composer Bar OR Voice Note Recorder */}
               {isVoiceRecording ? (
                 <VoiceRecorderBar
                   isHindi={isHindi}
@@ -3528,7 +3613,7 @@ export const ChatPage: React.FC = () => {
                 />
               ) : (
                 <form onSubmit={handleSendMessage} className="flex items-center gap-2">
-                  <div className="flex-1 min-w-0 flex items-center gap-1 rounded-full bg-[#efefef] dark:bg-[#232326] border border-slate-200/80 dark:border-[#32343a] px-2 py-1 focus-within:ring-2 focus-within:ring-orange-500/35">
+                  <div className="flex-1 min-w-0 flex items-center gap-1 rounded-2xl bg-slate-100 dark:bg-[#171a21] border border-slate-200/80 dark:border-white/[0.08] px-2 py-1 focus-within:bg-white dark:focus-within:bg-[#1b2029] focus-within:border-blue-500/70 focus-within:ring-2 focus-within:ring-blue-600/15 transition-colors">
                     {/* Left: Emoji <-> Keyboard Toggle */}
                     <button
                       type="button"
@@ -3542,9 +3627,9 @@ export const ChatPage: React.FC = () => {
                           setShowTray(true);
                         }
                       }}
-                      className={`p-2 rounded-full cursor-pointer transition-colors shrink-0 ${
+                      className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl cursor-pointer transition-colors shrink-0 ${
                         showTray
-                          ? 'text-orange-500 bg-orange-500/10'
+                          ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/15'
                           : 'text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white'
                       }`}
                       title={showTray ? (isHindi ? 'कीबोर्ड' : 'Keyboard') : (isHindi ? 'इमोजी, स्टिकर और GIF' : 'Emojis, Stickers & GIFs')}
@@ -3563,23 +3648,23 @@ export const ChatPage: React.FC = () => {
                           : selectedMediaFile
                             ? (isHindi ? 'कैप्शन जोड़ें...' : 'Add a caption...')
                             : isGroup
-                              ? (isHindi ? 'ब्रॉडकास्ट / संदेश...' : 'Broadcast')
-                              : (isHindi ? 'संदेश लिखें...' : 'Message')
+                              ? (isHindi ? 'ब्रॉडकास्ट / संदेश...' : 'Message group...')
+                              : (isHindi ? 'संदेश लिखें...' : 'Write a message...')
                       }
                       value={messageText}
                       onChange={(e) => setMessageText(e.target.value)}
                       onPaste={handlePaste}
-                      className="flex-1 min-w-0 px-1.5 py-2 bg-transparent border-0 text-[13px] font-medium text-slate-900 dark:text-white focus:outline-none placeholder-slate-500 dark:placeholder-slate-400 emoji-font"
+                      className="flex-1 min-w-0 px-1.5 py-2 bg-transparent border-0 text-[13px] font-medium text-slate-900 dark:text-white focus:outline-none placeholder-slate-400 dark:placeholder-slate-500 emoji-font"
                     />
 
-                    {/* Right Inside Pill: Paperclip Attachment Menu */}
+                    {/* Right Inside Bar: Paperclip Attachment Menu */}
                     <button
                       ref={attachBtnRef}
                       type="button"
                       onClick={() => setShowAttachMenu(prev => !prev)}
-                      className={`p-2 rounded-full cursor-pointer transition-colors shrink-0 ${
+                      className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl cursor-pointer transition-colors shrink-0 ${
                         showAttachMenu || selectedMediaFile
-                          ? 'text-orange-500 bg-orange-500/10'
+                          ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-500/15'
                           : 'text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white'
                       }`}
                       title={isHindi ? 'अटैचमेंट टूल्स' : 'Attach media, link, or stickers'}
@@ -3588,7 +3673,7 @@ export const ChatPage: React.FC = () => {
                       <Paperclip className="w-5 h-5" />
                     </button>
 
-                    {/* Right Inside Pill: Camera Capture (Android APK only — removed on Web) */}
+                    {/* Right Inside Bar: Camera Capture (Android APK only) */}
                     {isAndroidApp && (
                       <button
                         type="button"
@@ -3596,7 +3681,7 @@ export const ChatPage: React.FC = () => {
                           setShowAttachMenu(false);
                           cameraInputRef.current?.click();
                         }}
-                        className="p-2 rounded-full text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white cursor-pointer transition-colors shrink-0"
+                        className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white cursor-pointer transition-colors shrink-0"
                         title={isHindi ? 'कैमरा फ़ोटो / वीडियो' : 'Camera photo or video'}
                         aria-label={isHindi ? 'कैमरा' : 'Camera'}
                       >
@@ -3605,13 +3690,13 @@ export const ChatPage: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Right Outside Pill: Circular Orange Mic / Send Action Button */}
+                  {/* Right Outside Bar: Primary Mic / Send Action Button */}
                   {messageText.trim() || selectedMediaFile ? (
                     <button
                       key="send-action-btn"
                       type="submit"
                       disabled={isSending || isUploadingMedia}
-                      className="w-11 h-11 rounded-full bg-[#e85d04] hover:bg-[#d94e00] text-white shadow-md flex items-center justify-center disabled:opacity-50 shrink-0 cursor-pointer transition-all active:scale-90 wa-send-pop"
+                      className="w-11 h-11 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white shadow-sm flex items-center justify-center disabled:opacity-50 shrink-0 cursor-pointer transition-all active:scale-95 wa-send-pop"
                       aria-label="Send Message"
                     >
                       {isSending || isUploadingMedia ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
@@ -3621,10 +3706,10 @@ export const ChatPage: React.FC = () => {
                       key="mic-action-btn"
                       type="button"
                       onClick={() => void handleMicButtonClick()}
-                      className={`w-11 h-11 rounded-full text-white shadow-md flex items-center justify-center shrink-0 cursor-pointer transition-all active:scale-90 wa-send-pop ${
+                      className={`w-11 h-11 rounded-2xl text-white shadow-sm flex items-center justify-center shrink-0 cursor-pointer transition-all active:scale-95 wa-send-pop ${
                         !isAndroidApp && webMicStatus !== 'ready'
                           ? 'bg-rose-600 hover:bg-rose-700 ring-2 ring-rose-300 dark:ring-rose-800'
-                          : 'bg-[#e85d04] hover:bg-[#d94e00]'
+                          : 'bg-blue-600 hover:bg-blue-700'
                       }`}
                       title={
                         !isAndroidApp && webMicStatus !== 'ready'
@@ -3650,10 +3735,11 @@ export const ChatPage: React.FC = () => {
                   )}
                 </form>
               )}
+              </div>
             </div>
             )}
 
-            {/* Docked Emoji / Sticker / GIF Tray (matches Image 2) */}
+            {/* Docked Emoji / Sticker / GIF Tray */}
             {canSendToActiveChat && showTray && (
               <ChatTray
                 activeUid={activeUid}
@@ -3670,14 +3756,49 @@ export const ChatPage: React.FC = () => {
             )}
           </>
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400 select-none">
-            <Compass className="w-12 h-12 text-slate-300 dark:text-slate-700 mb-3 animate-pulse" />
-            <p className="text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-              {isHindi ? 'आपके सक्रिय संदेश' : 'Your Active Messages'}
-            </p>
-            <p className="text-[11px] text-slate-500 max-w-xs mt-1">
-              {isHindi ? 'मैसेज शुरू करने के लिए बाईं ओर की सूची से कोई संपर्क चुनें!' : 'Select an active contact thread from the left directory list to start messaging!'}
-            </p>
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center select-none">
+            <div className="max-w-sm w-full rounded-2xl bg-white/90 dark:bg-[#11151d] border border-slate-200/80 dark:border-white/[0.08] p-7 shadow-xs space-y-4">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-50 dark:bg-blue-500/15 border border-blue-200/70 dark:border-blue-500/25 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <MessageSquare className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  {isHindi ? 'SocialIndia संदेश' : 'SocialIndia Messages'}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {isHindi
+                    ? 'बातचीत शुरू करने के लिए बाईं ओर से कोई चैट चुनें या नया ग्रुप बनाएं।'
+                    : 'Select a conversation from the sidebar to read and reply, or start a new private group.'}
+                </p>
+              </div>
+              <div className="flex items-center justify-center gap-2 pt-1">
+                {pocketSession.userId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedUserId(pocketSession.userId);
+                      setSelectedUser(pocketSession);
+                    }}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-800 dark:text-slate-200 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <HardDrive className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <span>{isHindi ? 'मेरा Pocket' : 'Open My Pocket'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowCreateGroup(true)}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'नया ग्रुप' : 'New Group'}</span>
+                </button>
+              </div>
+              <p className="inline-flex items-center justify-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 pt-1">
+                <Lock className="w-3 h-3" />
+                <span>{isHindi ? 'एंड-टू-एंड एन्क्रिप्टेड चैट्स' : 'End-to-end encrypted messaging'}</span>
+              </p>
+            </div>
           </div>
         )}
       </div>
@@ -3691,32 +3812,32 @@ export const ChatPage: React.FC = () => {
             role="dialog"
             aria-modal="true"
             aria-labelledby="create-chat-group-title"
-            className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-[#15191e]"
+            className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xl dark:border-white/[0.08] dark:bg-[#12151c]"
             onClick={event => event.stopPropagation()}
           >
-            <header className="flex items-center justify-between border-b border-slate-100 p-4 dark:border-slate-800">
+            <header className="flex items-center justify-between border-b border-slate-200/80 px-5 py-4 dark:border-white/[0.07]">
               <div>
-                <h2 id="create-chat-group-title" className="text-sm font-black text-slate-900 dark:text-white">
+                <h2 id="create-chat-group-title" className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">
                   {isHindi ? 'नया ग्रुप बनाएं' : 'Create a group'}
                 </h2>
-                <p className="mt-1 text-[11px] text-slate-500">
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                   {isHindi ? 'दोस्तों को जोड़कर साथ में चैट करें।' : 'Add people and start chatting together.'}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowCreateGroup(false)}
-                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                 aria-label={isHindi ? 'बंद करें' : 'Close'}
               >
                 <X className="h-4 w-4" />
               </button>
             </header>
-            <div className="space-y-3 overflow-y-auto p-4">
+            <div className="space-y-3.5 overflow-y-auto p-5">
               {groupError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
                 >
                   {groupError}
                 </div>
@@ -3738,7 +3859,7 @@ export const ChatPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => createGroupAvatarInputRef.current?.click()}
-                  className="relative h-12 w-12 shrink-0 rounded-full bg-blue-50 dark:bg-blue-950/50 border border-dashed border-blue-300 dark:border-blue-800 flex items-center justify-center overflow-hidden text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors cursor-pointer"
+                  className="relative h-12 w-12 shrink-0 rounded-full bg-blue-50 dark:bg-blue-500/15 border border-dashed border-blue-300 dark:border-blue-500/40 flex items-center justify-center overflow-hidden text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors cursor-pointer"
                   title={isHindi ? 'ग्रुप अवतार चुनें (वैकल्पिक)' : 'Set group avatar (optional)'}
                 >
                   {groupAvatarPreview ? (
@@ -3756,14 +3877,14 @@ export const ChatPage: React.FC = () => {
                     }}
                     maxLength={80}
                     placeholder={isHindi ? 'ग्रुप का नाम' : 'Group name'}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-[#0f1216] dark:text-white"
+                    className="w-full rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-white"
                   />
                   <input
                     value={groupDescription}
                     onChange={event => setGroupDescription(event.target.value)}
                     maxLength={300}
                     placeholder={isHindi ? 'ग्रुप विवरण (वैकल्पिक)' : 'Group description (optional)'}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-[#0f1216] dark:text-white"
+                    className="w-full rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-white"
                   />
                 </div>
               </div>
@@ -3771,7 +3892,7 @@ export const ChatPage: React.FC = () => {
                 value={groupSearch}
                 onChange={event => setGroupSearch(event.target.value)}
                 placeholder={isHindi ? 'यूज़र खोजें...' : 'Search people to add...'}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-[#0f1216] dark:text-white"
+                className="w-full rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2.5 text-xs font-medium text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-white"
               />
               {selectedGroupMembers.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
@@ -3780,7 +3901,7 @@ export const ChatPage: React.FC = () => {
                       key={member.uid}
                       type="button"
                       onClick={() => toggleGroupMember(member)}
-                      className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
+                      className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25 transition-colors cursor-pointer"
                     >
                       {member.displayName || member.username}
                       <X className="h-3 w-3" />
@@ -3788,7 +3909,7 @@ export const ChatPage: React.FC = () => {
                   ))}
                 </div>
               )}
-              <div className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-100 dark:divide-slate-800 dark:border-slate-800">
+              <div className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200/80 dark:divide-white/[0.06] dark:border-white/[0.08]">
                 {(() => {
                   const trimmedQuery = groupSearch.trim().toLowerCase().replace(/^@/, '');
                   const listToShow = trimmedQuery.length >= 2
@@ -3802,14 +3923,14 @@ export const ChatPage: React.FC = () => {
 
                   if (loadingGroupContacts && listToShow.length === 0) {
                     return (
-                      <p className="p-4 text-center text-[11px] text-slate-500">
+                      <p className="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
                         {isHindi ? 'सदस्य लोड हो रहे हैं...' : 'Loading people...'}
                       </p>
                     );
                   }
                   if (listToShow.length === 0) {
                     return (
-                      <p className="p-4 text-center text-[11px] text-slate-500">
+                      <p className="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
                         {isHindi ? 'कोई यूज़र नहीं मिला।' : 'No people found.'}
                       </p>
                     );
@@ -3821,7 +3942,7 @@ export const ChatPage: React.FC = () => {
                         key={member.uid}
                         type="button"
                         onClick={() => toggleGroupMember(member)}
-                        className="flex w-full items-center gap-3 p-3 text-left hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                        className="flex w-full min-h-[48px] items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
                       >
                         <UserAvatar
                           key={member.uid}
@@ -3832,10 +3953,10 @@ export const ChatPage: React.FC = () => {
                           className="h-8 w-8"
                         />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">{member.displayName || member.username}</span>
-                          <span className="block truncate text-[10px] text-slate-500">@{member.username}</span>
+                          <span className="block truncate text-xs font-semibold text-slate-900 dark:text-white">{member.displayName || member.username}</span>
+                          <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">@{member.username}</span>
                         </span>
-                        <span className={`flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-black ${isSelected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 text-transparent dark:border-slate-600'}`}>
+                        <span className={`flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-bold transition-colors ${isSelected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 text-transparent dark:border-white/20'}`}>
                           ✓
                         </span>
                       </button>
@@ -3844,14 +3965,14 @@ export const ChatPage: React.FC = () => {
                 })()}
               </div>
             </div>
-            <footer className="flex justify-end gap-2 border-t border-slate-100 p-4 dark:border-slate-800">
+            <footer className="flex justify-end gap-2 border-t border-slate-200/80 px-5 py-3.5 dark:border-white/[0.07]">
               <button
                 type="button"
                 onClick={() => {
                   setGroupError(null);
                   setShowCreateGroup(false);
                 }}
-                className="rounded-xl px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10 cursor-pointer"
+                className="min-h-[38px] rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
               >
                 {isHindi ? 'रद्द करें' : 'Cancel'}
               </button>
@@ -3859,7 +3980,7 @@ export const ChatPage: React.FC = () => {
                 type="button"
                 onClick={() => void handleCreateGroup()}
                 disabled={isCreatingGroup}
-                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-black text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                className="min-h-[38px] inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 transition-colors cursor-pointer"
               >
                 {isCreatingGroup && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {isHindi ? 'ग्रुप बनाएं' : 'Create group'}
@@ -3869,23 +3990,23 @@ export const ChatPage: React.FC = () => {
         </div>
       )}
 
-      {/* WhatsApp-style Group Info, Admin Controls & Leave Group Modal */}
+      {/* Group Info, Admin Controls & Leave Group Modal */}
       {showGroupInfoModal && selectedUser?.isGroup && (
         <div
-          className="fixed inset-0 z-[125] flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[125] flex items-center justify-center bg-black/55 p-3 sm:p-4 backdrop-blur-sm"
           onClick={() => setShowGroupInfoModal(false)}
         >
           <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="group-info-modal-title"
-            className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#15191e]"
+            className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xl dark:border-white/[0.08] dark:bg-[#12151c]"
             onClick={event => event.stopPropagation()}
           >
-            <header className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+            <header className="flex items-center justify-between border-b border-slate-200/80 px-5 py-4 dark:border-white/[0.07]">
               <div className="flex items-center gap-2.5">
                 <UsersRound className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                <h2 id="group-info-modal-title" className="text-sm font-black text-slate-900 dark:text-white">
+                <h2 id="group-info-modal-title" className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">
                   {isOfficialCommunity
                     ? (isHindi ? 'कम्युनिटी जानकारी' : 'Community Info')
                     : (isHindi ? 'ग्रुप जानकारी' : 'Group Info')}
@@ -3894,7 +4015,7 @@ export const ChatPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowGroupInfoModal(false)}
-                className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                 aria-label={isHindi ? 'बंद करें' : 'Close'}
               >
                 <X className="h-4 w-4" />
@@ -3916,7 +4037,7 @@ export const ChatPage: React.FC = () => {
               )}
 
               {/* Group Avatar + Name + Description Card */}
-              <div className="flex flex-col items-center text-center space-y-3 rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-[#101418] p-5">
+              <div className="flex flex-col items-center text-center space-y-3 rounded-2xl border border-slate-200/80 dark:border-white/[0.07] bg-slate-50/70 dark:bg-white/[0.02] p-5">
                 <div className="relative">
                   <input
                     ref={editGroupAvatarInputRef}
@@ -3925,7 +4046,7 @@ export const ChatPage: React.FC = () => {
                     className="hidden"
                     onChange={e => void handleGroupAvatarChange(e)}
                   />
-                  <div className="h-24 w-24 rounded-full overflow-hidden bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center ring-4 ring-white dark:ring-[#15191e] shadow-md">
+                  <div className="h-24 w-24 rounded-full overflow-hidden bg-blue-100 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center ring-4 ring-white dark:ring-[#12151c] shadow-sm">
                     {uploadingGroupAvatar ? (
                       <Loader2 className="h-7 w-7 animate-spin" />
                     ) : selectedUser.photoURL ? (
@@ -3943,7 +4064,7 @@ export const ChatPage: React.FC = () => {
                       type="button"
                       disabled={uploadingGroupAvatar}
                       onClick={() => editGroupAvatarInputRef.current?.click()}
-                      className="absolute bottom-0 right-0 h-8 w-8 rounded-full bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center shadow-md ring-2 ring-white dark:ring-[#15191e] cursor-pointer disabled:opacity-50"
+                      className="absolute bottom-0 right-0 h-8 w-8 rounded-full bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center shadow-md ring-2 ring-white dark:ring-[#12151c] cursor-pointer disabled:opacity-50 transition-colors"
                       title={isHindi ? 'ग्रुप अवतार बदलें' : 'Change group avatar'}
                     >
                       <Camera className="h-4 w-4" />
@@ -3955,7 +4076,7 @@ export const ChatPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => void handleRemoveGroupAvatar()}
-                    className="text-[11px] font-bold text-rose-500 hover:underline cursor-pointer"
+                    className="text-xs font-semibold text-rose-500 hover:underline cursor-pointer"
                   >
                     {isHindi ? 'अवतार हटाएं' : 'Remove avatar'}
                   </button>
@@ -3964,7 +4085,7 @@ export const ChatPage: React.FC = () => {
                 {!editingGroupInfo ? (
                   <div className="w-full space-y-1.5">
                     <div className="flex items-center justify-center gap-1.5">
-                      <h3 className="text-base font-black text-slate-900 dark:text-white break-words">
+                      <h3 className="text-base font-bold tracking-tight text-slate-900 dark:text-white break-words">
                         {selectedUser.displayName}
                       </h3>
                       {(isOfficialCommunity || selectedUser.isVerified) && (
@@ -3984,7 +4105,7 @@ export const ChatPage: React.FC = () => {
                             setEditGroupDescInput(selectedUser.description || '');
                             setEditingGroupInfo(true);
                           }}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-500/15 transition-colors cursor-pointer"
                           title={isHindi ? 'नाम और विवरण बदलें' : 'Edit name & description'}
                         >
                           <Edit2 className="h-3.5 w-3.5" />
@@ -3992,7 +4113,7 @@ export const ChatPage: React.FC = () => {
                       )}
                     </div>
                     <p className={`text-xs text-slate-500 dark:text-slate-400 break-words max-w-sm mx-auto ${
-                      isOfficialCommunity ? 'whitespace-pre-line text-left rounded-xl bg-white/80 dark:bg-[#15191e] p-3 border border-slate-200/70 dark:border-slate-800 leading-relaxed' : ''
+                      isOfficialCommunity ? 'whitespace-pre-line text-left rounded-xl bg-white/90 dark:bg-[#12151c] p-3 border border-slate-200/80 dark:border-white/[0.07] leading-relaxed' : ''
                     }`}>
                       {selectedUser.description
                         ? selectedUser.description
@@ -4000,7 +4121,7 @@ export const ChatPage: React.FC = () => {
                             ? (isHindi ? 'ग्रुप विवरण जोड़ने के लिए एडिट बटन दबाएं' : 'Tap edit to add a group description')
                             : (isHindi ? 'कोई ग्रुप विवरण नहीं' : 'No group description'))}
                     </p>
-                    <p className="text-[11px] font-bold text-blue-600 dark:text-blue-400">
+                    <p className="text-xs font-semibold tabular-nums text-blue-600 dark:text-blue-400">
                       {isOfficialCommunity
                         ? isOfficialCommunityAdmin
                           ? `${isHindi ? 'ऑफिशियल कम्युनिटी' : 'Official Community'} · ${groupMembersDetails.length || selectedUser.participantIds?.length || 0} ${isHindi ? 'सदस्य (सभी यूज़र्स)' : 'members (all platform users)'}`
@@ -4015,7 +4136,7 @@ export const ChatPage: React.FC = () => {
                             setShowGroupInfoModal(false);
                             navigate('@socialindia');
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-orange-500/10 hover:bg-orange-500/20 px-3 py-1.5 text-[11px] font-black text-orange-600 dark:text-orange-400 cursor-pointer transition-colors"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-500/15 dark:hover:bg-blue-500/25 px-3 py-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 cursor-pointer transition-colors"
                         >
                           <span>{isHindi ? 'एडमिन: @socialindia' : 'Admin: @socialindia'}</span>
                           <ExternalLink className="h-3 w-3" />
@@ -4026,7 +4147,7 @@ export const ChatPage: React.FC = () => {
                 ) : (
                   <form onSubmit={e => void handleSaveGroupDetails(e)} className="w-full space-y-2.5 text-left">
                     <div>
-                      <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                         {isOfficialCommunity ? (isHindi ? 'कम्युनिटी का नाम' : 'Community Name') : (isHindi ? 'ग्रुप का नाम' : 'Group Name')}
                       </label>
                       <input
@@ -4034,11 +4155,11 @@ export const ChatPage: React.FC = () => {
                         onChange={e => setEditGroupNameInput(e.target.value)}
                         maxLength={80}
                         required
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#15191e] px-3 py-2 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                        className="w-full rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#12151c] px-3 py-2 text-xs font-semibold text-slate-900 dark:text-white outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1">
+                      <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                         {isOfficialCommunity ? (isHindi ? 'कम्युनिटी विवरण' : 'Community Description') : (isHindi ? 'ग्रुप विवरण' : 'Group Description')}
                       </label>
                       <textarea
@@ -4047,21 +4168,21 @@ export const ChatPage: React.FC = () => {
                         maxLength={isOfficialCommunity ? 600 : 300}
                         rows={isOfficialCommunity ? 5 : 2}
                         placeholder={isHindi ? 'विवरण लिखें...' : 'Write description...'}
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#15191e] px-3 py-2 text-xs font-medium text-slate-900 dark:text-white outline-none focus:border-blue-500 resize-none"
+                        className="w-full rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#12151c] px-3 py-2 text-xs font-medium text-slate-900 dark:text-white outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 resize-none"
                       />
                     </div>
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setEditingGroupInfo(false)}
-                        className="rounded-xl px-3 py-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10 cursor-pointer"
+                        className="min-h-[36px] rounded-xl px-3.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                       >
                         {isHindi ? 'रद्द करें' : 'Cancel'}
                       </button>
                       <button
                         type="submit"
                         disabled={savingGroupInfo}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-3.5 py-1.5 text-xs font-black text-white disabled:opacity-50 cursor-pointer"
+                        className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50 transition-colors cursor-pointer"
                       >
                         {savingGroupInfo && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                         {isHindi ? 'सेव करें' : 'Save'}
@@ -4071,22 +4192,22 @@ export const ChatPage: React.FC = () => {
                 )}
               </div>
 
-              {/* Members Header + Add Members button for Admins (hidden for non-admin users in Official Creator Community) */}
+              {/* Members Header + Add Members button for Admins */}
               {(!isOfficialCommunity || isOfficialCommunityAdmin) && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <h4 className="text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300">
                     {groupMembersDetails.length || selectedUser.participantIds?.length || 0} {isHindi ? 'सदस्य' : 'Participants'}
                   </h4>
                   {isOfficialCommunity ? (
-                    <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">
+                    <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
                       {isHindi ? 'सभी यूज़र्स स्वतः शामिल हैं' : 'All users auto-included'}
                     </span>
                   ) : isCurrentUserGroupAdmin && (
                     <button
                       type="button"
                       onClick={() => void handleOpenAddMembers()}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 px-3 py-1.5 text-[11px] font-black text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-950/70 transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 dark:bg-blue-500/15 px-3 py-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors cursor-pointer"
                     >
                       <UserPlus className="h-3.5 w-3.5" />
                       <span>{isHindi ? 'सदस्य जोड़ें' : 'Add members'}</span>
@@ -4096,15 +4217,15 @@ export const ChatPage: React.FC = () => {
 
                 {/* Add Members Picker */}
                 {showAddMembersPicker && isCurrentUserGroupAdmin && (
-                  <div className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/40 dark:bg-blue-950/20 p-3 space-y-2.5">
+                  <div className="rounded-2xl border border-blue-200 dark:border-blue-500/30 bg-blue-50/40 dark:bg-blue-500/[0.06] p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-black text-blue-700 dark:text-blue-300">
+                      <span className="text-xs font-semibold text-blue-700 dark:text-blue-300">
                         {isHindi ? 'ग्रुप में जोड़ने के लिए यूज़र चुनें' : 'Select users to add to group'}
                       </span>
                       <button
                         type="button"
                         onClick={() => setShowAddMembersPicker(false)}
-                        className="text-[11px] font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
+                        className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                       >
                         {isHindi ? 'बंद करें' : 'Close'}
                       </button>
@@ -4113,9 +4234,9 @@ export const ChatPage: React.FC = () => {
                       value={addMemberSearch}
                       onChange={e => setAddMemberSearch(e.target.value)}
                       placeholder={isHindi ? 'नाम या @यूज़रनेम खोजें...' : 'Search by name or @username...'}
-                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#15191e] px-3 py-2 text-xs font-semibold outline-none focus:border-blue-500"
+                      className="w-full rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#12151c] px-3 py-2 text-xs font-medium outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
                     />
-                    <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200/70 dark:border-slate-800 bg-white dark:bg-[#15191e]">
+                    <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.06] rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-white dark:bg-[#12151c]">
                       {loadingAddPool ? (
                         <div className="p-4 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -4131,7 +4252,7 @@ export const ChatPage: React.FC = () => {
                           : addMemberPool;
                         if (pool.length === 0) {
                           return (
-                            <p className="p-4 text-center text-[11px] text-slate-400">
+                            <p className="p-4 text-center text-xs text-slate-400">
                               {isHindi ? 'जोड़ने के लिए कोई अन्य यूज़र नहीं मिला।' : 'No more users found to add.'}
                             </p>
                           );
@@ -4147,7 +4268,7 @@ export const ChatPage: React.FC = () => {
                                   prev.includes(u.uid) ? prev.filter(id => id !== u.uid) : [...prev, u.uid]
                                 )
                               }
-                              className="flex w-full items-center gap-3 p-2.5 text-left hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                              className="flex w-full min-h-[46px] items-center gap-3 p-2.5 text-left hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
                             >
                               <UserAvatar
                                 uid={u.uid}
@@ -4157,11 +4278,11 @@ export const ChatPage: React.FC = () => {
                                 className="h-8 w-8"
                               />
                               <div className="min-w-0 flex-1">
-                                <p className="truncate text-xs font-bold text-slate-900 dark:text-white">{u.displayName || u.username}</p>
-                                <p className="truncate text-[10px] text-slate-500">@{u.username}</p>
+                                <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">{u.displayName || u.username}</p>
+                                <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">@{u.username}</p>
                               </div>
-                              <span className={`flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-black ${
-                                checked ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 text-transparent dark:border-slate-600'
+                              <span className={`flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-bold transition-colors ${
+                                checked ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 text-transparent dark:border-white/20'
                               }`}>
                                 ✓
                               </span>
@@ -4175,10 +4296,10 @@ export const ChatPage: React.FC = () => {
                         type="button"
                         disabled={addingMembers}
                         onClick={() => void handleConfirmAddMembers()}
-                        className="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                        className="w-full min-h-[38px] py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors cursor-pointer"
                       >
                         {addingMembers && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                        <span>
+                        <span className="tabular-nums">
                           {isHindi
                             ? `${selectedNewMemberIds.length} सदस्य जोड़ें`
                             : `Add ${selectedNewMemberIds.length} member${selectedNewMemberIds.length > 1 ? 's' : ''}`}
@@ -4189,7 +4310,7 @@ export const ChatPage: React.FC = () => {
                 )}
 
                 {/* Member List */}
-                <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-2xl border border-slate-100 dark:border-slate-800 overflow-hidden">
+                <div className="divide-y divide-slate-100 dark:divide-white/[0.06] rounded-2xl border border-slate-200/80 dark:border-white/[0.07] overflow-hidden">
                   {loadingGroupInfo && groupMembersDetails.length === 0 ? (
                     <div className="p-6 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
                       <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
@@ -4205,7 +4326,7 @@ export const ChatPage: React.FC = () => {
                       return (
                         <div
                           key={member.uid}
-                          className="p-3 bg-white dark:bg-[#15191e] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                          className="p-3 bg-white dark:bg-[#12151c] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <UserAvatar
@@ -4217,23 +4338,23 @@ export const ChatPage: React.FC = () => {
                             />
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <p className="text-xs font-black text-slate-900 dark:text-white truncate">
+                                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                                   {member.displayName || member.username}
                                   {isSelf ? (isHindi ? ' (आप)' : ' (You)') : ''}
                                 </p>
                                 {isCreator && (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[9px] font-black uppercase">
+                                  <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
                                     {isHindi ? 'निर्माता' : 'Creator'}
                                   </span>
                                 )}
                                 {isMemberAdmin && (
-                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[9px] font-black uppercase">
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
                                     <Shield className="h-2.5 w-2.5" />
                                     {isHindi ? 'एडमिन' : 'Admin'}
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[11px] text-slate-500 truncate">@{member.username}</p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">@{member.username}</p>
                             </div>
                           </div>
 
@@ -4246,7 +4367,7 @@ export const ChatPage: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => void handleToggleGroupMemberAdmin(member.uid, !isMemberAdmin)}
-                                    className="px-2 py-1 rounded-lg text-[10px] font-bold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
                                     title={isMemberAdmin ? 'Dismiss as Admin' : 'Make Admin'}
                                   >
                                     {isMemberAdmin
@@ -4256,7 +4377,7 @@ export const ChatPage: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => void handleTransferGroupAdmin(member.uid)}
-                                    className="px-2 py-1 rounded-lg text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/70 cursor-pointer"
+                                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-500/25 transition-colors cursor-pointer"
                                     title={isHindi ? 'अपना एडमिन अधिकार इन्हें दें' : 'Transfer admin to this member'}
                                   >
                                     {isHindi ? 'एडमिन दें' : 'Transfer Admin'}
@@ -4264,7 +4385,7 @@ export const ChatPage: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => void handleRemoveGroupMember(member.uid)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950/70 cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/25 transition-colors cursor-pointer"
                                     title={isHindi ? 'ग्रुप से हटाएं' : 'Remove from group'}
                                   >
                                     <UserMinus className="h-3 w-3" />
@@ -4282,21 +4403,21 @@ export const ChatPage: React.FC = () => {
               </div>
               )}
 
-              {/* WhatsApp-style Leave Group Action (disabled for Official Creator Community) */}
+              {/* Leave Group Action */}
               {!isOfficialCommunity && (
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="pt-2 border-t border-slate-200/80 dark:border-white/[0.07]">
                 {!confirmLeaveGroup ? (
                   <button
                     type="button"
                     onClick={() => setConfirmLeaveGroup(true)}
-                    className="w-full py-3 px-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-xs font-black flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <LogOut className="h-4 w-4" />
-                    <span>{isHindi ? 'ग्रुप छोड़ें (Leave Group)' : 'Leave Group'}</span>
+                    <span>{isHindi ? 'ग्रुप छोड़ें' : 'Leave Group'}</span>
                   </button>
                 ) : (
-                  <div className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-3.5 space-y-2.5">
-                    <p className="text-xs font-bold text-rose-700 dark:text-rose-300 text-center">
+                  <div className="rounded-2xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-3.5 space-y-2.5">
+                    <p className="text-xs font-semibold text-rose-700 dark:text-rose-300 text-center">
                       {isHindi
                         ? `क्या आप "${selectedUser.displayName}" ग्रुप छोड़ना चाहते हैं?`
                         : `Leave "${selectedUser.displayName}" group?`}
@@ -4306,7 +4427,7 @@ export const ChatPage: React.FC = () => {
                         type="button"
                         disabled={leavingGroup}
                         onClick={() => setConfirmLeaveGroup(false)}
-                        className="flex-1 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                        className="flex-1 min-h-[38px] py-2 rounded-xl bg-white dark:bg-white/[0.06] border border-slate-200 dark:border-white/[0.08] text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                       >
                         {isHindi ? 'रद्द करें' : 'Cancel'}
                       </button>
@@ -4314,7 +4435,7 @@ export const ChatPage: React.FC = () => {
                         type="button"
                         disabled={leavingGroup}
                         onClick={() => void handleLeaveGroup()}
-                        className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                        className="flex-1 min-h-[38px] py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors cursor-pointer"
                       >
                         {leavingGroup && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                         <span>{isHindi ? 'हाँ, छोड़ें' : 'Leave'}</span>
@@ -4329,7 +4450,7 @@ export const ChatPage: React.FC = () => {
         </div>
       )}
 
-      {/* Sidebar Chat Row Right-Click Context Menu (WhatsApp style) */}
+      {/* Sidebar Chat Row Right-Click Context Menu */}
       {sidebarContextMenu && (() => {
         const ctxSession = sidebarContextMenu.session;
         const ctxPinned = chatPrefs.pinnedIds.includes(ctxSession.userId);
@@ -4346,7 +4467,7 @@ export const ChatPage: React.FC = () => {
             data-sidebar-context-menu="true"
             role="menu"
             style={{ position: 'fixed', left, top }}
-            className="z-[110] w-52 rounded-2xl bg-white dark:bg-[#1f2023] border border-slate-200 dark:border-[#32343a] shadow-2xl py-1.5 text-slate-900 dark:text-white wa-context-pop"
+            className="z-[110] w-52 rounded-2xl bg-white dark:bg-[#171b24] border border-slate-200/80 dark:border-white/[0.08] shadow-2xl py-1.5 text-slate-900 dark:text-white wa-context-pop"
           >
             <button
               type="button"
@@ -4355,9 +4476,9 @@ export const ChatPage: React.FC = () => {
                 setSidebarContextMenu(null);
                 handleTogglePinChat(ctxSession.userId);
               }}
-              className="w-full px-3.5 py-2 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-white/10 active:scale-[0.98] transition-all cursor-pointer"
+              className="w-full min-h-[40px] px-3.5 py-2 text-left text-xs font-medium flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
-              {ctxPinned ? <PinOff className="w-4 h-4 text-orange-500" /> : <Pin className="w-4 h-4 opacity-70" />}
+              {ctxPinned ? <PinOff className="w-4 h-4 text-blue-600 dark:text-blue-400" /> : <Pin className="w-4 h-4 text-slate-500 dark:text-slate-400" />}
               <span>{ctxPinned ? (isHindi ? 'चैट अनपिन करें' : 'Unpin chat') : (isHindi ? 'चैट पिन करें' : 'Pin chat')}</span>
             </button>
 
@@ -4369,9 +4490,9 @@ export const ChatPage: React.FC = () => {
                   setSidebarContextMenu(null);
                   handleToggleMuteChat(ctxSession.userId);
                 }}
-                className="w-full px-3.5 py-2 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-white/10 active:scale-[0.98] transition-all cursor-pointer"
+                className="w-full min-h-[40px] px-3.5 py-2 text-left text-xs font-medium flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
               >
-                {ctxMuted ? <BellOff className="w-4 h-4 text-orange-500" /> : <Bell className="w-4 h-4 opacity-70" />}
+                {ctxMuted ? <BellOff className="w-4 h-4 text-blue-600 dark:text-blue-400" /> : <Bell className="w-4 h-4 text-slate-500 dark:text-slate-400" />}
                 <span>{ctxMuted ? (isHindi ? 'म्यूट हटाएं' : 'Unmute notifications') : (isHindi ? 'म्यूट करें' : 'Mute notifications')}</span>
               </button>
             )}
@@ -4385,9 +4506,9 @@ export const ChatPage: React.FC = () => {
                 setSelectedUser(ctxSession);
                 setShowBgModal(true);
               }}
-              className="w-full px-3.5 py-2 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-white/10 active:scale-[0.98] transition-all cursor-pointer"
+              className="w-full min-h-[40px] px-3.5 py-2 text-left text-xs font-medium flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
-              <Palette className="w-4 h-4 opacity-70" />
+              <Palette className="w-4 h-4 text-slate-500 dark:text-slate-400" />
               <span>{isHindi ? 'चैट बैकग्राउंड' : 'Chat background'}</span>
             </button>
 
@@ -4398,9 +4519,9 @@ export const ChatPage: React.FC = () => {
                 setSidebarContextMenu(null);
                 handleToggleShortcutChat(ctxSession.userId);
               }}
-              className="w-full px-3.5 py-2 text-left text-xs font-semibold flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-white/10 active:scale-[0.98] transition-all cursor-pointer"
+              className="w-full min-h-[40px] px-3.5 py-2 text-left text-xs font-medium flex items-center gap-2.5 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
-              <BookmarkPlus className={`w-4 h-4 ${ctxShortcut ? 'text-orange-500' : 'opacity-70'}`} />
+              <BookmarkPlus className={`w-4 h-4 ${ctxShortcut ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'}`} />
               <span>{ctxShortcut ? (isHindi ? 'शॉर्टकट हटाएं' : 'Remove shortcut') : (isHindi ? 'शॉर्टकट जोड़ें' : 'Add shortcut')}</span>
             </button>
           </div>

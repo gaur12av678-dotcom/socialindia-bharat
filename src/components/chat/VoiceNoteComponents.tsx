@@ -146,8 +146,8 @@ export const VoiceMessageBubble: React.FC<VoiceMessageBubbleProps> = ({
         disabled={message.deliveryStatus === 'uploading' || !message.mediaUrl}
         className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-90 cursor-pointer ${
           isMine
-            ? 'bg-[#00a884] text-white hover:bg-[#009675]'
-            : 'bg-[#e85d04] text-white hover:bg-[#d94e00]'
+            ? 'bg-white text-blue-600 hover:bg-blue-50 shadow-xs'
+            : 'bg-blue-600 text-white hover:bg-blue-700 shadow-xs'
         } disabled:opacity-50`}
         aria-label={isPlaying ? 'Pause voice message' : 'Play voice message'}
       >
@@ -176,20 +176,22 @@ export const VoiceMessageBubble: React.FC<VoiceMessageBubbleProps> = ({
                 className={`flex-1 min-w-[2.5px] max-w-[4px] rounded-full transition-colors ${
                   active
                     ? isMine
-                      ? 'bg-[#027eb5] dark:bg-[#53bdeb]'
-                      : 'bg-[#e85d04]'
+                      ? 'bg-white'
+                      : 'bg-blue-600 dark:bg-blue-400'
                     : isMine
-                    ? 'bg-slate-400/55 dark:bg-white/35'
-                    : 'bg-slate-300 dark:bg-white/30'
+                    ? 'bg-white/35'
+                    : 'bg-slate-300 dark:bg-white/25'
                 }`}
               />
             );
           })}
         </div>
 
-        <div className="flex items-center justify-between text-[10px] font-bold leading-none opacity-80 tabular-nums">
+        <div className={`flex items-center justify-between text-[11px] font-medium leading-none tabular-nums ${
+          isMine ? 'text-blue-100' : 'text-slate-500 dark:text-slate-400'
+        }`}>
           <span className="inline-flex items-center gap-1">
-            <Mic className="w-2.5 h-2.5" />
+            <Mic className="w-3 h-3" />
             {isPlaying || currentTime > 0
               ? formatAudioSeconds(currentTime)
               : formatAudioSeconds(effectiveDuration)}
@@ -198,12 +200,14 @@ export const VoiceMessageBubble: React.FC<VoiceMessageBubbleProps> = ({
           <button
             type="button"
             onClick={cycleSpeed}
-            className={`px-1.5 py-0.5 rounded-full text-[9px] font-black transition-colors cursor-pointer ${
+            className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold transition-colors cursor-pointer ${
               isPlaying
                 ? isMine
-                  ? 'bg-black/15 dark:bg-white/20 text-current'
-                  : 'bg-orange-500/20 text-orange-600 dark:text-orange-300'
-                : 'bg-black/10 dark:bg-white/10'
+                  ? 'bg-white/25 text-white'
+                  : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300'
+                : isMine
+                ? 'bg-white/15 text-white hover:bg-white/25'
+                : 'bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200'
             }`}
             title="Playback speed"
           >
@@ -648,13 +652,13 @@ export const VoiceRecorderBar: React.FC<VoiceRecorderBarProps> = ({
           />
         )}
 
-      <div className="flex-1 min-w-0 flex items-center gap-2 rounded-full bg-[#efefef] dark:bg-[#232326] border border-rose-500/40 px-2.5 py-1.5">
+      <div className="flex-1 min-w-0 flex items-center gap-2 rounded-2xl bg-slate-100 dark:bg-[#171a21] border border-blue-500/40 px-2.5 py-1.5">
         {/* Discard / Delete Recording */}
         <button
           type="button"
           onClick={handleDiscard}
           disabled={recState === 'sending'}
-          className="p-2 rounded-full text-rose-500 hover:bg-rose-500/15 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+          className="p-2 rounded-xl text-rose-500 hover:bg-rose-500/15 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
           title={isHindi ? 'रिकॉर्डिंग हटाएं' : 'Delete recording'}
           aria-label={isHindi ? 'रिकॉर्डिंग हटाएं' : 'Delete recording'}
         >
@@ -668,7 +672,7 @@ export const VoiceRecorderBar: React.FC<VoiceRecorderBarProps> = ({
               recState === 'recording' ? 'bg-rose-500 animate-pulse' : 'bg-slate-400'
             }`}
           />
-          <span className="text-xs font-black text-slate-900 dark:text-white tabular-nums min-w-[36px]">
+          <span className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums min-w-[36px]">
             {formatAudioSeconds(elapsedSec)}
           </span>
         </div>
@@ -679,7 +683,7 @@ export const VoiceRecorderBar: React.FC<VoiceRecorderBarProps> = ({
             <button
               type="button"
               onClick={() => void togglePreviewPlay()}
-              className="w-7 h-7 rounded-full bg-orange-500 text-white flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-7 h-7 rounded-full bg-blue-600 text-white flex items-center justify-center shrink-0 cursor-pointer"
               aria-label={isPreviewPlaying ? 'Pause preview' : 'Play preview'}
             >
               {isPreviewPlaying ? (
@@ -688,7 +692,7 @@ export const VoiceRecorderBar: React.FC<VoiceRecorderBarProps> = ({
                 <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
               )}
             </button>
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-300 truncate">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-300 truncate">
               {isHindi ? 'सुनें या भेजें' : 'Preview paused'}
             </span>
           </div>
@@ -698,7 +702,7 @@ export const VoiceRecorderBar: React.FC<VoiceRecorderBarProps> = ({
               <div
                 key={idx}
                 style={{ height: `${bar}%` }}
-                className="flex-1 min-w-[2.5px] max-w-[4px] rounded-full bg-[#e85d04] transition-[height] duration-100"
+                className="flex-1 min-w-[2.5px] max-w-[4px] rounded-full bg-blue-600 dark:bg-blue-400 transition-[height] duration-100"
               />
             ))}
           </div>
@@ -709,7 +713,7 @@ export const VoiceRecorderBar: React.FC<VoiceRecorderBarProps> = ({
           type="button"
           onClick={handlePauseOrResume}
           disabled={recState === 'initializing' || recState === 'sending'}
-          className={`p-2 rounded-full transition-colors cursor-pointer shrink-0 disabled:opacity-50 ${
+          className={`p-2 rounded-xl transition-colors cursor-pointer shrink-0 disabled:opacity-50 ${
             recState === 'paused'
               ? 'bg-rose-500/15 text-rose-500'
               : 'text-slate-600 dark:text-slate-300 hover:bg-black/10 dark:hover:bg-white/10'
@@ -729,12 +733,12 @@ export const VoiceRecorderBar: React.FC<VoiceRecorderBarProps> = ({
         </button>
       </div>
 
-      {/* Circular Orange Send Button (WhatsApp-style) */}
+      {/* Circular Brand Blue Send Button */}
       <button
         type="button"
         onClick={handleSend}
         disabled={recState === 'initializing' || recState === 'sending'}
-        className="w-11 h-11 rounded-full bg-[#00a884] hover:bg-[#009675] text-white shadow-md flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+        className="w-11 h-11 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-sm flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
         title={isHindi ? 'वॉइस मैसेज भेजें' : 'Send voice message'}
         aria-label="Send voice message"
       >

@@ -622,10 +622,10 @@ button.si-create-sticker-btn :is(span, svg) {
 
 /* Direct Messages message board */
 .dm-message-board {
-  background-color: #efeae2;
+  background-color: #f4f6f9;
   background-image:
-    radial-gradient(circle at 20px 20px, rgba(90, 110, 120, 0.035) 1px, transparent 1.5px);
-  background-size: 28px 28px;
+    radial-gradient(circle at 18px 18px, rgba(15, 23, 42, 0.04) 1px, transparent 1.5px);
+  background-size: 24px 24px;
 }
 
 .dm-loading-state > div {
@@ -638,9 +638,9 @@ button.si-create-sticker-btn :is(span, svg) {
 }
 
 .dark .dm-message-board {
-  background-color: #0b141a;
+  background-color: #0b0e14;
   background-image:
-    radial-gradient(circle at 20px 20px, rgba(255, 255, 255, 0.025) 1px, transparent 1.5px);
+    radial-gradient(circle at 18px 18px, rgba(255, 255, 255, 0.03) 1px, transparent 1.5px);
 }
 
 .admin-workspace {

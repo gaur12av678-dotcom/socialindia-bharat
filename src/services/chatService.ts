@@ -29,6 +29,67 @@ import {
   isUserVerified,
 } from '../utils/userUtils';
 import { getCloudinaryConfigAsync, videoService } from './videoService';
+import {
+  ensureUserE2EEIdentity,
+  cachePartnerPublicKey,
+  getPartnerPublicKey,
+  encryptDirectText,
+  decryptDirectText,
+  encryptGroupText,
+  decryptGroupText,
+  encryptPocketText,
+  decryptPocketText,
+  isEncryptedCiphertext,
+  sealLocalJson,
+  unsealLocalJson,
+} from '../utils/messageCrypto';
+
+const decryptedTextMemo = new Map<string, string>();
+const MAX_DECRYPT_MEMO = 2000;
+
+async function cachedDecryptDirect(
+  myUid: string,
+  partnerUid: string,
+  raw: string,
+  partnerPub?: JsonWebKey | null
+): Promise<string> {
+  if (!raw || !isEncryptedCiphertext(raw)) return raw || '';
+  const memoKey = `dm:${myUid}:${partnerUid}:${raw}`;
+  const hit = decryptedTextMemo.get(memoKey);
+  if (hit !== undefined) return hit;
+  const plain = await decryptDirectText(myUid, partnerUid, raw, partnerPub);
+  if (plain !== 'Encrypted message' && plain !== 'Encrypted note') {
+    if (decryptedTextMemo.size >= MAX_DECRYPT_MEMO) decryptedTextMemo.clear();
+    decryptedTextMemo.set(memoKey, plain);
+  }
+  return plain;
+}
+
+async function cachedDecryptGroup(groupId: string, raw: string): Promise<string> {
+  if (!raw || !isEncryptedCiphertext(raw)) return raw || '';
+  const memoKey = `grp:${groupId}:${raw}`;
+  const hit = decryptedTextMemo.get(memoKey);
+  if (hit !== undefined) return hit;
+  const plain = await decryptGroupText(groupId, raw);
+  if (plain !== 'Encrypted message') {
+    if (decryptedTextMemo.size >= MAX_DECRYPT_MEMO) decryptedTextMemo.clear();
+    decryptedTextMemo.set(memoKey, plain);
+  }
+  return plain;
+}
+
+async function cachedDecryptPocket(uid: string, raw: string): Promise<string> {
+  if (!raw || !isEncryptedCiphertext(raw)) return raw || '';
+  const memoKey = `pocket:${uid}:${raw}`;
+  const hit = decryptedTextMemo.get(memoKey);
+  if (hit !== undefined) return hit;
+  const plain = await decryptPocketText(uid, raw);
+  if (plain !== 'Encrypted note' && plain !== 'Encrypted message') {
+    if (decryptedTextMemo.size >= MAX_DECRYPT_MEMO) decryptedTextMemo.clear();
+    decryptedTextMemo.set(memoKey, plain);
+  }
+  return plain;
+}
 
 const getChatCacheKey = (userA: string, userB: string) => {
   const sorted = [userA, userB].sort().join('_');
@@ -138,8 +199,11 @@ const batchFetchChatPartnerProfiles = async (
         );
         const foundIds = new Set<string>();
         snap.docs.forEach((docSnap) => {
-          const raw = docSnap.data() as User;
+          const raw = docSnap.data() as User & { e2eePublicKey?: JsonWebKey };
           const profile: User = { ...raw, uid: raw.uid || docSnap.id };
+          if (raw.e2eePublicKey) {
+            cachePartnerPublicKey(profile.uid, raw.e2eePublicKey);
+          }
           foundIds.add(profile.uid);
           partnerProfileCache.set(profile.uid, {
             profile,
@@ -424,14 +488,14 @@ async function migrateLegacyCreatorClubMessagesIfAdmin(
 }
 
 export const chatService = {
-  // In-memory + localStorage cache helpers for instant zero-latency WhatsApp-style loading
+  // In-memory + sealed localStorage cache helpers for instant zero-latency WhatsApp-style loading
   getCachedSessions(currentUserId: string): ChatSession[] {
     if (!currentUserId) return [];
     const mem = memorySessionsCache.get(currentUserId);
     if (mem) return mem;
     try {
       const saved = localStorage.getItem(`socialindia_chat_sessions_${currentUserId}`);
-      const parsed: ChatSession[] = saved ? JSON.parse(saved) : [];
+      const parsed = unsealLocalJson<ChatSession[]>(`sessions:${currentUserId}`, saved) || [];
       memorySessionsCache.set(currentUserId, parsed);
       return parsed;
     } catch {
@@ -448,8 +512,9 @@ export const chatService = {
         : s
     );
     const storageKey = `socialindia_chat_sessions_${currentUserId}`;
+    const sealed = sealLocalJson(`sessions:${currentUserId}`, compactForStorage);
     try {
-      localStorage.setItem(storageKey, JSON.stringify(compactForStorage));
+      localStorage.setItem(storageKey, sealed);
     } catch {
       try {
         for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -458,9 +523,9 @@ export const chatService = {
             localStorage.removeItem(k);
           }
         }
-        localStorage.setItem(storageKey, JSON.stringify(compactForStorage));
-      } catch (e) {
-        console.warn('Error saving chat sessions to cache:', e);
+        localStorage.setItem(storageKey, sealed);
+      } catch {
+        // Ignore storage quota limits
       }
     }
   },
@@ -472,7 +537,7 @@ export const chatService = {
     if (mem) return mem;
     try {
       const saved = localStorage.getItem(key);
-      const parsed: ChatMessage[] = saved ? JSON.parse(saved) : [];
+      const parsed = unsealLocalJson<ChatMessage[]>(key, saved) || [];
       memoryMessagesCache.set(key, parsed);
       return parsed;
     } catch {
@@ -483,12 +548,12 @@ export const chatService = {
   setCachedMessages(userA: string, userB: string, messages: ChatMessage[]): void {
     if (!userA || !userB) return;
     const key = getChatCacheKey(userA, userB);
-    // Keep up to 200 most recent messages in fast RAM cache and up to 80 in localStorage
+    // Keep up to 200 most recent messages in fast RAM cache and up to 80 in sealed localStorage
     const trimmedMemory = messages.slice(-200);
     memoryMessagesCache.set(key, trimmedMemory);
     const trimmedStorage = trimmedMemory.slice(-80);
     try {
-      localStorage.setItem(key, JSON.stringify(trimmedStorage));
+      localStorage.setItem(key, sealLocalJson(key, trimmedStorage));
     } catch {
       try {
         for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -497,7 +562,7 @@ export const chatService = {
             localStorage.removeItem(k);
           }
         }
-        localStorage.setItem(key, JSON.stringify(trimmedStorage.slice(-30)));
+        localStorage.setItem(key, sealLocalJson(key, trimmedStorage.slice(-30)));
       } catch {
         // Ignore storage quota limits; memory cache still serves instant navigation
       }
@@ -511,13 +576,18 @@ export const chatService = {
     try {
       const raw = localStorage.getItem(`socialindia_unread_map_${currentUserId}`);
       if (raw) {
-        const parsed = JSON.parse(raw) as { bySender?: Record<string, number>; total?: number };
-        const value = {
-          bySender: parsed?.bySender || {},
-          total: Number(parsed?.total || 0),
-        };
-        unreadCacheByUser.set(currentUserId, value);
-        return value;
+        const parsed = unsealLocalJson<{ bySender?: Record<string, number>; total?: number }>(
+          `unread:${currentUserId}`,
+          raw
+        );
+        if (parsed) {
+          const value = {
+            bySender: parsed?.bySender || {},
+            total: Number(parsed?.total || 0),
+          };
+          unreadCacheByUser.set(currentUserId, value);
+          return value;
+        }
       }
     } catch {}
     return { bySender: {}, total: 0 };
@@ -696,16 +766,33 @@ export const chatService = {
             existingCached.map((s): [string, ChatSession] => [s.userId, s])
           );
           legacySessions.forEach((s) => prevMap.set(s.userId, s));
-          directSessions.forEach((s) => {
-            const prev = prevMap.get(s.userId);
-            prevMap.set(s.userId, {
-              ...prev,
-              ...s,
-              lastMessage: s.lastMessage || prev?.lastMessage,
-              lastMessageTime: s.lastMessageTime || prev?.lastMessageTime,
-            });
-          });
-          groupSessions.forEach((s) => prevMap.set(s.userId, s));
+          await Promise.all(
+            directSessions.map(async (s) => {
+              const prev = prevMap.get(s.userId);
+              const rawPreview = s.lastMessage || '';
+              const decryptedPreview = rawPreview && isEncryptedCiphertext(rawPreview)
+                ? await cachedDecryptDirect(currentUserId, s.userId, rawPreview)
+                : rawPreview;
+              prevMap.set(s.userId, {
+                ...prev,
+                ...s,
+                lastMessage: decryptedPreview || prev?.lastMessage,
+                lastMessageTime: s.lastMessageTime || prev?.lastMessageTime,
+              });
+            })
+          );
+          await Promise.all(
+            groupSessions.map(async (s) => {
+              const rawPreview = s.lastMessage || '';
+              const decryptedPreview = rawPreview && isEncryptedCiphertext(rawPreview) && !isOfficialCreatorCommunity(s.userId)
+                ? await cachedDecryptGroup(s.userId, rawPreview)
+                : rawPreview;
+              prevMap.set(s.userId, {
+                ...s,
+                lastMessage: decryptedPreview || undefined,
+              });
+            })
+          );
           if (!prevMap.has(OFFICIAL_CREATOR_COMMUNITY_ID)) {
             prevMap.set(OFFICIAL_CREATOR_COMMUNITY_ID, buildOfficialCommunitySession(officialMeta));
           }
@@ -1036,161 +1123,170 @@ export const chatService = {
       where('participants', 'array-contains', currentUserId)
     );
 
+    void ensureUserE2EEIdentity(currentUserId);
+
     const unsubscribeConversations = onSnapshot(
       conversationsQuery,
       snapshot => {
-        try {
-          const nextConvGroups: ChatSession[] = [];
-          const nextDirectSessions: ChatSession[] = [];
-          const missingPartners: Array<{
-            partnerId: string;
-            lastMessage?: string;
-            lastMessageTime?: string;
-          }> = [];
-          const refreshPartners: Array<{
-            partnerId: string;
-            lastMessage?: string;
-            lastMessageTime?: string;
-          }> = [];
+        void (async () => {
+          try {
+            const nextConvGroups: ChatSession[] = [];
+            const nextDirectSessions: ChatSession[] = [];
+            const missingPartners: Array<{
+              partnerId: string;
+              lastMessage?: string;
+              lastMessageTime?: string;
+            }> = [];
+            const refreshPartners: Array<{
+              partnerId: string;
+              lastMessage?: string;
+              lastMessageTime?: string;
+            }> = [];
 
-          for (const conversationDoc of snapshot.docs) {
-            const data = conversationDoc.data();
-            const lastMessageTime = data.lastMessageAt?.toDate
-              ? data.lastMessageAt.toDate().toISOString()
-              : undefined;
+            for (const conversationDoc of snapshot.docs) {
+              const data = conversationDoc.data();
+              const lastMessageTime = data.lastMessageAt?.toDate
+                ? data.lastMessageAt.toDate().toISOString()
+                : undefined;
 
-            if (data.isGroup === true || conversationDoc.id.startsWith('grp_')) {
-              const participants = Array.isArray(data.participants) ? data.participants : [];
-              const createdBy = typeof data.createdBy === 'string' ? data.createdBy : '';
-              const adminIds = Array.isArray(data.adminIds) && data.adminIds.length > 0
-                ? data.adminIds
-                : (createdBy ? [createdBy] : (participants[0] ? [participants[0]] : []));
-              nextConvGroups.push({
-                userId: conversationDoc.id,
-                displayName: data.name || 'Group',
-                username: 'group',
-                photoURL: data.photoURL || undefined,
-                description: data.description || '',
-                createdBy,
-                adminIds,
-                isGroup: true,
-                participantIds: participants,
-                lastMessage: data.lastMessage || undefined,
-                lastMessageTime,
-                unreadCount: 0
-              });
-              continue;
-            }
+              if (data.isGroup === true || conversationDoc.id.startsWith('grp_')) {
+                const participants = Array.isArray(data.participants) ? data.participants : [];
+                const createdBy = typeof data.createdBy === 'string' ? data.createdBy : '';
+                const adminIds = Array.isArray(data.adminIds) && data.adminIds.length > 0
+                  ? data.adminIds
+                  : (createdBy ? [createdBy] : (participants[0] ? [participants[0]] : []));
+                const rawPreview = data.lastMessage || '';
+                const decryptedPreview = rawPreview && isEncryptedCiphertext(rawPreview) && !isOfficialCreatorCommunity(conversationDoc.id)
+                  ? await cachedDecryptGroup(conversationDoc.id, rawPreview)
+                  : rawPreview;
+                nextConvGroups.push({
+                  userId: conversationDoc.id,
+                  displayName: data.name || 'Group',
+                  username: 'group',
+                  photoURL: data.photoURL || undefined,
+                  description: data.description || '',
+                  createdBy,
+                  adminIds,
+                  isGroup: true,
+                  participantIds: participants,
+                  lastMessage: decryptedPreview || undefined,
+                  lastMessageTime,
+                  unreadCount: 0
+                });
+                continue;
+              }
 
-            const partnerId = (data.participants || []).find(
-              (uid: string) => uid !== currentUserId
-            );
-            if (!partnerId) continue;
-            seenConvPartnerIds.add(partnerId);
-
-            const cachedUser = getCachedChatPartnerProfile(partnerId);
-            const cachedProfile = cachedUser || cachedByUid.get(partnerId);
-            if (cachedProfile) {
-              const session = toChatSessionFromProfile(
-                partnerId,
-                cachedProfile,
-                data.lastMessage || undefined,
-                lastMessageTime
+              const partnerId = (data.participants || []).find(
+                (uid: string) => uid !== currentUserId
               );
-              cachedByUid.set(partnerId, session);
-              nextDirectSessions.push(session);
+              if (!partnerId) continue;
+              seenConvPartnerIds.add(partnerId);
 
-              // Refresh stale cached partner profiles at most once per TTL window so verification/Pro updates appear without hammering Firestore
-              const lastFreshAt = partnerFreshRefreshAt.get(partnerId) || 0;
-              const isStale = Date.now() - lastFreshAt > PARTNER_CACHE_TTL_MS;
-              if (isStale && (!cachedUser || !session.isVerified)) {
-                partnerFreshRefreshAt.set(partnerId, Date.now());
-                refreshPartners.push({
+              const rawPreview = data.lastMessage || '';
+              const decryptedPreview = rawPreview && isEncryptedCiphertext(rawPreview)
+                ? await cachedDecryptDirect(currentUserId, partnerId, rawPreview)
+                : rawPreview;
+
+              const cachedUser = getCachedChatPartnerProfile(partnerId);
+              const cachedProfile = cachedUser || cachedByUid.get(partnerId);
+              if (cachedProfile) {
+                const session = toChatSessionFromProfile(
                   partnerId,
-                  lastMessage: data.lastMessage || undefined,
+                  cachedProfile,
+                  decryptedPreview || undefined,
+                  lastMessageTime
+                );
+                cachedByUid.set(partnerId, session);
+                nextDirectSessions.push(session);
+
+                const lastFreshAt = partnerFreshRefreshAt.get(partnerId) || 0;
+                const isStale = Date.now() - lastFreshAt > PARTNER_CACHE_TTL_MS;
+                if (isStale && (!cachedUser || !session.isVerified)) {
+                  partnerFreshRefreshAt.set(partnerId, Date.now());
+                  refreshPartners.push({
+                    partnerId,
+                    lastMessage: decryptedPreview || undefined,
+                    lastMessageTime
+                  });
+                }
+              } else {
+                missingPartners.push({
+                  partnerId,
+                  lastMessage: decryptedPreview || undefined,
                   lastMessageTime
                 });
               }
-            } else {
-              missingPartners.push({
-                partnerId,
-                lastMessage: data.lastMessage || undefined,
-                lastMessageTime
-              });
             }
+
+            if (unsubscribed) return;
+            convGroupSessions = nextConvGroups;
+            directSessions = nextDirectSessions;
+            publishSessions();
+
+            if (missingPartners.length > 0) {
+              batchFetchChatPartnerProfiles(
+                missingPartners.map(item => item.partnerId),
+                false
+              ).then(fetchedMap => {
+                if (unsubscribed) return;
+                const resolved: ChatSession[] = [];
+                missingPartners.forEach(item => {
+                  const profile = fetchedMap.get(item.partnerId);
+                  if (!profile) return;
+                  const session = toChatSessionFromProfile(
+                    item.partnerId,
+                    profile,
+                    item.lastMessage,
+                    item.lastMessageTime
+                  );
+                  cachedByUid.set(item.partnerId, session);
+                  resolved.push(session);
+                });
+                if (resolved.length > 0) {
+                  const map = new Map(directSessions.map(s => [s.userId, s]));
+                  resolved.forEach(s => map.set(s.userId, s));
+                  directSessions = [...map.values()];
+                  publishSessions();
+                }
+              }).catch(() => {});
+            }
+
+            if (refreshPartners.length > 0) {
+              batchFetchChatPartnerProfiles(
+                refreshPartners.map(item => item.partnerId),
+                true
+              ).then(fetchedMap => {
+                if (unsubscribed) return;
+                const resolved: ChatSession[] = [];
+                refreshPartners.forEach(item => {
+                  const profile = fetchedMap.get(item.partnerId);
+                  if (!profile) return;
+                  const session = toChatSessionFromProfile(
+                    item.partnerId,
+                    profile,
+                    item.lastMessage,
+                    item.lastMessageTime
+                  );
+                  cachedByUid.set(item.partnerId, session);
+                  resolved.push(session);
+                });
+                if (resolved.length > 0) {
+                  const map = new Map(directSessions.map(s => [s.userId, s]));
+                  resolved.forEach(s => map.set(s.userId, s));
+                  directSessions = [...map.values()];
+                  publishSessions();
+                }
+              }).catch(() => {});
+            }
+
+            runLegacyDiscoveryOnce();
+          } catch {
+            directSessions = this.getCachedSessions(currentUserId).filter(session => !session.isGroup && !session.isPocket);
+            publishSessions();
           }
-
-          convGroupSessions = nextConvGroups;
-          directSessions = nextDirectSessions;
-          // Publish immediately with cached/known profiles so UI never stalls
-          publishSessions();
-
-          // Fetch uncached & stale partner profiles via single batched 'in' query (~100ms total)
-          if (missingPartners.length > 0) {
-            batchFetchChatPartnerProfiles(
-              missingPartners.map(item => item.partnerId),
-              false
-            ).then(fetchedMap => {
-              if (unsubscribed) return;
-              const resolved: ChatSession[] = [];
-              missingPartners.forEach(item => {
-                const profile = fetchedMap.get(item.partnerId);
-                if (!profile) return;
-                const session = toChatSessionFromProfile(
-                  item.partnerId,
-                  profile,
-                  item.lastMessage,
-                  item.lastMessageTime
-                );
-                cachedByUid.set(item.partnerId, session);
-                resolved.push(session);
-              });
-              if (resolved.length > 0) {
-                const map = new Map(directSessions.map(s => [s.userId, s]));
-                resolved.forEach(s => map.set(s.userId, s));
-                directSessions = [...map.values()];
-                publishSessions();
-              }
-            }).catch(() => {});
-          }
-
-          if (refreshPartners.length > 0) {
-            batchFetchChatPartnerProfiles(
-              refreshPartners.map(item => item.partnerId),
-              true
-            ).then(fetchedMap => {
-              if (unsubscribed) return;
-              const resolved: ChatSession[] = [];
-              refreshPartners.forEach(item => {
-                const profile = fetchedMap.get(item.partnerId);
-                if (!profile) return;
-                const session = toChatSessionFromProfile(
-                  item.partnerId,
-                  profile,
-                  item.lastMessage,
-                  item.lastMessageTime
-                );
-                cachedByUid.set(item.partnerId, session);
-                resolved.push(session);
-              });
-              if (resolved.length > 0) {
-                const map = new Map(directSessions.map(s => [s.userId, s]));
-                resolved.forEach(s => map.set(s.userId, s));
-                directSessions = [...map.values()];
-                publishSessions();
-              }
-            }).catch(() => {});
-          }
-
-          runLegacyDiscoveryOnce();
-        } catch (error) {
-          console.error('Conversation listener processing failed:', error);
-          directSessions = this.getCachedSessions(currentUserId).filter(session => !session.isGroup && !session.isPocket);
-          publishSessions();
-        }
+        })();
       },
-      error => {
-        console.error('Conversation listener failed:', error);
+      () => {
         directSessions = this.getCachedSessions(currentUserId).filter(session => !session.isGroup && !session.isPocket);
         publishSessions();
       }
@@ -1203,39 +1299,46 @@ export const chatService = {
     const unsubscribeGroups = onSnapshot(
       groupsQuery,
       snapshot => {
-        try {
-          dedicatedGroupSessions = snapshot.docs.map(groupDoc => {
-            const data = groupDoc.data();
-            const lastMessageTime = data.lastMessageAt?.toDate
-              ? data.lastMessageAt.toDate().toISOString()
-              : undefined;
-            const participants = Array.isArray(data.participants) ? data.participants : [];
-            const createdBy = typeof data.createdBy === 'string' ? data.createdBy : '';
-            const adminIds = Array.isArray(data.adminIds) && data.adminIds.length > 0
-              ? data.adminIds
-              : (createdBy ? [createdBy] : (participants[0] ? [participants[0]] : []));
-            return {
-              userId: groupDoc.id,
-              displayName: data.name || 'Group',
-              username: 'group',
-              photoURL: data.photoURL || undefined,
-              description: data.description || '',
-              createdBy,
-              adminIds,
-              isGroup: true,
-              participantIds: participants,
-              lastMessage: data.lastMessage || undefined,
-              lastMessageTime,
-              unreadCount: 0
-            };
-          });
-          publishSessions();
-        } catch (error) {
-          console.error('Group conversation listener processing failed:', error);
-        }
+        void (async () => {
+          try {
+            const nextGroups = await Promise.all(
+              snapshot.docs.map(async groupDoc => {
+                const data = groupDoc.data();
+                const lastMessageTime = data.lastMessageAt?.toDate
+                  ? data.lastMessageAt.toDate().toISOString()
+                  : undefined;
+                const participants = Array.isArray(data.participants) ? data.participants : [];
+                const createdBy = typeof data.createdBy === 'string' ? data.createdBy : '';
+                const adminIds = Array.isArray(data.adminIds) && data.adminIds.length > 0
+                  ? data.adminIds
+                  : (createdBy ? [createdBy] : (participants[0] ? [participants[0]] : []));
+                const rawPreview = data.lastMessage || '';
+                const decryptedPreview = rawPreview && isEncryptedCiphertext(rawPreview)
+                  ? await cachedDecryptGroup(groupDoc.id, rawPreview)
+                  : rawPreview;
+                return {
+                  userId: groupDoc.id,
+                  displayName: data.name || 'Group',
+                  username: 'group',
+                  photoURL: data.photoURL || undefined,
+                  description: data.description || '',
+                  createdBy,
+                  adminIds,
+                  isGroup: true,
+                  participantIds: participants,
+                  lastMessage: decryptedPreview || undefined,
+                  lastMessageTime,
+                  unreadCount: 0
+                };
+              })
+            );
+            if (unsubscribed) return;
+            dedicatedGroupSessions = nextGroups;
+            publishSessions();
+          } catch {}
+        })();
       },
-      error => {
-        console.warn('GroupChats listener notice, using conversations storage:', error);
+      () => {
         dedicatedGroupSessions = [];
       }
     );
@@ -1488,6 +1591,10 @@ export const chatService = {
       ? data.lastMessageAt.toDate().toISOString()
       : undefined;
 
+    const decryptedLastMessage = typeof data.lastMessage === 'string' && data.lastMessage
+      ? await cachedDecryptGroup(groupId, data.lastMessage)
+      : undefined;
+
     return {
       group: {
         userId: groupId,
@@ -1499,7 +1606,7 @@ export const chatService = {
         adminIds,
         isGroup: true,
         participantIds,
-        lastMessage: data.lastMessage || undefined,
+        lastMessage: decryptedLastMessage,
         lastMessageTime,
         unreadCount: 0
       },
@@ -1719,32 +1826,47 @@ export const chatService = {
   listenToGroupMessages(groupId: string, callback: (messages: ChatMessage[]) => void, cacheOwnerId: string) {
     let unsubscribed = false;
     let activeUnsubscribe: (() => void) | null = null;
+    const isPublicOfficial = isOfficialCreatorCommunity(groupId);
 
-    const mapSnapshot = (snapshot: any): ChatMessage[] =>
-      snapshot.docs.map((messageDoc: any) => {
-        const data = messageDoc.data();
-        return {
-          id: messageDoc.id,
-          senderId: data.senderId,
-          senderDisplayName: data.senderDisplayName || '',
-          receiverId: groupId,
-          groupId,
-          text: data.text || '',
-          mediaUrl: data.mediaUrl || undefined,
-          mediaType: data.mediaType || undefined,
-          ...(typeof data.mediaDuration === 'number' ? { mediaDuration: data.mediaDuration } : {}),
-          ...(Array.isArray(data.waveform) ? { waveform: data.waveform } : {}),
-          replyTo: data.replyTo || undefined,
-          ...(data.clientTempId ? { clientTempId: String(data.clientTempId) } : {}),
-          createdAt: data.createdAt?.toDate
-            ? data.createdAt.toDate().toISOString()
-            : data.createdAt || new Date().toISOString(),
-          editedAt: data.editedAt?.toDate
-            ? data.editedAt.toDate().toISOString()
-            : data.editedAt || undefined,
-          read: false
-        } as ChatMessage;
-      });
+    const mapAndDecryptSnapshot = async (snapshot: any): Promise<ChatMessage[]> => {
+      return Promise.all(
+        snapshot.docs.map(async (messageDoc: any) => {
+          const data = messageDoc.data();
+          const rawText = data.text || '';
+          const decryptedText = isPublicOfficial
+            ? rawText
+            : await cachedDecryptGroup(groupId, rawText);
+          let decryptedReply = data.replyTo || undefined;
+          if (decryptedReply && decryptedReply.text && !isPublicOfficial && isEncryptedCiphertext(decryptedReply.text)) {
+            decryptedReply = {
+              ...decryptedReply,
+              text: await cachedDecryptGroup(groupId, decryptedReply.text),
+            };
+          }
+          return {
+            id: messageDoc.id,
+            senderId: data.senderId,
+            senderDisplayName: data.senderDisplayName || '',
+            receiverId: groupId,
+            groupId,
+            text: decryptedText,
+            mediaUrl: data.mediaUrl || undefined,
+            mediaType: data.mediaType || undefined,
+            ...(typeof data.mediaDuration === 'number' ? { mediaDuration: data.mediaDuration } : {}),
+            ...(Array.isArray(data.waveform) ? { waveform: data.waveform } : {}),
+            replyTo: decryptedReply,
+            ...(data.clientTempId ? { clientTempId: String(data.clientTempId) } : {}),
+            createdAt: data.createdAt?.toDate
+              ? data.createdAt.toDate().toISOString()
+              : data.createdAt || new Date().toISOString(),
+            editedAt: data.editedAt?.toDate
+              ? data.editedAt.toDate().toISOString()
+              : data.editedAt || undefined,
+            read: false
+          } as ChatMessage;
+        })
+      );
+    };
 
     let checkedLegacyFallback = false;
 
@@ -1758,29 +1880,33 @@ export const chatService = {
       activeUnsubscribe = onSnapshot(
         messagesQuery,
         snapshot => {
-          const mapped = mapSnapshot(snapshot).reverse();
-          if (mapped.length === 0 && isOfficialCreatorCommunity(groupId) && !checkedLegacyFallback) {
-            checkedLegacyFallback = true;
-            void findLegacyCreatorClubDoc().then(async (legacy) => {
-              if (unsubscribed || !legacy) return;
-              void migrateLegacyCreatorClubMessagesIfAdmin(cacheOwnerId, legacy.id);
-              try {
-                const legacySnap = await getDocs(
-                  query(
-                    collection(db, 'conversations', legacy.id, 'messages'),
-                    orderBy('createdAt', 'desc'),
-                    limit(150)
-                  )
-                );
-                if (unsubscribed || legacySnap.empty) return;
-                const legacyMsgs = mapSnapshot(legacySnap).reverse();
-                this.setCachedMessages(cacheOwnerId, groupId, legacyMsgs);
-                callback(legacyMsgs);
-              } catch {}
-            });
-          }
-          this.setCachedMessages(cacheOwnerId, groupId, mapped);
-          callback(mapped);
+          void (async () => {
+            const mapped = (await mapAndDecryptSnapshot(snapshot)).reverse();
+            if (unsubscribed) return;
+            if (mapped.length === 0 && isPublicOfficial && !checkedLegacyFallback) {
+              checkedLegacyFallback = true;
+              void findLegacyCreatorClubDoc().then(async (legacy) => {
+                if (unsubscribed || !legacy) return;
+                void migrateLegacyCreatorClubMessagesIfAdmin(cacheOwnerId, legacy.id);
+                try {
+                  const legacySnap = await getDocs(
+                    query(
+                      collection(db, 'conversations', legacy.id, 'messages'),
+                      orderBy('createdAt', 'desc'),
+                      limit(150)
+                    )
+                  );
+                  if (unsubscribed || legacySnap.empty) return;
+                  const legacyMsgs = (await mapAndDecryptSnapshot(legacySnap)).reverse();
+                  if (unsubscribed) return;
+                  this.setCachedMessages(cacheOwnerId, groupId, legacyMsgs);
+                  callback(legacyMsgs);
+                } catch {}
+              });
+            }
+            this.setCachedMessages(cacheOwnerId, groupId, mapped);
+            callback(mapped);
+          })();
         },
         error => {
           if (colName === 'groupChats' && isPermissionDeniedError(error)) {
@@ -1788,7 +1914,6 @@ export const chatService = {
             attachCollectionListener('conversations');
             return;
           }
-          console.error(`Group message listener failed for ${groupId}:`, error);
           callback(this.getCachedMessages(cacheOwnerId, groupId));
         }
       );
@@ -1816,7 +1941,8 @@ export const chatService = {
     const trimmedText = text.trim();
     if (!trimmedText && !mediaUrl) return '';
 
-    if (isOfficialCreatorCommunity(groupId)) {
+    const isPublicOfficial = isOfficialCreatorCommunity(groupId);
+    if (isPublicOfficial) {
       await ensureOfficialCreatorCommunityDoc();
       const allowed = await isActorOfficialCommunityAdmin(senderId);
       if (!allowed) {
@@ -1824,10 +1950,22 @@ export const chatService = {
       }
     }
 
+    const storedText = (!isPublicOfficial && trimmedText)
+      ? await encryptGroupText(groupId, trimmedText)
+      : trimmedText;
+
+    let storedReplyTo = replyTo;
+    if (replyTo && !isPublicOfficial && replyTo.text) {
+      storedReplyTo = {
+        ...replyTo,
+        text: await encryptGroupText(groupId, replyTo.text),
+      };
+    }
+
     const payload: Record<string, unknown> = {
       senderId,
       senderDisplayName,
-      text: trimmedText,
+      text: storedText,
       createdAt: Timestamp.now()
     };
     if (mediaUrl) payload.mediaUrl = mediaUrl;
@@ -1836,7 +1974,7 @@ export const chatService = {
       payload.mediaDuration = audioMeta.duration;
       payload.waveform = audioMeta.waveform;
     }
-    if (replyTo) payload.replyTo = replyTo;
+    if (storedReplyTo) payload.replyTo = storedReplyTo;
     if (clientTempId) payload.clientTempId = clientTempId;
 
     const sendToCollection = async (colName: 'conversations' | 'groupChats'): Promise<string> => {
@@ -1850,14 +1988,14 @@ export const chatService = {
           : mediaType === 'sticker' ? '🌟 Sticker'
           : mediaType === 'gif' ? '🎞️ GIF'
           : 'Attachment';
+        const plainPreview = trimmedText || mediaLabel;
+        const storedPreview = isPublicOfficial ? plainPreview : await encryptGroupText(groupId, plainPreview);
         await updateDoc(doc(db, colName, groupId), {
-          lastMessage: trimmedText || mediaLabel,
+          lastMessage: storedPreview,
           lastMessageAt: Timestamp.now(),
           updatedAt: Timestamp.now()
         });
-      } catch (error) {
-        console.error('Group message sent, but group preview update failed:', error);
-      }
+      } catch {}
       return messageRef.id;
     };
 
@@ -1880,25 +2018,38 @@ export const chatService = {
     let fallbackMessages: ChatMessage[] = [];
     let subcollectionMessages: ChatMessage[] = [];
 
-    const normalizeStoredPocketMsg = (raw: any): ChatMessage => ({
-      id: String(raw?.id || `pocket_${Date.now()}`),
-      senderId: userId,
-      receiverId: userId,
-      text: raw?.text || '',
-      mediaUrl: raw?.mediaUrl || undefined,
-      mediaType: raw?.mediaType || undefined,
-      ...(typeof raw?.mediaDuration === 'number' ? { mediaDuration: raw.mediaDuration } : {}),
-      ...(Array.isArray(raw?.waveform) ? { waveform: raw.waveform } : {}),
-      replyTo: raw?.replyTo || undefined,
-      createdAt: raw?.createdAt?.toDate
-        ? raw.createdAt.toDate().toISOString()
-        : raw?.createdAt || new Date().toISOString(),
-      editedAt: raw?.editedAt?.toDate
-        ? raw.editedAt.toDate().toISOString()
-        : raw?.editedAt || undefined,
-      ...(raw?.clientTempId ? { clientTempId: String(raw.clientTempId) } : {}),
-      read: true
-    });
+    const normalizeStoredPocketMsg = async (raw: any): Promise<ChatMessage> => {
+      const rawText = raw?.text || '';
+      const decryptedText = isEncryptedCiphertext(rawText)
+        ? await cachedDecryptPocket(userId, rawText)
+        : rawText;
+      let decryptedReply = raw?.replyTo || undefined;
+      if (decryptedReply && decryptedReply.text && isEncryptedCiphertext(decryptedReply.text)) {
+        decryptedReply = {
+          ...decryptedReply,
+          text: await cachedDecryptPocket(userId, decryptedReply.text),
+        };
+      }
+      return {
+        id: String(raw?.id || `pocket_${Date.now()}`),
+        senderId: userId,
+        receiverId: userId,
+        text: decryptedText,
+        mediaUrl: raw?.mediaUrl || undefined,
+        mediaType: raw?.mediaType || undefined,
+        ...(typeof raw?.mediaDuration === 'number' ? { mediaDuration: raw.mediaDuration } : {}),
+        ...(Array.isArray(raw?.waveform) ? { waveform: raw.waveform } : {}),
+        replyTo: decryptedReply,
+        createdAt: raw?.createdAt?.toDate
+          ? raw.createdAt.toDate().toISOString()
+          : raw?.createdAt || new Date().toISOString(),
+        editedAt: raw?.editedAt?.toDate
+          ? raw.editedAt.toDate().toISOString()
+          : raw?.editedAt || undefined,
+        ...(raw?.clientTempId ? { clientTempId: String(raw.clientTempId) } : {}),
+        read: true
+      };
+    };
 
     const publishMerged = (fromSubcollection: boolean) => {
       if (unsubscribed) return;
@@ -1919,14 +2070,15 @@ export const chatService = {
       activeUnsubscribe = onSnapshot(
         privatePocketRef,
         snapshot => {
-          const rawList = snapshot.exists() && Array.isArray(snapshot.data()?.messages)
-            ? snapshot.data().messages
-            : [];
-          fallbackMessages = rawList.map(normalizeStoredPocketMsg);
-          publishMerged(false);
+          void (async () => {
+            const rawList = snapshot.exists() && Array.isArray(snapshot.data()?.messages)
+              ? snapshot.data().messages
+              : [];
+            fallbackMessages = await Promise.all(rawList.map(normalizeStoredPocketMsg));
+            publishMerged(false);
+          })();
         },
-        err => {
-          console.error('Pocket fallback listener failed:', err);
+        () => {
           if (!unsubscribed) {
             callback(this.getCachedMessages(userId, pocketKey));
           }
@@ -1936,10 +2088,10 @@ export const chatService = {
 
     // Preload any messages stored in the private pocket doc so they stay visible across rule states
     getDoc(privatePocketRef)
-      .then(snap => {
+      .then(async snap => {
         if (unsubscribed) return;
         if (snap.exists() && Array.isArray(snap.data()?.messages)) {
-          fallbackMessages = snap.data().messages.map(normalizeStoredPocketMsg);
+          fallbackMessages = await Promise.all(snap.data().messages.map(normalizeStoredPocketMsg));
           if (fallbackMessages.length > 0 && subcollectionMessages.length === 0) {
             publishMerged(false);
           }
@@ -1955,14 +2107,19 @@ export const chatService = {
     const subUnsub = onSnapshot(
       messagesQuery,
       snapshot => {
-        subcollectionMessages = snapshot.docs.map(messageDoc => {
-          const data = messageDoc.data();
-          return normalizeStoredPocketMsg({ id: messageDoc.id, ...data });
-        }).reverse();
-        publishMerged(true);
+        void (async () => {
+          const decoded = await Promise.all(
+            snapshot.docs.map(messageDoc => {
+              const data = messageDoc.data();
+              return normalizeStoredPocketMsg({ id: messageDoc.id, ...data });
+            })
+          );
+          if (unsubscribed) return;
+          subcollectionMessages = decoded.reverse();
+          publishMerged(true);
+        })();
       },
-      error => {
-        console.warn('Pocket subcollection listener failed, using private pocket storage:', error);
+      () => {
         subUnsub();
         startPrivateDocListener();
       }
@@ -2000,8 +2157,18 @@ export const chatService = {
         }
       : undefined;
 
+    const storedText = trimmedText ? await encryptPocketText(userId, trimmedText) : '';
+    const storedReplyTo: ChatMessage['replyTo'] | undefined = replyTo
+      ? {
+          messageId: replyTo.messageId,
+          senderId: replyTo.senderId,
+          text: replyTo.text ? await encryptPocketText(userId, replyTo.text) : '',
+          ...(replyTo.mediaType !== undefined ? { mediaType: replyTo.mediaType } : {})
+        }
+      : undefined;
+
     const payload: Record<string, unknown> = {
-      text: trimmedText,
+      text: storedText,
       createdAt: Timestamp.now()
     };
     if (mediaUrl) payload.mediaUrl = mediaUrl;
@@ -2010,7 +2177,7 @@ export const chatService = {
       payload.mediaDuration = audioMeta.duration;
       payload.waveform = audioMeta.waveform;
     }
-    if (cleanReplyTo) payload.replyTo = cleanReplyTo;
+    if (storedReplyTo) payload.replyTo = storedReplyTo;
     if (clientTempId) payload.clientTempId = clientTempId;
 
     const nowIso = new Date().toISOString();
@@ -2035,8 +2202,7 @@ export const chatService = {
         this.setCachedMessages(userId, pocketKey, [...existing, buildPocketMsg(messageRef.id)]);
       }
       return messageRef.id;
-    } catch (subErr) {
-      console.warn('Pocket subcollection write failed, saving to private pocket doc:', subErr);
+    } catch {
       const privatePocketRef = doc(db, 'users', userId, 'private', 'pocket');
       let existingMessages: ChatMessage[] = [];
       try {
@@ -2051,18 +2217,23 @@ export const chatService = {
       }
 
       const newId = `pocket_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      const newMsg = buildPocketMsg(newId);
-      const nextMessages = [...existingMessages, newMsg].slice(-500);
+      const encryptedStorageMsg: ChatMessage = {
+        ...buildPocketMsg(newId),
+        text: storedText,
+        ...(storedReplyTo ? { replyTo: storedReplyTo } : {}),
+      };
+      const nextRemoteMessages = [...existingMessages, encryptedStorageMsg].slice(-500);
 
       await setDoc(
         privatePocketRef,
         {
-          messages: nextMessages,
+          messages: nextRemoteMessages,
           updatedAt: Timestamp.now()
         },
         { merge: true }
       );
-      this.setCachedMessages(userId, pocketKey, nextMessages);
+      const decryptedLocal = [...this.getCachedMessages(userId, pocketKey).filter(m => !m.id.startsWith('temp_')), buildPocketMsg(newId)].slice(-500);
+      this.setCachedMessages(userId, pocketKey, decryptedLocal);
       return newId;
     }
   },
@@ -2070,10 +2241,12 @@ export const chatService = {
   async editGroupMessage(groupId: string, messageId: string, senderId: string, text: string): Promise<string> {
     const trimmedText = text.trim();
     if (!trimmedText) throw new Error('Message text cannot be empty.');
-    if (isOfficialCreatorCommunity(groupId)) {
+    const isPublicOfficial = isOfficialCreatorCommunity(groupId);
+    if (isPublicOfficial) {
       const allowed = await isActorOfficialCommunityAdmin(senderId);
       if (!allowed) throw new Error('Only SocialIndia admin can edit messages in this community.');
     }
+    const storedText = isPublicOfficial ? trimmedText : await encryptGroupText(groupId, trimmedText);
     const colName = groupId.startsWith('grp_') ? 'conversations' : 'groupChats';
     const tryEdit = async (targetCol: 'conversations' | 'groupChats') => {
       const messageRef = doc(db, targetCol, groupId, 'messages', messageId);
@@ -2082,7 +2255,7 @@ export const chatService = {
         throw new Error('You can only edit your own messages.');
       }
       const editedAt = Timestamp.now();
-      await updateDoc(messageRef, { text: trimmedText, editedAt });
+      await updateDoc(messageRef, { text: storedText, editedAt });
       return editedAt.toDate().toISOString();
     };
     try {
@@ -2126,11 +2299,12 @@ export const chatService = {
     const editedAt = Timestamp.now();
     const editedAtIso = editedAt.toDate().toISOString();
     const pocketKey = `pocket_${userId}`;
+    const storedText = await encryptPocketText(userId, trimmedText);
 
     if (!messageId.startsWith('pocket_')) {
       try {
         await updateDoc(doc(db, 'users', userId, 'pocketMessages', messageId), {
-          text: trimmedText,
+          text: storedText,
           editedAt
         });
         const cached = this.getCachedMessages(userId, pocketKey).map(m =>
@@ -2138,9 +2312,7 @@ export const chatService = {
         );
         this.setCachedMessages(userId, pocketKey, cached);
         return editedAtIso;
-      } catch (err) {
-        console.warn('Pocket subcollection edit failed, trying private pocket doc:', err);
-      }
+      } catch {}
     }
 
     const privatePocketRef = doc(db, 'users', userId, 'private', 'pocket');
@@ -2148,11 +2320,14 @@ export const chatService = {
     const currentList: ChatMessage[] = snap.exists() && Array.isArray(snap.data()?.messages)
       ? snap.data().messages
       : this.getCachedMessages(userId, pocketKey);
-    const nextList = currentList.map(m =>
+    const nextRemoteList = currentList.map(m =>
+      m.id === messageId ? { ...m, text: storedText, editedAt: editedAtIso } : m
+    );
+    await setDoc(privatePocketRef, { messages: nextRemoteList, updatedAt: editedAt }, { merge: true });
+    const nextLocalList = this.getCachedMessages(userId, pocketKey).map(m =>
       m.id === messageId ? { ...m, text: trimmedText, editedAt: editedAtIso } : m
     );
-    await setDoc(privatePocketRef, { messages: nextList, updatedAt: editedAt }, { merge: true });
-    this.setCachedMessages(userId, pocketKey, nextList);
+    this.setCachedMessages(userId, pocketKey, nextLocalList);
     return editedAtIso;
   },
 
@@ -2227,11 +2402,23 @@ export const chatService = {
       read: false
     };
 
+    const partnerPub = await getPartnerPublicKey(receiverId).catch(() => null);
+    const encryptedText = trimmedText
+      ? await encryptDirectText(senderId, receiverId, trimmedText, partnerPub)
+      : '';
+    let storedReplyTo = replyTo;
+    if (replyTo && replyTo.text) {
+      storedReplyTo = {
+        ...replyTo,
+        text: await encryptDirectText(senderId, receiverId, replyTo.text, partnerPub),
+      };
+    }
+
     const messagesCol = collection(db, 'chats');
     const docPayload: any = {
       senderId,
       receiverId,
-      text: trimmedText,
+      text: encryptedText,
       createdAt: Timestamp.now(),
       read: false
     };
@@ -2242,35 +2429,34 @@ export const chatService = {
       docPayload.mediaDuration = audioMeta.duration;
       docPayload.waveform = audioMeta.waveform;
     }
-    if (replyTo) docPayload.replyTo = replyTo;
+    if (storedReplyTo) docPayload.replyTo = storedReplyTo;
     if (clientTempId) docPayload.clientTempId = clientTempId;
 
     try {
       const docRef = await addDoc(messagesCol, docPayload);
 
-      // Update the inbox preview without treating a preview failure
-      // as a failed message delivery.
+      // Update the inbox preview with end-to-end encrypted preview
       try {
         const participants = [senderId, receiverId].sort();
+        const plainPreview = trimmedText || (
+          mediaType === 'image' ? '📷 Photo' :
+          mediaType === 'video' ? '🎥 Video' :
+          mediaType === 'audio' ? '🎤 Voice message' :
+          mediaType === 'sticker' ? '🌟 Sticker' :
+          mediaType === 'gif' ? '🎞️ GIF' : 'Attachment'
+        );
+        const encryptedPreview = await encryptDirectText(senderId, receiverId, plainPreview, partnerPub);
         await setDoc(
           doc(db, 'conversations', getConversationId(senderId, receiverId)),
           {
             participants,
-            lastMessage: trimmedText || (
-              mediaType === 'image' ? '📷 Photo' :
-              mediaType === 'video' ? '🎥 Video' :
-              mediaType === 'audio' ? '🎤 Voice message' :
-              mediaType === 'sticker' ? '🌟 Sticker' :
-              mediaType === 'gif' ? '🎞️ GIF' : 'Attachment'
-            ),
+            lastMessage: encryptedPreview,
             lastMessageAt: Timestamp.now(),
             updatedAt: Timestamp.now()
           },
           { merge: true }
         );
-      } catch (conversationError) {
-        console.error('Message sent, but inbox preview update failed:', conversationError);
-      }
+      } catch {}
 
       const savedMessage: ChatMessage = {
         ...newMsg,
@@ -2288,12 +2474,11 @@ export const chatService = {
 
       return docRef.id;
     } catch (err) {
-      console.error('Firestore sendMessage failed:', err);
       throw err;
     }
   },
 
-  // Listen only to messages exchanged between the selected two users.
+  // Listen only to messages exchanged between the selected two users (decrypted via E2EE).
   listenToMessages(userA: string, userB: string, callback: (messages: ChatMessage[]) => void) {
     const messagesCol = collection(db, 'chats');
     const cachedMsgs = this.getCachedMessages(userA, userB).filter(m => !m.id.startsWith('temp_'));
@@ -2302,8 +2487,13 @@ export const chatService = {
       [`${userB}_${userA}`, cachedMsgs.filter(m => m.senderId === userB && m.receiverId === userA)],
     ]);
     const syncedPairs = new Set<string>();
+    let disposed = false;
+
+    void ensureUserE2EEIdentity(userA);
+    const partnerPubPromise = getPartnerPublicKey(userB);
 
     const publishMessages = (persistCache: boolean) => {
+      if (disposed) return;
       const merged = [...messagesByPair.values()]
         .flat()
         .sort((a, b) => {
@@ -2333,48 +2523,65 @@ export const chatService = {
       return onSnapshot(
         q,
         snapshot => {
-          const mapped = snapshot.docs.map(d => {
-            const data = d.data();
-            const createdAt = data.createdAt?.toDate
-              ? data.createdAt.toDate().toISOString()
-              : data.createdAt || new Date().toISOString();
+          void (async () => {
+            const partnerPub = await partnerPubPromise.catch(() => null);
+            const mapped = await Promise.all(
+              snapshot.docs.map(async d => {
+                const data = d.data();
+                const createdAt = data.createdAt?.toDate
+                  ? data.createdAt.toDate().toISOString()
+                  : data.createdAt || new Date().toISOString();
 
-            return {
-              id: d.id,
-              senderId: data.senderId,
-              receiverId: data.receiverId,
-              text: data.text || '',
-              mediaUrl: data.mediaUrl || undefined,
-              mediaType: data.mediaType || undefined,
-              ...(typeof data.mediaDuration === 'number' ? { mediaDuration: data.mediaDuration } : {}),
-              ...(Array.isArray(data.waveform) ? { waveform: data.waveform } : {}),
-              replyTo: data.replyTo || undefined,
-              ...(data.clientTempId ? { clientTempId: String(data.clientTempId) } : {}),
-              createdAt,
-              editedAt: data.editedAt?.toDate
-                ? data.editedAt.toDate().toISOString()
-                : data.editedAt || undefined,
-              read: Boolean(data.read)
-            } as ChatMessage;
-          });
+                const rawText = data.text || '';
+                const decryptedText = isEncryptedCiphertext(rawText)
+                  ? await cachedDecryptDirect(userA, userB, rawText, partnerPub)
+                  : rawText;
 
-          // Avoid wiping localStorage-cached messages with an empty fromCache snapshot before server responds
-          if (snapshot.metadata.fromCache && mapped.length === 0 && (messagesByPair.get(pairKey)?.length || 0) > 0) {
-            return;
-          }
+                let decryptedReply = data.replyTo || undefined;
+                if (decryptedReply && decryptedReply.text && isEncryptedCiphertext(decryptedReply.text)) {
+                  decryptedReply = {
+                    ...decryptedReply,
+                    text: await cachedDecryptDirect(userA, userB, decryptedReply.text, partnerPub),
+                  };
+                }
 
-          messagesByPair.set(pairKey, mapped);
-          if (!snapshot.metadata.fromCache) {
-            syncedPairs.add(pairKey);
-          }
+                return {
+                  id: d.id,
+                  senderId: data.senderId,
+                  receiverId: data.receiverId,
+                  text: decryptedText,
+                  mediaUrl: data.mediaUrl || undefined,
+                  mediaType: data.mediaType || undefined,
+                  ...(typeof data.mediaDuration === 'number' ? { mediaDuration: data.mediaDuration } : {}),
+                  ...(Array.isArray(data.waveform) ? { waveform: data.waveform } : {}),
+                  replyTo: decryptedReply,
+                  ...(data.clientTempId ? { clientTempId: String(data.clientTempId) } : {}),
+                  createdAt,
+                  editedAt: data.editedAt?.toDate
+                    ? data.editedAt.toDate().toISOString()
+                    : data.editedAt || undefined,
+                  read: Boolean(data.read)
+                } as ChatMessage;
+              })
+            );
 
-          // Publish immediately as soon as we have messages or both pairs have emitted
-          if (mapped.length > 0 || syncedPairs.size === 2 || (!snapshot.metadata.fromCache && cachedMsgs.length === 0)) {
-            publishMessages(syncedPairs.size === 2);
-          }
+            if (disposed) return;
+
+            if (snapshot.metadata.fromCache && mapped.length === 0 && (messagesByPair.get(pairKey)?.length || 0) > 0) {
+              return;
+            }
+
+            messagesByPair.set(pairKey, mapped);
+            if (!snapshot.metadata.fromCache) {
+              syncedPairs.add(pairKey);
+            }
+
+            if (mapped.length > 0 || syncedPairs.size === 2 || (!snapshot.metadata.fromCache && cachedMsgs.length === 0)) {
+              publishMessages(syncedPairs.size === 2);
+            }
+          })();
         },
-        error => {
-          console.error(`Chat listener failed for ${pairKey}:`, error);
+        () => {
           if (messagesByPair.size === 0) {
             callback(this.getCachedMessages(userA, userB));
           }
@@ -2386,6 +2593,7 @@ export const chatService = {
     const unsubscribeIncoming = createListener(userB, userA);
 
     return () => {
+      disposed = true;
       unsubscribeOutgoing();
       unsubscribeIncoming();
     };
@@ -2393,8 +2601,6 @@ export const chatService = {
 
   // Retrieve list of chat sessions (users whom the current user has chatted with, or can chat with)
   async getChatSessions(currentUserId: string, persistCache = true): Promise<ChatSession[]> {
-    // 1. Conversation partners are discovered from this user's messages.
-    // 2. Fetch only messages involving the current user.
     let allMsgs: any[] = [];
     try {
       const messagesCol = collection(db, 'chats');
@@ -2424,13 +2630,11 @@ export const chatService = {
       allMsgs = [...messageMap.values()].sort(
         (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
-    } catch (err) {
-      console.warn('Failed to load current user chat messages:', err);
+    } catch {
       const cached = this.getCachedSessions(currentUserId);
       if (cached.length > 0) return cached;
     }
 
-    // 3. Single-pass O(M) aggregation per partner + single batched profile lookup
     const partnerSummary = new Map<string, { lastMsg: any; unread: number }>();
     for (const m of allMsgs) {
       const partnerId = m.senderId === currentUserId ? m.receiverId : m.senderId;
@@ -2456,37 +2660,42 @@ export const chatService = {
       cachedSessions.map(cs => [cs.userId, cs])
     );
 
-    const sessions: ChatSession[] = [];
+    const sessions: ChatSession[] = await Promise.all(
+      otherUsers.map(async (user) => {
+        const summary = partnerSummary.get(user.uid);
+        const lastMsg = summary?.lastMsg;
+        const unread = summary?.unread || 0;
 
-    for (const user of otherUsers) {
-      const summary = partnerSummary.get(user.uid);
-      const lastMsg = summary?.lastMsg;
-      const unread = summary?.unread || 0;
+        let lastPreview: string | undefined;
+        if (lastMsg) {
+          const rawText = lastMsg.text || '';
+          const decryptedText = isEncryptedCiphertext(rawText)
+            ? await cachedDecryptDirect(currentUserId, user.uid, rawText)
+            : rawText;
+          lastPreview =
+            decryptedText ||
+            (lastMsg.mediaType === 'image' ? '📷 Photo' :
+            lastMsg.mediaType === 'video' ? '🎥 Video' :
+            lastMsg.mediaType === 'audio' ? '🎤 Voice message' :
+            lastMsg.mediaType === 'sticker' ? '🌟 Sticker' :
+            lastMsg.mediaType === 'gif' ? '🎞️ GIF' : 'Attachment');
+        }
 
-      const lastPreview = lastMsg
-        ? (lastMsg.text || (
-          lastMsg.mediaType === 'image' ? '📷 Photo' :
-          lastMsg.mediaType === 'video' ? '🎥 Video' :
-          lastMsg.mediaType === 'audio' ? '🎤 Voice message' :
-          lastMsg.mediaType === 'sticker' ? '🌟 Sticker' :
-          lastMsg.mediaType === 'gif' ? '🎞️ GIF' : 'Attachment'
-        ))
-        : undefined;
-
-      const cachedMatch = cachedByUid.get(user.uid);
-      sessions.push({
-        userId: user.uid,
-        displayName: user.displayName,
-        username: user.username,
-        photoURL: user.photoURL,
-        isVerified: isUserVerified(user),
-        isOnline: user.isOnline,
-        lastSeen: user.lastSeen,
-        lastMessage: lastPreview || cachedMatch?.lastMessage,
-        lastMessageTime: lastMsg ? lastMsg.createdAt : cachedMatch?.lastMessageTime,
-        unreadCount: unread
-      });
-    }
+        const cachedMatch = cachedByUid.get(user.uid);
+        return {
+          userId: user.uid,
+          displayName: user.displayName,
+          username: user.username,
+          photoURL: user.photoURL,
+          isVerified: isUserVerified(user),
+          isOnline: user.isOnline,
+          lastSeen: user.lastSeen,
+          lastMessage: lastPreview || cachedMatch?.lastMessage,
+          lastMessageTime: lastMsg ? lastMsg.createdAt : cachedMatch?.lastMessageTime,
+          unreadCount: unread
+        };
+      })
+    );
 
     // If Firestore message list was empty, preserve cached direct sessions
     if (sessions.length === 0 && cachedSessions.length > 0) {
@@ -2504,7 +2713,6 @@ export const chatService = {
     });
 
     if (persistCache) {
-      // Preserve existing group/community sessions instead of overwriting them
       const mergedMap = new Map<string, ChatSession>(
         cachedSessions.filter(s => s.isGroup || s.isPocket).map(s => [s.userId, s])
       );
@@ -2531,8 +2739,13 @@ export const chatService = {
       throw new Error('You can only edit your own messages.');
     }
 
+    const receiverId = String(messageSnapshot.data().receiverId || '');
+    const storedText = receiverId
+      ? await encryptDirectText(senderId, receiverId, trimmedText)
+      : trimmedText;
+
     const editedAt = Timestamp.now();
-    await updateDoc(messageRef, { text: trimmedText, editedAt });
+    await updateDoc(messageRef, { text: storedText, editedAt });
     return editedAt.toDate().toISOString();
   },
 
@@ -2610,7 +2823,10 @@ export const chatService = {
         const nextCache = { bySender: countsBySender, total: totalUnread };
         unreadCacheByUser.set(currentUserId, nextCache);
         try {
-          localStorage.setItem(`socialindia_unread_map_${currentUserId}`, JSON.stringify(nextCache));
+          localStorage.setItem(
+            `socialindia_unread_map_${currentUserId}`,
+            sealLocalJson(`unread:${currentUserId}`, nextCache)
+          );
         } catch {}
 
         listeners.forEach(fn => fn(countsBySender, totalUnread));

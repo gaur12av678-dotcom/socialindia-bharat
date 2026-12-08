@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { ChatMessage, ChatSession } from '../../types';
 import { UserAvatar } from '../UserAvatar';
+import { sealLocalJson, unsealLocalJson } from '../../utils/messageCrypto';
 
 export interface ChatUserPrefs {
   pinnedIds: string[];
@@ -45,7 +46,7 @@ export function loadChatPrefs(uid: string): ChatUserPrefs {
   try {
     const raw = localStorage.getItem(prefsStorageKey(uid));
     if (!raw) return DEFAULT_PREFS;
-    const parsed = JSON.parse(raw);
+    const parsed = unsealLocalJson<Partial<ChatUserPrefs>>(`chat_prefs_${uid}`, raw);
     return {
       pinnedIds: Array.isArray(parsed?.pinnedIds) ? parsed.pinnedIds : [],
       mutedIds: Array.isArray(parsed?.mutedIds) ? parsed.mutedIds : [],
@@ -60,7 +61,7 @@ export function loadChatPrefs(uid: string): ChatUserPrefs {
 export function saveChatPrefs(uid: string, prefs: ChatUserPrefs): void {
   if (!uid || typeof window === 'undefined') return;
   try {
-    localStorage.setItem(prefsStorageKey(uid), JSON.stringify(prefs));
+    localStorage.setItem(prefsStorageKey(uid), sealLocalJson(`chat_prefs_${uid}`, prefs));
   } catch {
     // Ignore storage quota errors
   }
@@ -92,8 +93,8 @@ export const CHAT_BG_PRESETS: ChatBgPreset[] = [
     id: 'default',
     name: 'Classic',
     hindiName: 'क्लासिक',
-    swatchClass: 'bg-[#efeae2] dark:bg-[#0b141a]',
-    boardClass: 'bg-[#efeae2] dark:bg-[#0b141a]',
+    swatchClass: 'bg-[#f4f6f9] dark:bg-[#0b0e14]',
+    boardClass: 'bg-[#f4f6f9] dark:bg-[#0b0e14]',
   },
   {
     id: 'doodle_dark',
@@ -200,7 +201,7 @@ export function resolveChatBoardBackground(bgValue?: string): {
   style?: React.CSSProperties;
 } {
   if (!bgValue || bgValue === 'default') {
-    return { className: 'bg-[#efeae2] dark:bg-[#0b141a]' };
+    return { className: 'bg-[#f4f6f9] dark:bg-[#0b0e14]' };
   }
   if (bgValue.startsWith('custom:')) {
     const imgUrl = bgValue.slice(7);
@@ -216,7 +217,7 @@ export function resolveChatBoardBackground(bgValue?: string): {
   }
   const preset = CHAT_BG_PRESETS.find((p) => p.id === bgValue);
   if (!preset) {
-    return { className: 'bg-[#efeae2] dark:bg-[#0b141a]' };
+    return { className: 'bg-[#f4f6f9] dark:bg-[#0b0e14]' };
   }
   return {
     className: preset.boardClass,
@@ -366,7 +367,7 @@ export const ChatThreeDotMenu: React.FC<ChatThreeDotMenuProps> = ({
             ? (isHindi ? 'कम्युनिटी पिन करें' : 'Pin community')
             : (isHindi ? 'चैनल पिन करें' : 'Pin channel'),
         icon: isPinned ? (
-          <PinOff className="w-4 h-4 text-orange-500" />
+          <PinOff className="w-4 h-4 text-blue-600 dark:text-blue-400" />
         ) : (
           <Pin className="w-4 h-4 opacity-70" />
         ),
@@ -393,7 +394,7 @@ export const ChatThreeDotMenu: React.FC<ChatThreeDotMenuProps> = ({
           : isHindi
           ? 'शॉर्टकट जोड़ें'
           : 'Add shortcut',
-        icon: <BookmarkPlus className={`w-4 h-4 ${hasShortcut ? 'text-orange-500' : 'opacity-70'}`} />,
+        icon: <BookmarkPlus className={`w-4 h-4 ${hasShortcut ? 'text-blue-600 dark:text-blue-400' : 'opacity-70'}`} />,
         onClick: () => {
           onClose();
           onToggleShortcut();
@@ -447,7 +448,7 @@ export const ChatThreeDotMenu: React.FC<ChatThreeDotMenuProps> = ({
         ? 'चैट पिन करें'
         : 'Pin chat',
       icon: isPinned ? (
-        <PinOff className="w-4 h-4 text-orange-500" />
+        <PinOff className="w-4 h-4 text-blue-600 dark:text-blue-400" />
       ) : (
         <Pin className="w-4 h-4 opacity-70" />
       ),
@@ -468,7 +469,7 @@ export const ChatThreeDotMenu: React.FC<ChatThreeDotMenuProps> = ({
               ? 'सूचनाएं म्यूट करें'
               : 'Mute notifications',
             icon: isMuted ? (
-              <BellOff className="w-4 h-4 text-orange-500" />
+              <BellOff className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             ) : (
               <Bell className="w-4 h-4 opacity-70" />
             ),
@@ -533,7 +534,7 @@ export const ChatThreeDotMenu: React.FC<ChatThreeDotMenuProps> = ({
         : isHindi
         ? 'शॉर्टकट जोड़ें'
         : 'Add shortcut',
-      icon: <BookmarkPlus className={`w-4 h-4 ${hasShortcut ? 'text-orange-500' : 'opacity-70'}`} />,
+      icon: <BookmarkPlus className={`w-4 h-4 ${hasShortcut ? 'text-blue-600 dark:text-blue-400' : 'opacity-70'}`} />,
       onClick: () => {
         onClose();
         onToggleShortcut();
@@ -688,20 +689,21 @@ export const ChatBackgroundModal: React.FC<ChatBackgroundModalProps> = ({
       <section
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-md rounded-3xl bg-white dark:bg-[#18191c] border border-slate-200 dark:border-[#2c2e33] shadow-2xl overflow-hidden wa-modal-pop"
+        className="w-full max-w-md rounded-2xl bg-white dark:bg-[#161920] border border-slate-200/80 dark:border-white/[0.08] shadow-2xl overflow-hidden wa-modal-pop"
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="px-5 py-4 border-b border-slate-100 dark:border-[#27292e] flex items-center justify-between">
+        <header className="px-5 py-4 border-b border-slate-100 dark:border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <Palette className="w-4 h-4 text-orange-500" />
-            <h3 className="text-sm font-black text-slate-900 dark:text-white">
+            <Palette className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
               {isHindi ? 'चैट बैकग्राउंड चुनें' : 'Chat Background'}
             </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer transition-colors"
+            aria-label={isHindi ? 'बंद करें' : 'Close'}
           >
             <X className="w-4 h-4" />
           </button>
@@ -727,23 +729,23 @@ export const ChatBackgroundModal: React.FC<ChatBackgroundModalProps> = ({
                     onSelectBg(preset.id, applyAll);
                     onClose();
                   }}
-                  className={`group flex flex-col items-center gap-1.5 cursor-pointer`}
+                  className="group flex flex-col items-center gap-1.5 cursor-pointer"
                 >
                   <div
-                    className={`relative w-full aspect-[3/4] rounded-2xl border-2 transition-all overflow-hidden ${preset.swatchClass} ${
+                    className={`relative w-full aspect-[3/4] rounded-xl border-2 transition-all overflow-hidden ${preset.swatchClass} ${
                       selected
-                        ? 'border-orange-500 ring-2 ring-orange-500/30 scale-[1.02]'
-                        : 'border-slate-200 dark:border-[#303238] hover:border-orange-400'
+                        ? 'border-blue-600 ring-2 ring-blue-600/25 scale-[1.02]'
+                        : 'border-slate-200 dark:border-white/[0.1] hover:border-blue-400'
                     }`}
                     style={buildLayeredBgStyle(preset, 'swatch')}
                   >
                     {selected && (
-                      <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-orange-500 text-white flex items-center justify-center shadow">
+                      <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center shadow">
                         <Check className="w-3 h-3 stroke-[3]" />
                       </span>
                     )}
                   </div>
-                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 truncate max-w-full">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 truncate max-w-full">
                     {isHindi ? preset.hindiName : preset.name}
                   </span>
                 </button>
@@ -756,25 +758,25 @@ export const ChatBackgroundModal: React.FC<ChatBackgroundModalProps> = ({
               onClick={() => bgFileInputRef.current?.click()}
               className="flex flex-col items-center gap-1.5 cursor-pointer"
             >
-              <div className="w-full aspect-[3/4] rounded-2xl border-2 border-dashed border-orange-500/50 bg-orange-500/10 hover:bg-orange-500/20 text-orange-600 dark:text-orange-400 flex flex-col items-center justify-center gap-1.5 transition-colors">
+              <div className="w-full aspect-[3/4] rounded-xl border-2 border-dashed border-blue-500/45 bg-blue-500/[0.06] hover:bg-blue-500/12 text-blue-600 dark:text-blue-400 flex flex-col items-center justify-center gap-1.5 transition-colors">
                 <Upload className="w-5 h-5" />
                 <ImageIcon className="w-4 h-4 opacity-70" />
               </div>
-              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                 {isHindi ? 'अपनी फ़ोटो' : 'Custom'}
               </span>
             </button>
           </div>
 
-          <label className="flex items-center justify-between gap-3 rounded-2xl bg-slate-50 dark:bg-[#202226] px-3.5 py-2.5 cursor-pointer">
-            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+          <label className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.06] px-3.5 py-2.5 cursor-pointer">
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
               {isHindi ? 'सभी चैट्स पर लागू करें' : 'Apply to all chats'}
             </span>
             <input
               type="checkbox"
               checked={applyAll}
               onChange={(e) => setApplyAll(e.target.checked)}
-              className="w-4 h-4 accent-orange-600 rounded cursor-pointer"
+              className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
             />
           </label>
         </div>
@@ -829,13 +831,13 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
       <section
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-md rounded-3xl bg-white dark:bg-[#18191c] border border-slate-200 dark:border-[#2c2e33] shadow-2xl overflow-hidden wa-modal-pop"
+        className="w-full max-w-md rounded-2xl bg-white dark:bg-[#161920] border border-slate-200/80 dark:border-white/[0.08] shadow-2xl overflow-hidden wa-modal-pop"
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="px-5 py-4 border-b border-slate-100 dark:border-[#27292e] flex items-center justify-between">
+        <header className="px-5 py-4 border-b border-slate-100 dark:border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Info className="w-4 h-4 text-orange-500" />
-            <h3 className="text-sm font-black text-slate-900 dark:text-white">
+            <Info className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
               {session.isPocket
                 ? isHindi
                   ? 'पॉकेट जानकारी'
@@ -848,7 +850,8 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer transition-colors"
+            aria-label={isHindi ? 'बंद करें' : 'Close'}
           >
             <X className="w-4 h-4" />
           </button>
@@ -857,11 +860,11 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
         <div className="p-5 space-y-5 max-h-[80vh] overflow-y-auto">
           <div className="flex flex-col items-center text-center space-y-2">
             {session.isPocket ? (
-              <div className="w-20 h-20 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 flex items-center justify-center shadow">
+              <div className="w-20 h-20 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 flex items-center justify-center shadow-sm">
                 <HardDrive className="w-9 h-9" />
               </div>
             ) : session.isGroup ? (
-              <div className="w-20 h-20 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 flex items-center justify-center shadow">
+              <div className="w-20 h-20 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 flex items-center justify-center shadow-sm">
                 <UsersRound className="w-9 h-9" />
               </div>
             ) : (
@@ -875,7 +878,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
             )}
 
             <div className="flex items-center gap-1.5">
-              <h4 className="text-base font-black text-slate-900 dark:text-white">
+              <h4 className="text-base font-bold text-slate-900 dark:text-white">
                 {session.displayName}
               </h4>
               {session.isVerified && (
@@ -884,7 +887,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 font-semibold">
+            <p className="text-xs text-slate-500 font-medium">
               {session.isPocket ? session.username : `@${session.username}`}
             </p>
             {!session.isPocket && !session.isGroup && onViewProfile && session.username && (
@@ -894,7 +897,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                   onClose();
                   onViewProfile(session.username);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-orange-50 dark:bg-orange-950/40 text-orange-600 dark:text-orange-400 text-xs font-bold hover:bg-orange-100 dark:hover:bg-orange-950/70 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 text-xs font-semibold hover:bg-blue-100 dark:hover:bg-blue-950/60 transition-colors cursor-pointer"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>{isHindi ? 'प्रोफ़ाइल देखें' : 'View Creator Channel'}</span>
@@ -904,21 +907,21 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
 
           {/* Stats row */}
           <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-2xl bg-slate-50 dark:bg-[#202226] p-3">
-              <p className="text-sm font-black text-slate-900 dark:text-white">{messages.length}</p>
-              <p className="text-[10px] font-bold text-slate-500">
+            <div className="rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.06] p-3">
+              <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">{messages.length}</p>
+              <p className="text-[11px] font-medium text-slate-500">
                 {isHindi ? 'संदेश' : 'Messages'}
               </p>
             </div>
-            <div className="rounded-2xl bg-slate-50 dark:bg-[#202226] p-3">
-              <p className="text-sm font-black text-slate-900 dark:text-white">{mediaCount}</p>
-              <p className="text-[10px] font-bold text-slate-500">
+            <div className="rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.06] p-3">
+              <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">{mediaCount}</p>
+              <p className="text-[11px] font-medium text-slate-500">
                 {isHindi ? 'फ़ोटो/वीडियो' : 'Media'}
               </p>
             </div>
-            <div className="rounded-2xl bg-slate-50 dark:bg-[#202226] p-3">
-              <p className="text-sm font-black text-slate-900 dark:text-white">{stickerGifCount}</p>
-              <p className="text-[10px] font-bold text-slate-500">
+            <div className="rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.06] p-3">
+              <p className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">{stickerGifCount}</p>
+              <p className="text-[11px] font-medium text-slate-500">
                 {isHindi ? 'स्टिकर/GIF' : 'Stickers/GIF'}
               </p>
             </div>
@@ -929,13 +932,13 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
             <button
               type="button"
               onClick={onToggleMute}
-              className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-slate-50 dark:bg-[#202226] hover:bg-slate-100 dark:hover:bg-[#282a2f] transition-colors cursor-pointer"
+              className="w-full min-h-[44px] flex items-center justify-between px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
             >
-              <span className="flex items-center gap-3 text-xs font-bold text-slate-800 dark:text-slate-200">
-                {isMuted ? <BellOff className="w-4 h-4 text-orange-500" /> : <Bell className="w-4 h-4 text-slate-500" />}
+              <span className="flex items-center gap-3 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                {isMuted ? <BellOff className="w-4 h-4 text-blue-600 dark:text-blue-400" /> : <Bell className="w-4 h-4 text-slate-500" />}
                 <span>{isHindi ? 'सूचनाएं म्यूट करें' : 'Mute notifications'}</span>
               </span>
-              <span className={`text-[11px] font-black ${isMuted ? 'text-orange-500' : 'text-slate-400'}`}>
+              <span className={`text-[11px] font-semibold ${isMuted ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400'}`}>
                 {isMuted ? (isHindi ? 'चालू' : 'Muted') : (isHindi ? 'बंद' : 'On')}
               </span>
             </button>
@@ -943,10 +946,10 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
             <button
               type="button"
               onClick={onTogglePin}
-              className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-slate-50 dark:bg-[#202226] hover:bg-slate-100 dark:hover:bg-[#282a2f] transition-colors cursor-pointer"
+              className="w-full min-h-[44px] flex items-center justify-between px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
             >
-              <span className="flex items-center gap-3 text-xs font-bold text-slate-800 dark:text-slate-200">
-                <Pin className={`w-4 h-4 ${isPinned ? 'text-orange-500' : 'text-slate-500'}`} />
+              <span className="flex items-center gap-3 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                <Pin className={`w-4 h-4 ${isPinned ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500'}`} />
                 <span>{isPinned ? (isHindi ? 'चैट अनपिन करें' : 'Unpin chat') : (isHindi ? 'चैट पिन करें' : 'Pin chat to top')}</span>
               </span>
             </button>
@@ -957,9 +960,9 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                 onClose();
                 onOpenBackground();
               }}
-              className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-slate-50 dark:bg-[#202226] hover:bg-slate-100 dark:hover:bg-[#282a2f] transition-colors cursor-pointer"
+              className="w-full min-h-[44px] flex items-center justify-between px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
             >
-              <span className="flex items-center gap-3 text-xs font-bold text-slate-800 dark:text-slate-200">
+              <span className="flex items-center gap-3 text-xs font-semibold text-slate-800 dark:text-slate-200">
                 <Palette className="w-4 h-4 text-slate-500" />
                 <span>{isHindi ? 'चैट बैकग्राउंड बदलें' : 'Chat background'}</span>
               </span>
@@ -971,7 +974,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
                 onClose();
                 onClearHistory();
               }}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-xs font-black transition-colors cursor-pointer"
+              className="w-full min-h-[44px] flex items-center gap-3 px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-xs font-semibold transition-colors cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
               <span>{isHindi ? 'बातचीत का इतिहास हटाएं' : 'Clear conversation history'}</span>

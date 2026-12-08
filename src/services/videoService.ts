@@ -21,37 +21,19 @@ import { Video } from '../types';
 import { userService } from './userService';
 import { trashService } from './trashService';
 import { extractVideoThumbnail } from '../utils/videoUtils';
+import { scrubSensitiveKeysFromStorage } from '../utils/privacyGuard';
 
-// Media CDN Configuration Helper (supports Firestore global settings, LocalStorage & Env fallback)
-const MEDIA_ENDPOINT_STORAGE_KEY = 'si_media_endpoint_id';
-const MEDIA_PROFILE_STORAGE_KEY = 'si_media_profile_id';
+// Media CDN Configuration Helper (in-memory + Firestore global settings + Env fallback only; never persisted to Web Storage)
 let cachedCloudinaryConfig: { cloudName: string; preset: string } | null = null;
-
-function readAndMigrateStorageKey(newKey: string, legacyKey: string): string {
-  if (typeof window === 'undefined') return '';
-  try {
-    const current = localStorage.getItem(newKey);
-    if (current) return current;
-    const legacy = localStorage.getItem(legacyKey);
-    if (legacy) {
-      localStorage.setItem(newKey, legacy);
-      localStorage.removeItem(legacyKey);
-      return legacy;
-    }
-  } catch {}
-  return '';
-}
+let cached100MbCapUntil = 0;
 
 export function getCloudinaryConfig() {
+  scrubSensitiveKeysFromStorage();
   if (cachedCloudinaryConfig && (cachedCloudinaryConfig.cloudName || cachedCloudinaryConfig.preset)) {
     return cachedCloudinaryConfig;
   }
-  const cloudName = readAndMigrateStorageKey(MEDIA_ENDPOINT_STORAGE_KEY, 'CLOUDINARY_CLOUD_NAME')
-    || import.meta.env.VITE_CLOUDINARY_CLOUD_NAME
-    || '';
-  const preset = readAndMigrateStorageKey(MEDIA_PROFILE_STORAGE_KEY, 'CLOUDINARY_UPLOAD_PRESET')
-    || import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET
-    || '';
+  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '';
+  const preset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || '';
   return { cloudName: cloudName.trim(), preset: preset.trim() };
 }
 
@@ -61,14 +43,7 @@ function canViewVideo(video: Video): boolean {
 
 export function setCloudinaryConfig(cloudName: string, preset: string) {
   cachedCloudinaryConfig = { cloudName: cloudName.trim(), preset: preset.trim() };
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(MEDIA_ENDPOINT_STORAGE_KEY, cloudName.trim());
-      localStorage.setItem(MEDIA_PROFILE_STORAGE_KEY, preset.trim());
-      localStorage.removeItem('CLOUDINARY_CLOUD_NAME');
-      localStorage.removeItem('CLOUDINARY_UPLOAD_PRESET');
-    } catch {}
-  }
+  scrubSensitiveKeysFromStorage();
 }
 
 export async function getCloudinaryConfigAsync(): Promise<{ cloudName: string; preset: string }> {
@@ -77,13 +52,12 @@ export async function getCloudinaryConfigAsync(): Promise<{ cloudName: string; p
     return cachedCloudinaryConfig;
   }
 
-  // Check localStorage first
-  const localConfig = getCloudinaryConfig();
-  if (localConfig.cloudName && localConfig.preset) {
-    cachedCloudinaryConfig = localConfig;
+  const envConfig = getCloudinaryConfig();
+  if (envConfig.cloudName && envConfig.preset) {
+    cachedCloudinaryConfig = envConfig;
   }
 
-  // Fetch admin-configured global settings from Firestore
+  // Fetch admin-configured global settings from Firestore into RAM only
   try {
     const snap = await getDoc(doc(db, 'system_settings', 'cloudinary'));
     if (snap.exists()) {
@@ -96,10 +70,10 @@ export async function getCloudinaryConfigAsync(): Promise<{ cloudName: string; p
       }
     }
   } catch {
-    // Use local fallback silently
+    // Use env fallback silently
   }
 
-  return cachedCloudinaryConfig || localConfig;
+  return cachedCloudinaryConfig || envConfig;
 }
 
 // In-memory session viewed set as a secondary guard layer if localStorage is blocked
@@ -365,18 +339,9 @@ export const videoService = {
     const { cloudName, preset } = await getCloudinaryConfigAsync();
 
     if (cloudName && preset) {
-      const capCacheKey = `si_media_cap_${cloudName}`;
-      const isKnown100MbCap = (() => {
-        if (typeof window === 'undefined' || file.size <= CLOUDINARY_FREE_LIMIT_BYTES) return false;
-        try {
-          const cached = sessionStorage.getItem(capCacheKey);
-          if (!cached) return false;
-          const parsed = JSON.parse(cached);
-          return parsed?.cap === '100mb' && Date.now() - (parsed?.ts || 0) < 30 * 60 * 1000;
-        } catch {
-          return false;
-        }
-      })();
+      const isKnown100MbCap =
+        file.size > CLOUDINARY_FREE_LIMIT_BYTES &&
+        cached100MbCapUntil > Date.now();
 
       if (isKnown100MbCap) {
         cloudinaryLimitHit = true;
@@ -412,12 +377,9 @@ export const videoService = {
         } catch (cldErr: any) {
           cloudinaryLimitHit = isCloudinaryPlanLimitError(cldErr);
           cloudinaryErrMessage = cldErr?.message || '';
-          if (cloudinaryLimitHit && typeof window !== 'undefined') {
-            try {
-              sessionStorage.setItem(capCacheKey, JSON.stringify({ cap: '100mb', ts: Date.now() }));
-            } catch {}
+          if (cloudinaryLimitHit) {
+            cached100MbCapUntil = Date.now() + 30 * 60 * 1000;
           }
-          console.warn('Primary video upload retry/fallback:', cldErr);
         }
       }
 

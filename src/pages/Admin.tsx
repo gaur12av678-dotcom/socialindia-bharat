@@ -27,6 +27,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   UserX,
+  Eye,
   EyeOff,
   Trash2,
   Edit3,
@@ -269,6 +270,7 @@ export const AdminPanel: React.FC = () => {
   // Global Cloud Storage Settings State
   const [cloudName, setCloudName] = useState('');
   const [uploadPreset, setUploadPreset] = useState('');
+  const [showStorageSecrets, setShowStorageSecrets] = useState(false);
   const [storageUpdatedAt, setStorageUpdatedAt] = useState<string | undefined>();
   const [isSavingStorage, setIsSavingStorage] = useState(false);
   const [isTestingStorage, setIsTestingStorage] = useState(false);
@@ -3942,6 +3944,14 @@ export const AdminPanel: React.FC = () => {
                     </div>
 
                     <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowStorageSecrets((prev) => !prev)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                      >
+                        {showStorageSecrets ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        <span>{showStorageSecrets ? 'Hide Keys' : 'Reveal Keys'}</span>
+                      </button>
                       {cloudName && uploadPreset ? (
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/40">
                           <CheckCircle2 className="w-3.5 h-3.5" />
@@ -3965,7 +3975,8 @@ export const AdminPanel: React.FC = () => {
                           <span>Media Account ID *</span>
                         </label>
                         <input
-                          type="text"
+                          type={showStorageSecrets ? 'text' : 'password'}
+                          autoComplete="off"
                           placeholder="e.g. si_media_id"
                           value={cloudName}
                           onChange={(e) => setCloudName(e.target.value)}
@@ -3983,7 +3994,8 @@ export const AdminPanel: React.FC = () => {
                           <span>Upload Profile (Unsigned) *</span>
                         </label>
                         <input
-                          type="text"
+                          type={showStorageSecrets ? 'text' : 'password'}
+                          autoComplete="off"
                           placeholder="e.g. socialindia_preset"
                           value={uploadPreset}
                           onChange={(e) => setUploadPreset(e.target.value)}

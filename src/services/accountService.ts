@@ -2,6 +2,7 @@ import { signOut, updateCurrentUser, User as FirebaseUser } from 'firebase/auth'
 import { authService } from './authService';
 import { auth, getVaultAuth } from '../firebase';
 import { User } from '../types';
+import { sealLocalJson, unsealLocalJson } from '../utils/messageCrypto';
 
 export interface SavedAccount {
   uid: string;
@@ -54,7 +55,7 @@ class AccountService {
   }
 
   private writeSavedAccounts(accounts: SavedAccount[]): void {
-    const serialized = JSON.stringify(accounts);
+    const serialized = sealLocalJson('saved_accounts', accounts);
     const tryWrite = () => {
       localStorage.setItem(STORAGE_KEY, serialized);
       try {
@@ -64,7 +65,7 @@ class AccountService {
 
     try {
       tryWrite();
-    } catch (e) {
+    } catch {
       // Prune disposable caches if localStorage quota is full, never drop saved accounts
       try {
         const disposablePrefixes = ['socialindia_chat_', 'socialindia_cached_profile_', 'si_u_'];
@@ -75,8 +76,8 @@ class AccountService {
           }
         }
         tryWrite();
-      } catch (retryErr) {
-        console.warn('Could not persist saved accounts:', retryErr || e);
+      } catch {
+        // Ignore storage errors
       }
     }
 
@@ -164,7 +165,7 @@ class AccountService {
     try {
       const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(BACKUP_STORAGE_KEY);
       if (!raw) return [];
-      const list: SavedAccount[] = JSON.parse(raw);
+      const list = unsealLocalJson<SavedAccount[]>('saved_accounts', raw);
       if (!Array.isArray(list)) return [];
       const valid = list.filter((item) => item && typeof item.uid === 'string' && item.uid.length > 0);
       // Sort by last active descending (most recently used first)

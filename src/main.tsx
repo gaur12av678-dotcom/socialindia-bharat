@@ -1,6 +1,9 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { hardenRuntimePrivacy } from './utils/privacyGuard';
+
+hardenRuntimePrivacy();
 
 // Recover automatically if a new deployment invalidated a preloaded JS chunk
 if (typeof window !== 'undefined') {
@@ -53,8 +56,8 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.ready.then((readyReg) => {
         cacheRuntimeShellUrls(readyReg);
       }).catch(() => {});
-    }).catch((err) => {
-      console.warn('Service worker registration failed:', err);
+    }).catch(() => {
+      // Ignore service worker registration errors
     });
   });
 }

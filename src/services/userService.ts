@@ -1,9 +1,10 @@
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs, limit, increment, onSnapshot } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { User, PrivateUserInfo, Subscription } from '../types';
 import { compressAvatar, compressBanner } from '../utils/imageUtils';
 import { parseDateMs } from '../utils/videoUtils';
 import { isOfficialSocialIndiaAccount, isUserVerified } from '../utils/userUtils';
+import { sealLocalJson, unsealLocalJson } from '../utils/messageCrypto';
 
 // Ultra-fast in-memory and session caches for YouTube-like instant profile & subscriber rendering
 const userProfileMemoryCache = new Map<string, { data: User; timestamp: number }>();
@@ -11,14 +12,38 @@ const usernameToUidMap = new Map<string, string>();
 const USER_CACHE_TTL_MS = 60000; // 60 seconds TTL with stale-while-revalidate
 let usersDirectoryMemoryCache: Record<string, any> | null = null;
 
+function sanitizeProfileForStorage(profile: User): User {
+  const activeUid = auth.currentUser?.uid;
+  if (activeUid && activeUid === profile.uid) {
+    return profile;
+  }
+  const {
+    email: _email,
+    walletBalance: _wallet,
+    mainBalance: _main,
+    bonusBalance: _bonus,
+    upiId: _upi,
+    ...publicSafe
+  } = profile as User & Record<string, unknown>;
+  return {
+    ...(publicSafe as User),
+    email: '',
+    walletBalance: 0,
+    role: profile.role === 'admin' ? 'user' : profile.role,
+  };
+}
+
 function readUsersDirectory(): Record<string, any> | null {
   if (usersDirectoryMemoryCache) return usersDirectoryMemoryCache;
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       const dirRaw = localStorage.getItem('si_users_directory');
       if (dirRaw) {
-        usersDirectoryMemoryCache = JSON.parse(dirRaw);
-        return usersDirectoryMemoryCache;
+        const parsed = unsealLocalJson<Record<string, any>>('users_directory', dirRaw);
+        if (parsed && typeof parsed === 'object') {
+          usersDirectoryMemoryCache = parsed;
+          return usersDirectoryMemoryCache;
+        }
       }
     }
   } catch (_) {}
@@ -58,7 +83,8 @@ function saveToLocalUserCache(user: Partial<User> & { uid: string }) {
   }
   try {
     if (typeof window !== 'undefined') {
-      const serialized = JSON.stringify(merged);
+      const safeForStorage = sanitizeProfileForStorage(merged);
+      const serialized = sealLocalJson(`user_profile_${user.uid}`, safeForStorage);
       if (window.localStorage) {
         localStorage.setItem(`si_u_${user.uid}`, serialized);
         if (merged.username) {
@@ -80,7 +106,7 @@ function saveToLocalUserCache(user: Partial<User> & { uid: string }) {
             delete dir[keys[0]];
           }
           usersDirectoryMemoryCache = dir;
-          localStorage.setItem('si_users_directory', JSON.stringify(dir));
+          localStorage.setItem('si_users_directory', sealLocalJson('users_directory', dir));
         } catch (_) {}
       }
       if (window.sessionStorage) {
@@ -104,9 +130,11 @@ function getFromLocalUserCache(uid: string): User | null {
         raw = sessionStorage.getItem(`si_u_${uid}`);
       }
       if (raw) {
-        const parsed = JSON.parse(raw) as User;
-        userProfileMemoryCache.set(uid, { data: parsed, timestamp: Date.now() });
-        return parsed;
+        const parsed = unsealLocalJson<User>(`user_profile_${uid}`, raw);
+        if (parsed && parsed.uid) {
+          userProfileMemoryCache.set(uid, { data: parsed, timestamp: Date.now() });
+          return parsed;
+        }
       }
       // Check lightweight directory fallback
       const dir = readUsersDirectory();
