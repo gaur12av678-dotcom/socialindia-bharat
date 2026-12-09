@@ -15,9 +15,10 @@ import {
 } from './utils/seo';
 import { stopAllMediaPlayback } from './utils/videoUtils';
 
-// Eager Home and Downloads for 0ms YouTube-style initial boot & guaranteed offline access
+// Eager Home, Downloads, and AdInfoPage for 0ms boot & guaranteed crawler/offline rendering
 import { Home } from './pages/Home';
 import { Downloads } from './pages/Downloads';
+import { AdInfoPage } from './pages/AdInfo';
 
 const CHUNK_RELOAD_GUARD_KEY = 'socialindia_chunk_reload_at';
 
@@ -92,7 +93,6 @@ const FeedbackPage = lazyWithRetry(() => import('./pages/Feedback').then(m => ({
 const AboutPage = lazyWithRetry(() => import('./pages/About').then(m => ({ default: m.AboutPage })));
 const UploadPage = lazyWithRetry(() => import('./pages/Upload').then(m => ({ default: m.UploadPage })));
 const AdvertisingPage = lazyWithRetry(() => import('./pages/Advertising').then(m => ({ default: m.AdvertisingPage })));
-const AdInfoPage = lazyWithRetry(() => import('./pages/AdInfo').then(m => ({ default: m.AdInfoPage })));
 const GoProPage = lazyWithRetry(() => import('./pages/GoPro').then(m => ({ default: m.GoProPage })));
 const SignInPage = lazyWithRetry(() => import('./pages/SignIn').then(m => ({ default: m.SignInPage })));
 const ChatPage = lazyWithRetry(() => import('./pages/Chat').then(m => ({ default: m.ChatPage })));

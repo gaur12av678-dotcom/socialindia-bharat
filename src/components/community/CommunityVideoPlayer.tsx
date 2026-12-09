@@ -301,14 +301,18 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
 
   useEffect(() => {
     isMountedRef.current = true;
+    const containerEl = playerRef.current;
     const stopAll = () => {
       pausePlaybackRef.current();
       if (activeExplorePlayerId === playerIdRef.current) {
         activeExplorePlayerId = null;
       }
-      if (iframeRef.current) {
-        sendYouTubeCommand('pauseVideo');
-        sendYouTubeCommand('mute');
+      const ytIframe = iframeRef.current;
+      if (ytIframe) {
+        try {
+          ytIframe.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'mute', args: [] }), '*');
+          ytIframe.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*');
+        } catch {}
       }
       if (driveIframeRef.current) {
         try {
@@ -324,10 +328,20 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
       window.removeEventListener(STOP_ALL_MEDIA_EVENT, stopAll);
       window.removeEventListener('pagehide', stopAll);
       stopAll();
-      if (iframeRef.current) {
-        try {
-          iframeRef.current.src = 'about:blank';
-        } catch {}
+      if (containerEl) {
+        containerEl.querySelectorAll('video').forEach((v) => {
+          try {
+            v.pause();
+            v.muted = true;
+            v.removeAttribute('src');
+            v.load();
+          } catch {}
+        });
+        containerEl.querySelectorAll('iframe').forEach((f) => {
+          try {
+            f.src = 'about:blank';
+          } catch {}
+        });
       }
     };
   }, []);

@@ -40,7 +40,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useRouter } from '../../hooks/useRouter';
 import { videoService, MAX_VIDEO_SIZE_BYTES, MAX_VIDEO_SIZE_LABEL } from '../../services/videoService';
-import { DEFAULT_SOUNDS } from '../../services/soundService';
+import { soundService } from '../../services/soundService';
 import { SoundTrack } from '../../types';
 import { useTranslation } from '../../i18n';
 import { categoriesList } from '../../pages/Home';
@@ -156,10 +156,38 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   // Sound States
   const [selectedSound, setSelectedSound] = useState<SoundTrack | null>(initialSound || null);
   const [soundModalOpen, setSoundModalOpen] = useState(false);
+  const [librarySounds, setLibrarySounds] = useState<SoundTrack[]>([]);
+  const [loadingSounds, setLoadingSounds] = useState(false);
   const [playingPreviewSoundId, setPlayingPreviewSoundId] = useState<string | null>(null);
   const [soundCategory, setSoundCategory] = useState<string>('All');
   const [soundSearchQuery, setSoundSearchQuery] = useState<string>('');
   const soundAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    if (!soundModalOpen) return;
+    let cancelled = false;
+    setLoadingSounds(true);
+    soundService
+      .getSounds()
+      .then((tracks) => {
+        if (!cancelled) {
+          setLibrarySounds(tracks);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLibrarySounds([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingSounds(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [soundModalOpen]);
 
   // DOM & Blob Lifecycle Refs
   const liveVideoRef = useRef<HTMLVideoElement>(null);
@@ -3136,10 +3164,11 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (soundAudioRef.current && playingPreviewSoundId) {
+                  if (soundAudioRef.current) {
                     soundAudioRef.current.pause();
-                    setPlayingPreviewSoundId(null);
+                    soundAudioRef.current.currentTime = 0;
                   }
+                  setPlayingPreviewSoundId(null);
                   setSoundModalOpen(false);
                 }}
                 className="w-8 h-8 rounded-full bg-white/10 text-white flex items-center justify-center cursor-pointer"
@@ -3201,98 +3230,126 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
             </div>
 
             <div className="overflow-y-auto space-y-2 flex-1 pr-1">
-              {DEFAULT_SOUNDS.filter((sound) => {
-                if (soundSearchQuery.trim()) {
-                  const q = soundSearchQuery.toLowerCase();
-                  const matchText =
-                    sound.title.toLowerCase().includes(q) ||
-                    sound.artist.toLowerCase().includes(q) ||
-                    (sound.category || '').toLowerCase().includes(q);
-                  if (!matchText) return false;
-                }
-                if (soundCategory !== 'All') {
-                  const catLower = soundCategory.toLowerCase().trim();
-                  const sCat = (sound.category || '').toLowerCase();
-                  if (catLower === 'popular') return sCat.includes('popular') || sCat.includes('trending') || sCat.includes('viral');
-                  if (catLower === 'funny') return sCat.includes('funny') || sCat.includes('comedy') || sCat.includes('meme');
-                  if (catLower === 'latest') return sCat.includes('latest') || sCat.includes('new');
-                  if (catLower === 'lo-fi' || catLower === 'lofi') return sCat.includes('lo-fi') || sCat.includes('lofi') || sCat.includes('chill');
-                  if (catLower === 'romantic') return sCat.includes('romantic') || sCat.includes('acoustic');
-                  return sCat.includes(catLower);
-                }
-                return true;
-              }).map((sound) => {
-                const isSelected = selectedSound?.soundId === sound.soundId;
-                const isPreviewPlaying = playingPreviewSoundId === sound.soundId;
+              {(() => {
+                const filteredSounds = librarySounds.filter((sound) => {
+                  if (soundSearchQuery.trim()) {
+                    const q = soundSearchQuery.toLowerCase();
+                    const matchText =
+                      sound.title.toLowerCase().includes(q) ||
+                      sound.artist.toLowerCase().includes(q) ||
+                      (sound.category || '').toLowerCase().includes(q);
+                    if (!matchText) return false;
+                  }
+                  if (soundCategory !== 'All') {
+                    const catLower = soundCategory.toLowerCase().trim();
+                    const sCat = (sound.category || '').toLowerCase();
+                    if (catLower === 'popular') return sCat.includes('popular') || sCat.includes('trending') || sCat.includes('viral');
+                    if (catLower === 'funny') return sCat.includes('funny') || sCat.includes('comedy') || sCat.includes('meme');
+                    if (catLower === 'latest') return sCat.includes('latest') || sCat.includes('new');
+                    if (catLower === 'lo-fi' || catLower === 'lofi') return sCat.includes('lo-fi') || sCat.includes('lofi') || sCat.includes('chill');
+                    if (catLower === 'romantic') return sCat.includes('romantic') || sCat.includes('acoustic');
+                    return sCat.includes(catLower);
+                  }
+                  return true;
+                });
 
-                return (
-                  <div
-                    key={sound.soundId}
-                    className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
-                      isSelected
-                        ? 'bg-rose-500/15 border-rose-500/60'
-                        : 'bg-white/[0.04] border-white/10 hover:bg-white/[0.08]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 bg-slate-800">
-                        <img src={sound.coverUrl} alt="" className="w-full h-full object-cover" />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isPreviewPlaying) {
-                              soundAudioRef.current?.pause();
-                              setPlayingPreviewSoundId(null);
-                            } else {
-                              if (!soundAudioRef.current) soundAudioRef.current = new Audio();
-                              soundAudioRef.current.src = sound.audioUrl;
-                              soundAudioRef.current.volume = 1;
-                              soundAudioRef.current.play().catch(() => {});
-                              setPlayingPreviewSoundId(sound.soundId);
-                            }
-                          }}
-                          className="absolute inset-0 bg-black/45 flex items-center justify-center text-white cursor-pointer"
-                        >
-                          {isPreviewPlaying ? (
-                            <Pause className="w-4 h-4 fill-white" />
-                          ) : (
-                            <Play className="w-4 h-4 fill-white ml-0.5" />
-                          )}
-                        </button>
-                      </div>
-
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">{sound.title}</p>
-                        <p className="text-[11px] text-slate-400 truncate font-mono tabular-nums">
-                          {sound.artist} · {sound.duration}s
-                        </p>
-                      </div>
+                if (loadingSounds) {
+                  return (
+                    <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
+                      <Loader2 className="w-6 h-6 animate-spin text-rose-500" />
+                      <span className="text-xs font-medium">
+                        {isHindi ? 'साउंड लोड हो रहे हैं...' : 'Loading sounds...'}
+                      </span>
                     </div>
+                  );
+                }
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const audio = ensureSoundElement();
-                        audio.pause();
-                        audio.src = sound.audioUrl;
-                        audio.preload = 'auto';
-                        audio.load();
-                        setSelectedSound(sound);
-                        setPlayingPreviewSoundId(null);
-                        setSoundModalOpen(false);
-                        addToast(`Selected: ${sound.title}`, 'success');
-                      }}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer shrink-0 ${
+                if (filteredSounds.length === 0) {
+                  return (
+                    <div className="py-12 flex flex-col items-center justify-center gap-2 text-center text-slate-400 px-4">
+                      <Music className="w-8 h-8 text-slate-500" />
+                      <p className="text-xs font-semibold text-slate-300">
+                        {soundSearchQuery.trim()
+                          ? (isHindi ? `"${soundSearchQuery}" से कोई साउंड नहीं मिला` : `No sounds matching "${soundSearchQuery}"`)
+                          : (isHindi ? 'अभी कोई म्यूज़िक उपलब्ध नहीं है' : 'No music tracks available yet')}
+                      </p>
+                    </div>
+                  );
+                }
+
+                return filteredSounds.map((sound) => {
+                  const isSelected = selectedSound?.soundId === sound.soundId;
+                  const isPreviewPlaying = playingPreviewSoundId === sound.soundId;
+
+                  return (
+                    <div
+                      key={sound.soundId}
+                      className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
                         isSelected
-                          ? 'bg-rose-500 text-white'
-                          : 'bg-white/10 hover:bg-white/20 text-white'
+                          ? 'bg-rose-500/15 border-rose-500/60'
+                          : 'bg-white/[0.04] border-white/10 hover:bg-white/[0.08]'
                       }`}
                     >
-                      {isSelected ? (isHindi ? 'चुना गया' : 'Selected') : (isHindi ? 'चुनें' : 'Use')}
-                    </button>
-                  </div>
-                );
-              })}
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 bg-slate-800">
+                          <img src={sound.coverUrl} alt="" className="w-full h-full object-cover" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isPreviewPlaying) {
+                                soundAudioRef.current?.pause();
+                                setPlayingPreviewSoundId(null);
+                              } else {
+                                if (!soundAudioRef.current) soundAudioRef.current = new Audio();
+                                soundAudioRef.current.src = sound.audioUrl;
+                                soundAudioRef.current.volume = 1;
+                                soundAudioRef.current.play().catch(() => {});
+                                setPlayingPreviewSoundId(sound.soundId);
+                              }
+                            }}
+                            className="absolute inset-0 bg-black/45 flex items-center justify-center text-white cursor-pointer"
+                          >
+                            {isPreviewPlaying ? (
+                              <Pause className="w-4 h-4 fill-white" />
+                            ) : (
+                              <Play className="w-4 h-4 fill-white ml-0.5" />
+                            )}
+                          </button>
+                        </div>
+
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white truncate">{sound.title}</p>
+                          <p className="text-[11px] text-slate-400 truncate font-mono tabular-nums">
+                            {sound.artist} · {sound.duration}s
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const audio = ensureSoundElement();
+                          audio.pause();
+                          audio.src = sound.audioUrl;
+                          audio.preload = 'auto';
+                          audio.load();
+                          setSelectedSound(sound);
+                          setPlayingPreviewSoundId(null);
+                          setSoundModalOpen(false);
+                          addToast(`Selected: ${sound.title}`, 'success');
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer shrink-0 ${
+                          isSelected
+                            ? 'bg-rose-500 text-white'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        }`}
+                      >
+                        {isSelected ? (isHindi ? 'चुना गया' : 'Selected') : (isHindi ? 'चुनें' : 'Use')}
+                      </button>
+                    </div>
+                  );
+                });
+              })()}
             </div>
           </div>
         </div>

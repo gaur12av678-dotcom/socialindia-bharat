@@ -78,7 +78,7 @@ const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 const staticPages = [
   { path: '', changefreq: 'daily', priority: '1.0' },
   { path: 'trending', changefreq: 'daily', priority: '0.9' },
-  { path: 'shorts', changefreq: 'daily', priority: '0.9' },
+  { path: 'clips', changefreq: 'daily', priority: '0.9' },
   { path: 'community', changefreq: 'daily', priority: '0.8' },
   { path: 'search', changefreq: 'weekly', priority: '0.8' },
   { path: 'studio', changefreq: 'weekly', priority: '0.7' },
@@ -134,7 +134,7 @@ for (const page of staticPages) {
 
 // Add canonical watch URLs for all public videos to standard sitemap for page discovery
 for (const v of videos) {
-  const watchUrl = v.isShort ? `https://socialindia.web.app/shorts/${v.videoId}` : `https://socialindia.web.app/watch/${v.videoId}`;
+  const watchUrl = v.isShort ? `https://socialindia.web.app/clips/${v.videoId}` : `https://socialindia.web.app/watch/${v.videoId}`;
   const videoDate = v.createdAt ? cleanIsoDate(v.createdAt) : nowIso;
   pageSitemapXml += `  <url>
     <loc>${watchUrl}</loc>
@@ -156,7 +156,7 @@ let videoSitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
 
 for (const v of videos) {
   if (!v.videoId || !v.videoUrl) continue;
-  const watchUrl = v.isShort ? `https://socialindia.web.app/shorts/${v.videoId}` : `https://socialindia.web.app/watch/${v.videoId}`;
+  const watchUrl = v.isShort ? `https://socialindia.web.app/clips/${v.videoId}` : `https://socialindia.web.app/watch/${v.videoId}`;
   const title = truncateAndEscapeXml(v.title || 'SocialIndia Video', 100) || 'SocialIndia Video';
   const descFallback = `Watch "${cleanText(v.title) || 'this video'}" on SocialIndia, India’s own social media and video platform.`;
   const desc = truncateAndEscapeXml(

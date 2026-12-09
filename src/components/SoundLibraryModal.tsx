@@ -38,8 +38,9 @@ export const SoundLibraryModal: React.FC<SoundLibraryModalProps> = ({
   ];
 
   useEffect(() => {
+    if (!isOpen) return;
     loadSounds();
-  }, [selectedCategory, searchQuery]);
+  }, [isOpen, selectedCategory, searchQuery]);
 
   const loadSounds = async () => {
     if (searchQuery.trim()) {
@@ -173,7 +174,9 @@ export const SoundLibraryModal: React.FC<SoundLibraryModalProps> = ({
             <div className="py-12 text-center space-y-2">
               <Music className="w-8 h-8 text-slate-400 mx-auto" />
               <p className="text-xs font-extrabold text-slate-600 dark:text-slate-400">
-                {isHindi ? `"${searchQuery}" से मेल खाता कोई साउंड नहीं मिला` : `No sounds found matching "${searchQuery}"`}
+                {searchQuery.trim()
+                  ? (isHindi ? `"${searchQuery}" से मेल खाता कोई साउंड नहीं मिला` : `No sounds found matching "${searchQuery}"`)
+                  : (isHindi ? 'अभी कोई म्यूज़िक उपलब्ध नहीं है' : 'No music tracks available yet')}
               </p>
             </div>
           ) : (

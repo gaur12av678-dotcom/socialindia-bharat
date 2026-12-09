@@ -1281,13 +1281,8 @@ export const Home: React.FC = () => {
       return;
     }
 
-    const scrollContainer = e.currentTarget.closest('main');
     const docScrollTop = document.documentElement ? document.documentElement.scrollTop : 0;
-    const topPos = Math.max(
-      window.scrollY || 0,
-      docScrollTop || 0,
-      scrollContainer ? scrollContainer.scrollTop : 0
-    );
+    const topPos = Math.max(window.scrollY || 0, docScrollTop || 0);
 
     if (topPos <= 0) {
       touchStartY.current = e.touches[0].clientY;
@@ -1308,13 +1303,8 @@ export const Home: React.FC = () => {
       return;
     }
 
-    const scrollContainer = e.currentTarget.closest('main');
     const docScrollTop = document.documentElement ? document.documentElement.scrollTop : 0;
-    const topPos = Math.max(
-      window.scrollY || 0,
-      docScrollTop || 0,
-      scrollContainer ? scrollContainer.scrollTop : 0
-    );
+    const topPos = Math.max(window.scrollY || 0, docScrollTop || 0);
     if (topPos > 0) {
       resetPullGesture();
       return;
@@ -1417,8 +1407,6 @@ export const Home: React.FC = () => {
   useEffect(() => {
     const sentinel = moreSentinelRef.current;
     if (!sentinel || loading) return;
-    const scrollContainer = sentinel.closest('main');
-    if (!scrollContainer) return;
 
     const loadNextBatch = () => {
       if (selectedCategory !== 'All') return;
@@ -1448,7 +1436,7 @@ export const Home: React.FC = () => {
           void fetchMoreSelectedCategoryVideos();
         }
       },
-      { root: scrollContainer, rootMargin: '900px 0px' }
+      { root: null, rootMargin: '900px 0px' }
     );
     observer.observe(sentinel);
     return () => {

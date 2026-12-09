@@ -259,7 +259,7 @@ export const MobileMenu: React.FC = () => {
         <div className="max-w-2xl mx-auto min-h-[calc(100vh-7rem)] flex flex-col justify-between">
           <div>
             {/* Compact Top App Bar */}
-            <header className="sticky top-0 z-20 h-14 px-4 bg-white/95 dark:bg-[#0f0f0f]/95 backdrop-blur-md border-b border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between">
+            <header className="sticky top-0 z-20 h-14 px-4 bg-white/98 dark:bg-[#0f0f0f]/98 md:backdrop-blur-md border-b border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between">
               <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
                 {isHindi ? 'आप' : 'You'}
               </h1>
@@ -373,7 +373,7 @@ export const MobileMenu: React.FC = () => {
       <div className="max-w-2xl mx-auto md:border-x md:border-slate-200/70 dark:md:border-white/[0.06] min-h-screen">
 
         {/* 1. STICKY TOP BAR */}
-        <header className="sticky top-0 z-20 h-14 px-4 bg-white/95 dark:bg-[#0f0f0f]/95 backdrop-blur-md border-b border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between">
+        <header className="sticky top-0 z-20 h-14 px-4 bg-white/98 dark:bg-[#0f0f0f]/98 md:backdrop-blur-md border-b border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between">
           <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
             {isHindi ? 'आप' : 'You'}
           </h1>

@@ -436,6 +436,7 @@ export const adminService = {
       midRollEnabled: false,
       midRollIntervalSeconds: 300,
       skipAfterSeconds: 5,
+      nativeOverlayDurationSeconds: 5,
       adNetworkMode: 'vast_first',
       vastTagUrl: '',
       adsensePublisherId: '',

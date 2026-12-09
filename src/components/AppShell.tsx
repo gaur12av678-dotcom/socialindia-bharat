@@ -62,7 +62,7 @@ import {
   Smartphone,
   UserPlus
 } from 'lucide-react';
-import { getInitials, formatTimeAgo, formatShortDate } from '../utils/videoUtils';
+import { getInitials, formatTimeAgo, formatShortDate, stopAllMediaPlayback } from '../utils/videoUtils';
 import { authService } from '../services/authService';
 import { accountService, SavedAccount } from '../services/accountService';
 import { UserAvatar } from './UserAvatar';
@@ -140,6 +140,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     route.path === 'settings' ||
     route.path === 'search' ||
     route.path === 'advertising' ||
+    route.path === 'adinfo' ||
     route.path === 'ad-info' ||
     route.path === 'ad' ||
     route.path === 'gopro' ||
@@ -165,6 +166,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   // Global listener to trigger mobile shorts studio from anywhere in the app
   useEffect(() => {
     const handleOpenStudio = () => {
+      stopAllMediaPlayback();
       setMobileShortsStudioOpen(true);
     };
     window.addEventListener('socialindia:open-shorts-studio', handleOpenStudio);
@@ -176,6 +178,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   // Automatically open shorts camera studio if navigated to create-short
   useEffect(() => {
     if (route.path === 'create-short') {
+      stopAllMediaPlayback();
       setMobileShortsStudioOpen(true);
     }
   }, [route.path]);
@@ -1795,6 +1798,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                     [isHindi ? 'शिकायत निवारण' : 'Grievance', 'grievance'],
                     [t('nav_help', 'Help'), 'help'],
                     [isHindi ? 'सामान्य प्रश्न' : 'FAQ', 'faq'],
+                    [isHindi ? 'विज्ञापन जानकारी' : 'Ad Info', 'adinfo'],
                   ],
                 ].map((group, idx) => (
                   <div
@@ -1833,7 +1837,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </aside>
 
         {/* CONTENT VIEWPORT */}
-        <main className={`flex-1 min-w-0 ${isChatPage ? 'pb-0 overflow-hidden' : isShortsPage ? `${hasBottomConnectivityBar ? 'pb-7 md:pb-8' : 'pb-0 md:pb-8'} overflow-hidden md:overflow-y-auto` : isWatchPage ? `${hasBottomConnectivityBar ? 'pb-8' : 'pb-0 md:pb-8'} overflow-x-clip overflow-y-visible` : shouldHideBottomNav ? `${hasBottomConnectivityBar ? 'pb-8' : 'pb-0 md:pb-8'} overflow-y-auto` : `${hasBottomConnectivityBar ? 'pb-[98px] md:pb-10' : 'pb-20 md:pb-8'} overflow-y-auto`}`}>
+        <main className={`flex-1 min-w-0 ${isChatPage ? 'pb-0 overflow-hidden' : isShortsPage ? `${hasBottomConnectivityBar ? 'pb-7 md:pb-8' : 'pb-0 md:pb-8'} overflow-hidden md:overflow-x-clip md:overflow-y-visible` : isWatchPage ? `${hasBottomConnectivityBar ? 'pb-8' : 'pb-0 md:pb-8'} overflow-x-clip overflow-y-visible` : shouldHideBottomNav ? `${hasBottomConnectivityBar ? 'pb-8' : 'pb-0 md:pb-8'} overflow-x-clip overflow-y-visible` : `${hasBottomConnectivityBar ? 'pb-[98px] md:pb-10' : 'pb-20 md:pb-8'} overflow-x-clip overflow-y-visible`}`}>
           {children}
         </main>
       </div>
@@ -2006,7 +2010,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       <CreateActionSheet 
         isOpen={createActionSheetOpen}
         onClose={() => setCreateActionSheetOpen(false)}
-        onCreateShort={() => setMobileShortsStudioOpen(true)}
+        onCreateShort={() => {
+          stopAllMediaPlayback();
+          setMobileShortsStudioOpen(true);
+        }}
         onUploadVideo={() => navigate('upload', undefined, { mode: 'video' })}
         isFirstTimeCreator={Boolean(activeUid && currentUserProfile && (currentUserProfile.videosCount ?? 0) === 0)}
         onCreatePost={() => {

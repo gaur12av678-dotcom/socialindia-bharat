@@ -538,6 +538,10 @@ export function stopAllMediaPlayback(): void {
       if (src.includes('youtube.com/embed') || src.includes('youtube-nocookie.com/embed')) {
         try {
           iframe.contentWindow?.postMessage(
+            JSON.stringify({ event: 'command', func: 'mute', args: [] }),
+            '*'
+          );
+          iframe.contentWindow?.postMessage(
             JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }),
             '*'
           );

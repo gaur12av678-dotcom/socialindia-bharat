@@ -239,6 +239,7 @@ export interface VideoAdsConfig {
   midRollEnabled: boolean;
   midRollIntervalSeconds: number;
   skipAfterSeconds: number;
+  nativeOverlayDurationSeconds?: number;
   adNetworkMode: 'vast_first' | 'campaigns_only' | 'adsense_display';
   vastTagUrl: string;
   adsensePublisherId: string;

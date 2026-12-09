@@ -36,6 +36,13 @@ export const AdInfoPage: React.FC = () => {
         setAd(null);
         setVideo(null);
         setLoading(false);
+        applySeoMetadata({
+          title: 'Ad Transparency Center – SocialIndia',
+          description:
+            'Learn how ads work on SocialIndia, how sponsored content is labeled, and how user privacy is respected.',
+          canonicalUrl: `${SITE_URL}/adinfo`,
+          noIndex: false,
+        });
         return;
       }
       setLoading(true);

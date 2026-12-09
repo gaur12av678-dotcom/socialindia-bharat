@@ -10,7 +10,6 @@ import { downloadService } from '../services/downloadService';
 import { subscriptionService } from '../services/subscriptionService';
 import { savedVideoService } from '../services/savedVideoService';
 import { playlistService } from '../services/playlistService';
-import { DEFAULT_SOUNDS } from '../services/soundService';
 import { Video, Comment, User } from '../types';
 import {
   parseVideoUrl,
@@ -78,6 +77,21 @@ declare global {
   }
 }
 
+const teardownShortMediaElement = (el: HTMLMediaElement | null, unloadSrc: boolean) => {
+  if (!el) return;
+  try {
+    el.pause();
+    el.muted = true;
+    el.defaultMuted = true;
+    el.volume = 0;
+    if (unloadSrc) {
+      el.removeAttribute('src');
+      el.src = '';
+      el.load();
+    }
+  } catch (_) {}
+};
+
 // Inner player for Shorts that autoplays reliably, handles browser audio autoplay restrictions, and synchronizes playback
 const ShortVideoMedia: React.FC<{ 
   short: Video, 
@@ -94,6 +108,7 @@ const ShortVideoMedia: React.FC<{
   const videoRef = useRef<HTMLVideoElement>(null);
   const soundAudioRef = useRef<HTMLAudioElement>(null);
   const driveIframeRef = useRef<HTMLIFrameElement>(null);
+  const mountedMediaElsRef = useRef<Set<HTMLMediaElement>>(new Set());
   const isMountedRef = useRef(true);
   const isPlayingRef = useRef(isPlaying);
   const isMutedRef = useRef(isMuted);
@@ -109,28 +124,48 @@ const ShortVideoMedia: React.FC<{
   onPlaybackStateChangeRef.current = onPlaybackStateChange;
   onAutoMuteFallbackRef.current = onAutoMuteFallback;
 
-  const stopShortMedia = useCallback((unloadSrc: boolean) => {
-    const vid = videoRef.current;
-    if (vid) {
-      try {
-        vid.pause();
-        vid.muted = true;
-        if (unloadSrc) {
-          vid.removeAttribute('src');
-          vid.load();
-        }
-      } catch (_) {}
+  const attachVideoRef = useCallback((el: HTMLVideoElement | null) => {
+    if (videoRef.current && videoRef.current !== el) {
+      mountedMediaElsRef.current.delete(videoRef.current);
+      teardownShortMediaElement(videoRef.current, true);
     }
-    const aud = soundAudioRef.current;
-    if (aud) {
-      try {
-        aud.pause();
-        aud.muted = true;
-        if (unloadSrc) {
-          aud.removeAttribute('src');
-          aud.load();
-        }
-      } catch (_) {}
+    videoRef.current = el;
+    if (!el) return;
+    mountedMediaElsRef.current.add(el);
+    return () => {
+      mountedMediaElsRef.current.delete(el);
+      teardownShortMediaElement(el, true);
+      if (videoRef.current === el) {
+        videoRef.current = null;
+      }
+    };
+  }, []);
+
+  const attachSoundAudioRef = useCallback((el: HTMLAudioElement | null) => {
+    if (soundAudioRef.current && soundAudioRef.current !== el) {
+      mountedMediaElsRef.current.delete(soundAudioRef.current);
+      teardownShortMediaElement(soundAudioRef.current, true);
+    }
+    soundAudioRef.current = el;
+    if (!el) return;
+    mountedMediaElsRef.current.add(el);
+    return () => {
+      mountedMediaElsRef.current.delete(el);
+      teardownShortMediaElement(el, true);
+      if (soundAudioRef.current === el) {
+        soundAudioRef.current = null;
+      }
+    };
+  }, []);
+
+  const stopShortMedia = useCallback((unloadSrc: boolean) => {
+    mountedMediaElsRef.current.forEach((el) => {
+      teardownShortMediaElement(el, unloadSrc);
+    });
+    teardownShortMediaElement(videoRef.current, unloadSrc);
+    teardownShortMediaElement(soundAudioRef.current, unloadSrc);
+    if (unloadSrc) {
+      mountedMediaElsRef.current.clear();
     }
     if (playerRef.current) {
       try {
@@ -143,12 +178,26 @@ const ShortVideoMedia: React.FC<{
         }
       } catch (_) {}
     }
+    if (unloadSrc) {
+      const containerEl = document.getElementById(containerId);
+      if (containerEl) {
+        containerEl.querySelectorAll('iframe').forEach((frame) => {
+          try {
+            frame.contentWindow?.postMessage('{"event":"command","func":"mute","args":""}', '*');
+            frame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
+            frame.contentWindow?.postMessage('{"event":"command","func":"stopVideo","args":""}', '*');
+            frame.src = 'about:blank';
+          } catch (_) {}
+        });
+        containerEl.innerHTML = '';
+      }
+    }
     if (unloadSrc && driveIframeRef.current) {
       try {
         driveIframeRef.current.src = 'about:blank';
       } catch (_) {}
     }
-  }, []);
+  }, [containerId]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -278,17 +327,8 @@ const ShortVideoMedia: React.FC<{
       return null;
     }
 
-    let url = short.soundAudioUrl;
-    if (url && url.includes('pixabay.com')) {
-      const fallback = DEFAULT_SOUNDS.find(s => s.soundId === short.soundId);
-      url = fallback ? fallback.audioUrl : undefined;
-    }
-    if (!url && short.soundId) {
-      const fallback = DEFAULT_SOUNDS.find(s => s.soundId === short.soundId);
-      if (fallback) url = fallback.audioUrl;
-    }
-    // Only return if it's an audio link and not a YouTube/video link
-    if (url && !url.includes('youtube.com') && !url.includes('youtu.be')) {
+    const url = short.soundAudioUrl;
+    if (url && !url.includes('pixabay.com') && !url.includes('soundhelix.com') && !url.includes('youtube.com') && !url.includes('youtu.be')) {
       return url;
     }
     return null;
@@ -440,11 +480,12 @@ const ShortVideoMedia: React.FC<{
     if (parsedMedia.type !== 'youtube' || !parsedMedia.youtubeId) return;
 
     let isMounted = true;
+    let initialized = false;
     let pollInterval: any = null;
     let pollTimeout: any = null;
 
     const initShortPlayer = () => {
-      if (!isMounted) return;
+      if (!isMounted || !isMountedRef.current || initialized) return;
       if (!window.YT || !window.YT.Player) return;
 
       const element = document.getElementById(containerId);
@@ -457,13 +498,16 @@ const ShortVideoMedia: React.FC<{
           playerRef.current.stopVideo?.();
           playerRef.current.destroy();
         } catch (_) {}
+        playerRef.current = null;
       }
+      element.innerHTML = '';
+      initialized = true;
 
       playerRef.current = new window.YT.Player(containerId, {
         videoId: parsedMedia.youtubeId,
         playerVars: {
           autoplay: isPlayingRef.current ? 1 : 0,
-          mute: isMutedRef.current ? 1 : 0,
+          mute: (resolvedSoundAudioUrl || isMutedRef.current) ? 1 : 0,
           controls: 0,
           modestbranding: 1,
           rel: 0,
@@ -514,7 +558,15 @@ const ShortVideoMedia: React.FC<{
             }
           },
           onStateChange: (event: any) => {
-            if (!isMounted) return;
+            if (!isMounted || !isMountedRef.current) {
+              try {
+                event.target.mute?.();
+                event.target.pauseVideo?.();
+                event.target.stopVideo?.();
+                event.target.destroy?.();
+              } catch (_) {}
+              return;
+            }
             if (event.data === 1) { // Playing
               if (!isPlayingRef.current) {
                 try { event.target.pauseVideo(); } catch (_) {}
@@ -598,11 +650,15 @@ const ShortVideoMedia: React.FC<{
         } catch (e) {}
         playerRef.current = null;
       }
+      const element = document.getElementById(containerId);
+      if (element) {
+        element.innerHTML = '';
+      }
       if (soundAudioRef.current) {
         soundAudioRef.current.pause();
       }
     };
-  }, [short.videoId, short.videoUrl, resolvedSoundAudioUrl]);
+  }, [short.videoId, short.videoUrl, resolvedSoundAudioUrl, containerId]);
 
   const handleMediaReadyAndPlay = () => {
     markFrameReady();
@@ -673,7 +729,8 @@ const ShortVideoMedia: React.FC<{
       {/* Attached Sound Library Audio Element (only if custom track selected) */}
       {resolvedSoundAudioUrl && (
         <audio
-          ref={soundAudioRef}
+          key={`aud-${short.videoId}-${resolvedSoundAudioUrl}`}
+          ref={attachSoundAudioRef}
           src={resolvedSoundAudioUrl}
           loop
           playsInline
@@ -711,7 +768,7 @@ const ShortVideoMedia: React.FC<{
       ) : parsedMedia.type === 'direct' ? (
         <video
           key={`${short.videoId}-${retryKey}`}
-          ref={videoRef}
+          ref={attachVideoRef}
           src={activeDirectSrc}
           autoPlay={isPlaying}
           loop
@@ -1288,6 +1345,18 @@ export const Shorts: React.FC = () => {
       window.removeEventListener('offline', handleOffline);
     };
   }, [shorts.length, targetShortId, scopedCreatorId]);
+
+  useEffect(() => {
+    const handleGlobalStop = () => {
+      setIsPlaying(false);
+    };
+    window.addEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
+    window.addEventListener('pagehide', handleGlobalStop);
+    return () => {
+      window.removeEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
+      window.removeEventListener('pagehide', handleGlobalStop);
+    };
+  }, []);
 
   const activeShort = shorts[currentIndex];
   const isAtStart = currentIndex <= 0;
@@ -2276,10 +2345,25 @@ export const Shorts: React.FC = () => {
               return (
                 <video
                   key={`preload-${shorts[currentIndex + 1].videoId}`}
+                  ref={(el) => {
+                    if (!el) return;
+                    el.muted = true;
+                    el.defaultMuted = true;
+                    el.volume = 0;
+                    return () => teardownShortMediaElement(el, true);
+                  }}
                   src={nextSrc}
                   preload="metadata"
                   muted
                   playsInline
+                  onVolumeChange={(e) => {
+                    const v = e.currentTarget;
+                    if (!v.muted || v.volume !== 0) {
+                      v.muted = true;
+                      v.defaultMuted = true;
+                      v.volume = 0;
+                    }
+                  }}
                   className="hidden"
                   aria-hidden="true"
                 />

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { stopAllMediaPlayback } from '../utils/videoUtils';
 
 export interface Route {
   path: string; // e.g. "watch" or "creator" or "home"
@@ -80,7 +81,12 @@ export function buildRoutePath(
   searchParams?: Record<string, string>
 ): string {
   const rawPath = (path || 'home').replace(/^\/+/, '');
-  const cleanPath = rawPath === 'shorts' ? 'clips' : rawPath;
+  const cleanPath =
+    rawPath === 'shorts'
+      ? 'clips'
+      : rawPath === 'ad-info' || rawPath === 'ad'
+        ? 'adinfo'
+        : rawPath;
   let pathname = cleanPath === 'home' ? '/' : `/${cleanPath}`;
   if (param && cleanPath !== 'home') {
     pathname += `/${encodeURIComponent(param)}`;
@@ -101,6 +107,7 @@ export function useRouter() {
 
   useEffect(() => {
     const handleRouteChange = () => {
+      stopAllMediaPlayback();
       setCurrentRoute(parseHash(window.location.hash));
     };
 
@@ -115,6 +122,7 @@ export function useRouter() {
   }, []);
 
   const navigate = (path: string, param?: string, searchParams?: Record<string, string>) => {
+    stopAllMediaPlayback();
     const targetUrl = buildRoutePath(path, param, searchParams);
     try {
       if (window.location.pathname + window.location.search !== targetUrl || window.location.hash) {
@@ -136,6 +144,9 @@ export function useRouter() {
   return {
     route: currentRoute,
     navigate,
-    back: () => window.history.back(),
+    back: () => {
+      stopAllMediaPlayback();
+      window.history.back();
+    },
   };
 }

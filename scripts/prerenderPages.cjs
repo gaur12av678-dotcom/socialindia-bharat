@@ -81,7 +81,7 @@ const sharedNavHtml = `
     <nav aria-label="Primary navigation" style="display:flex;flex-wrap:wrap;gap:14px;font-size:14px;font-weight:600;">
       <a href="/" style="color:#0f172a;text-decoration:none;">Home</a>
       <a href="/trending" style="color:#0f172a;text-decoration:none;">Trending</a>
-      <a href="/shorts" style="color:#0f172a;text-decoration:none;">Clips</a>
+      <a href="/clips" style="color:#0f172a;text-decoration:none;">Clips</a>
       <a href="/community" style="color:#0f172a;text-decoration:none;">Community</a>
       <a href="/about" style="color:#0f172a;text-decoration:none;">About</a>
       <a href="/faq" style="color:#0f172a;text-decoration:none;">FAQ</a>
@@ -99,7 +99,7 @@ const sharedFooterHtml = `
         <div style="display:flex;flex-direction:column;gap:6px;">
           <a href="/" style="color:#2563eb;text-decoration:none;">Home</a>
           <a href="/trending" style="color:#2563eb;text-decoration:none;">Trending Videos</a>
-          <a href="/shorts" style="color:#2563eb;text-decoration:none;">Clips &amp; Shorts</a>
+          <a href="/clips" style="color:#2563eb;text-decoration:none;">Clips &amp; Shorts</a>
           <a href="/community" style="color:#2563eb;text-decoration:none;">Community</a>
           <a href="/search" style="color:#2563eb;text-decoration:none;">Search</a>
           <a href="/studio" style="color:#2563eb;text-decoration:none;">Creator Studio</a>
@@ -154,7 +154,7 @@ const qualitySeedVideos = seedVideos.filter(isQualitySeedVideo);
 function renderVideoLinkItems(list) {
   return list
     .map(v => {
-      const url = v.isShort ? `/shorts/${v.videoId}` : `/watch/${v.videoId}`;
+      const url = v.isShort ? `/clips/${v.videoId}` : `/watch/${v.videoId}`;
       return `<li><a href="${escapeHtml(url)}" style="color:#2563eb;text-decoration:none;font-weight:600;">${escapeHtml(cleanText(v.title))}</a></li>`;
     })
     .join('\n');
@@ -181,7 +181,7 @@ const pages = [
       <p>Our goal is to provide an independent, fast, and creator-first digital platform built for Indian users, regional languages, and local communities.</p>
       <h2>What You Can Do on SocialIndia</h2>
       <ul>
-        <li>Watch long-form videos and explore vertical <a href="/shorts">SocialIndia Clips</a> in high definition.</li>
+        <li>Watch long-form videos and explore vertical <a href="/clips">SocialIndia Clips</a> in high definition.</li>
         <li>Share photos, updates, and polls in the <a href="/community">Community Feed</a>.</li>
         <li>Build your channel and track earnings in <a href="/studio">Creator Studio</a>.</li>
         <li>Install the official Android APK or Progressive Web App from the <a href="/downloads">Downloads</a> page.</li>
@@ -211,7 +211,7 @@ const pages = [
         <li><strong>Regional &amp; Cultural Conversations:</strong> Discover trending topics across Indian cities, languages, entertainment, technology, and cricket.</li>
       </ul>
       <h2>Safe &amp; Welcoming Community Standards</h2>
-      <p>Every member contributes to making SocialIndia respectful and constructive. Review our <a href="/guidelines">Community Guidelines</a> or visit <a href="/trending">Trending Videos</a> and <a href="/shorts">SocialIndia Clips</a>.</p>
+      <p>Every member contributes to making SocialIndia respectful and constructive. Review our <a href="/guidelines">Community Guidelines</a> or visit <a href="/trending">Trending Videos</a> and <a href="/clips">SocialIndia Clips</a>.</p>
     `
   },
   {
@@ -228,17 +228,18 @@ const pages = [
     content: `
       <p>Watch what India is watching right now. Explore trending videos and Clips across entertainment, music, comedy, technology, news commentary, and regional culture.</p>
       ${allLongVideosHtml ? `<h2>All Trending &amp; Featured Videos on SocialIndia</h2><ul>${allLongVideosHtml}</ul>` : ''}
-      <p>Looking for fast vertical clips? Explore <a href="/shorts">SocialIndia Clips</a> or <a href="/search">search all channels and videos</a>.</p>
+      <p>Looking for fast vertical clips? Explore <a href="/clips">SocialIndia Clips</a> or <a href="/search">search all channels and videos</a>.</p>
     `
   },
   {
-    path: 'shorts',
+    path: 'clips',
+    aliases: ['shorts'],
     title: 'Explore Clips & Short Videos – SocialIndia',
     description: 'Explore fast, entertaining Clips and short videos on SocialIndia. Watch Indian creators, like, comment, and share moments across Bharat.',
     schema: {
       '@type': 'CollectionPage',
       'name': 'SocialIndia Clips & Shorts',
-      'url': `${SITE_URL}/shorts`,
+      'url': `${SITE_URL}/clips`,
       'description': 'Explore viral Clips and short videos from Indian creators on SocialIndia.'
     },
     heading: 'SocialIndia Clips – Explore Short Videos',
@@ -416,7 +417,7 @@ const pages = [
       <h2>What Is Included in SocialIndia Pro</h2>
       <ul>
         <li><strong>Verified Creator Badge Eligibility:</strong> Stand out in search results, watch pages, comments, and community threads with verified channel credibility.</li>
-        <li><strong>Ad-Free Streaming Experience:</strong> Watch long-form videos and explore <a href="/shorts">SocialIndia Clips</a> without sponsored interruptions.</li>
+        <li><strong>Ad-Free Streaming Experience:</strong> Watch long-form videos and explore <a href="/clips">SocialIndia Clips</a> without sponsored interruptions.</li>
         <li><strong>Advanced Creator Studio Insights:</strong> Track audience performance, watch engagement, and monetization readiness inside <a href="/studio">Creator Studio</a>.</li>
         <li><strong>Priority Creator Support:</strong> Faster assistance for channel verification reviews and technical account questions.</li>
       </ul>
@@ -465,7 +466,7 @@ const pages = [
       <p>Build web integrations, creator tools, and rich link previews for SocialIndia content using clean canonical URLs, structured Schema.org markup, and responsive embed workflows.</p>
       <h2>Platform URL &amp; Metadata Standards</h2>
       <ul>
-        <li><strong>Canonical Video &amp; Clip Routes:</strong> Share and reference long-form videos via <code>/watch/&lt;videoId&gt;</code> and vertical Clips via <code>/shorts/&lt;videoId&gt;</code>.</li>
+        <li><strong>Canonical Video &amp; Clip Routes:</strong> Share and reference long-form videos via <code>/watch/&lt;videoId&gt;</code> and vertical Clips via <code>/clips/&lt;videoId&gt;</code>.</li>
         <li><strong>Creator Channel Handles:</strong> Every creator profile resolves cleanly through handle routing (<code>/@username</code>) with OpenGraph preview tags.</li>
         <li><strong>Structured Data &amp; Discovery:</strong> Every public video and page exposes OpenGraph, Twitter Card, and Schema.org <code>VideoObject</code> JSON-LD metadata for rich social and search indexing.</li>
         <li><strong>Progressive Web App Compatibility:</strong> Supports standard Web App Manifest and offline media caching for modern mobile and desktop browsers.</li>
@@ -600,7 +601,7 @@ const pages = [
       <h2>Popular Discovery Sections</h2>
       <ul>
         <li>Browse <a href="/trending">Trending Videos</a> across India.</li>
-        <li>Explore quick vertical clips in <a href="/shorts">SocialIndia Clips</a>.</li>
+        <li>Explore quick vertical clips in <a href="/clips">SocialIndia Clips</a>.</li>
         <li>Share photos, polls, and discussions in <a href="/community">Community</a>.</li>
       </ul>
       ${featuredVideosHtml ? `<h2>Featured Videos</h2><ul>${featuredVideosHtml}</ul>` : ''}
@@ -672,8 +673,9 @@ function buildSubpageJsonLd(schemaNode, breadcrumbItems) {
   };
 }
 
-function applyMetaAndRoot(html, { title, description, pageUrl, ogType, image, imageAlt, robots, jsonLdObject, heading, content }) {
+function applyMetaAndRoot(html, { title, description, pageUrl, canonicalUrl, ogType, image, imageAlt, robots, jsonLdObject, heading, content }) {
   let out = html;
+  const resolvedCanonical = canonicalUrl || pageUrl;
   const safeTitle = escapeHtml(title);
   const safeDesc = escapeHtml(description);
   const safeImage = escapeHtml(image || DEFAULT_IMAGE);
@@ -681,7 +683,7 @@ function applyMetaAndRoot(html, { title, description, pageUrl, ogType, image, im
   const safeOgType = escapeHtml(ogType || 'website');
 
   out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
-  out = out.replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${pageUrl}" />`);
+  out = out.replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${resolvedCanonical}" />`);
   out = out.replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${safeDesc}" />`);
   if (robots) {
     out = out.replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i, `<meta name="robots" content="${robots}" />`);
@@ -689,7 +691,7 @@ function applyMetaAndRoot(html, { title, description, pageUrl, ogType, image, im
   out = out.replace(/<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:type" content="${safeOgType}" />`);
   out = out.replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${safeTitle}" />`);
   out = out.replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${safeDesc}" />`);
-  out = out.replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:url" content="${pageUrl}" />`);
+  out = out.replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:url" content="${resolvedCanonical}" />`);
   out = out.replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image" content="${safeImage}" />`);
   out = out.replace(/<meta\s+property="og:image:secure_url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image:secure_url" content="${safeImage}" />`);
   out = out.replace(/<meta\s+property="og:image:alt"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image:alt" content="${safeImageAlt}" />`);
@@ -734,8 +736,8 @@ const homepageHtml = applyMetaAndRoot(templateHtml, {
   pageUrl: `${SITE_URL}/`,
   heading: HOME_TITLE,
   content: `
-    <p><strong>SocialIndia</strong> is India’s own social media platform. Watch videos, explore <a href="/shorts">Clips</a>, discover creators, share photos and videos in the <a href="/community">Community</a>, and connect and chat with people across Bharat.</p>
-    <p>Explore <a href="/trending">trending videos</a>, swipe through <a href="/shorts">SocialIndia Clips</a>, join <a href="/community">community posts and polls</a>, or download the <a href="/downloads">SocialIndia mobile app</a>.</p>
+    <p><strong>SocialIndia</strong> is India’s own social media platform. Watch videos, explore <a href="/clips">Clips</a>, discover creators, share photos and videos in the <a href="/community">Community</a>, and connect and chat with people across Bharat.</p>
+    <p>Explore <a href="/trending">trending videos</a>, swipe through <a href="/clips">SocialIndia Clips</a>, join <a href="/community">community posts and polls</a>, or download the <a href="/downloads">SocialIndia mobile app</a>.</p>
     ${featuredVideosHtml ? `<h2>Trending &amp; Featured Videos on SocialIndia</h2><ul>${featuredVideosHtml}</ul>` : ''}
   `
 });
@@ -757,6 +759,7 @@ for (const p of pages) {
     title: p.title,
     description: p.description,
     pageUrl,
+    canonicalUrl: pageUrl,
     jsonLdObject,
     heading: p.heading,
     content: p.content
@@ -764,13 +767,22 @@ for (const p of pages) {
 
   fs.writeFileSync(path.join(targetDir, 'index.html'), pageHtml, 'utf8');
   generatedCount++;
+
+  if (Array.isArray(p.aliases)) {
+    for (const aliasPath of p.aliases) {
+      const aliasDir = path.join(distDir, aliasPath);
+      fs.mkdirSync(aliasDir, { recursive: true });
+      fs.writeFileSync(path.join(aliasDir, 'index.html'), pageHtml, 'utf8');
+      generatedCount++;
+    }
+  }
 }
 
-// 3. Prerender all public watch and clips/shorts routes from videos_seed.json so every sitemap URL has a unique canonical, title, description, thumbnail, and VideoObject JSON-LD
+// 3. Prerender all public watch and clips routes from videos_seed.json (with /shorts alias pointing canonical to /clips)
 let videoPrerenderCount = 0;
 for (const v of seedVideos) {
   if (!v || !v.videoId || !v.title) continue;
-  const routeSegment = v.isShort ? 'shorts' : 'watch';
+  const routeSegment = v.isShort ? 'clips' : 'watch';
   const pageUrl = `${SITE_URL}/${routeSegment}/${v.videoId}`;
   const targetDir = path.join(distDir, routeSegment, v.videoId);
   fs.mkdirSync(targetDir, { recursive: true });
@@ -812,7 +824,7 @@ for (const v of seedVideos) {
 
   const jsonLdObject = buildSubpageJsonLd(videoSchema, [
     { name: 'Home', url: `${SITE_URL}/` },
-    { name: v.isShort ? 'Clips' : 'Trending Videos', url: v.isShort ? `${SITE_URL}/shorts` : `${SITE_URL}/trending` },
+    { name: v.isShort ? 'Clips' : 'Trending Videos', url: v.isShort ? `${SITE_URL}/clips` : `${SITE_URL}/trending` },
     { name: cleanTitle, url: pageUrl }
   ]);
 
@@ -832,6 +844,7 @@ for (const v of seedVideos) {
     title: pageTitle,
     description: pageDesc,
     pageUrl,
+    canonicalUrl: pageUrl,
     ogType: 'video.other',
     image: thumbUrl,
     imageAlt: cleanTitle,
@@ -842,13 +855,19 @@ for (const v of seedVideos) {
       <p><img src="${escapeHtml(thumbUrl)}" alt="${escapeHtml(cleanTitle)}" style="max-width:100%;border-radius:12px;margin-bottom:16px;" /></p>
       <p><strong>Format:</strong> ${v.isShort ? 'SocialIndia Clip (Short Video)' : 'Full Video'} &middot; <strong>Duration:</strong> ${durationDisplay} &middot; <strong>Published:</strong> ${publishedDateDisplay}</p>
       <p>${escapeHtml(cleanText(v.description) || pageDesc)}</p>
-      <p>Stream on <a href="/" style="color:#2563eb;font-weight:600;">SocialIndia</a>, India&rsquo;s own social media and video platform. Like, comment, save for offline viewing, or explore <a href="${escapeHtml(v.isShort ? '/shorts' : '/trending')}" style="color:#2563eb;font-weight:600;">more ${v.isShort ? 'Clips' : 'trending videos'}</a>.</p>
+      <p>Stream on <a href="/" style="color:#2563eb;font-weight:600;">SocialIndia</a>, India&rsquo;s own social media and video platform. Like, comment, save for offline viewing, or explore <a href="${escapeHtml(v.isShort ? '/clips' : '/trending')}" style="color:#2563eb;font-weight:600;">more ${v.isShort ? 'Clips' : 'trending videos'}</a>.</p>
       ${relatedLinksHtml ? `<h2>Up Next on SocialIndia</h2><ul>${relatedLinksHtml}</ul>` : ''}
     `
   });
 
   fs.writeFileSync(path.join(targetDir, 'index.html'), videoHtml, 'utf8');
   videoPrerenderCount++;
+
+  if (v.isShort) {
+    const aliasDir = path.join(distDir, 'shorts', v.videoId);
+    fs.mkdirSync(aliasDir, { recursive: true });
+    fs.writeFileSync(path.join(aliasDir, 'index.html'), videoHtml, 'utf8');
+  }
 }
 
 // 4. Handle sample-short-1 and sample-short-2: mark them noindex so Googlebot drops them from the index
