@@ -103,6 +103,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const isWatchPage = route.path === 'watch';
   const isSettingsPage = route.path === 'settings';
   const isChatPage = route.path === 'chat' || route.path === 'messages';
+  const isNotificationsPage = route.path === 'notifications' || route.path === 'notification';
   const isDownloadsPage = route.path === 'downloads';
   const isProfilePage = route.path === 'creator' || route.path === 'channel' || route.path === 'profile-menu';
   const [isWatchAmbientActive, setIsWatchAmbientActive] = useState<boolean>(() => {
@@ -146,6 +147,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     route.path === 'gopro' ||
     route.path === 'pro' ||
     isChatPage ||
+    isNotificationsPage ||
     route.path === 'admin';
   const [sidebarOpen, setSidebarOpen] = useState(typeof window !== 'undefined' ? window.innerWidth >= 768 : false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -524,7 +526,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               ? 'hidden'
               : isWatchPage && isWatchAmbientActive
                 ? 'hidden md:flex sticky top-0 si-watch-ambient-header backdrop-blur-xl border-b border-slate-900/5 dark:border-white/10'
-                : isProfilePage || isWatchPage || isSettingsPage || isDownloadsPage
+                : isProfilePage || isWatchPage || isSettingsPage || isDownloadsPage || isNotificationsPage
                   ? 'hidden md:flex sticky top-0 bg-white dark:bg-[#0f0f0f] border-b border-slate-100 dark:border-slate-800'
                   : isShortsPage 
                     ? 'hidden md:flex md:sticky top-0 bg-white dark:bg-[#0f0f0f] border-b border-slate-100 dark:border-slate-800 shadow-none' 
@@ -900,43 +902,63 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 </button>
               )}
 
-              {/* Notifications Dropdown (only when signed in) */}
+              {/* Notifications Button / Desktop Dropdown (only when signed in) */}
               {activeUid && (
                 <div ref={notifRef} className="relative">
                   <button
+                    type="button"
                     onClick={() => {
+                      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                        setNotifDropdownOpen(false);
+                        navigate('notifications');
+                        return;
+                      }
                       const opening = !notifDropdownOpen;
                       setNotifDropdownOpen(opening);
                       if (opening && unreadCount > 0) void markNotificationsAsRead();
                     }}
-                    className={`p-2 rounded-xl transition-colors cursor-pointer relative ${
+                    className={`min-w-10 min-h-10 p-2 rounded-xl transition-colors cursor-pointer relative flex items-center justify-center ${
                       isShortsPage
                         ? 'hover:bg-white/10 text-white'
                         : 'hover:bg-[#eff6ff] dark:hover:bg-[#1e293b] text-slate-700 dark:text-slate-300'
                     }`}
-                    aria-label="Notifications"
+                    aria-label={t('notifications', 'Notifications')}
+                    title={t('notifications', 'Notifications')}
                   >
                     <Bell className="w-5 h-5" />
                     {unreadCount > 0 && (
-                      <span className="absolute top-1 right-1 w-4 h-4 bg-[#2563eb] text-white border-2 border-white dark:border-[#111827] rounded-full flex items-center justify-center text-[9px] font-black">
-                        {unreadCount}
+                      <span className="absolute top-1 right-1 min-w-4 h-4 px-0.5 bg-[#2563eb] text-white border-2 border-white dark:border-[#111827] rounded-full flex items-center justify-center text-[9px] font-black tabular-nums">
+                        {unreadCount > 99 ? '99+' : unreadCount}
                       </span>
                     )}
                   </button>
 
                   {notifDropdownOpen && (
-                    <div className="absolute right-0 top-full mt-2 w-[min(22rem,calc(100vw-1rem))] max-h-[min(75dvh,34rem)] bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#334155] rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col">
-                      <div className="p-4 border-b border-slate-100 dark:border-[#334155] flex items-center justify-between">
+                    <div className="fixed inset-x-3 top-16 md:inset-x-auto md:absolute md:right-0 md:top-full md:mt-2 md:w-[22rem] max-h-[min(75dvh,34rem)] bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#334155] rounded-2xl shadow-2xl z-50 overflow-hidden flex flex-col">
+                      <div className="p-4 border-b border-slate-100 dark:border-[#334155] flex items-center justify-between gap-2">
                         <span className="font-extrabold text-xs uppercase tracking-wider text-slate-900 dark:text-slate-100">{t('notifications', 'Notifications')}</span>
-                        {unreadCount > 0 && (
-                          <button 
-                            onClick={markNotificationsAsRead}
-                            className="text-xs font-semibold text-[#2563eb] dark:text-[#3b82f6] hover:underline flex items-center gap-1 cursor-pointer"
+                        <div className="flex items-center gap-3">
+                          {unreadCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={markNotificationsAsRead}
+                              className="text-xs font-semibold text-[#2563eb] dark:text-[#3b82f6] hover:underline flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              {t('mark_all_read', 'Mark all read')}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNotifDropdownOpen(false);
+                              navigate('notifications');
+                            }}
+                            className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:underline cursor-pointer whitespace-nowrap"
                           >
-                            <Check className="w-3.5 h-3.5" />
-                            {t('mark_all_read', 'Mark all read')}
+                            {isHindi ? 'सभी देखें' : 'View all'}
                           </button>
-                        )}
+                        </div>
                       </div>
                       <div className="min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
                         {notifications.length === 0 ? (
@@ -945,8 +967,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                           </div>
                         ) : (
                           notifications.map((n) => (
-                            <div 
-                              key={n.notificationId} 
+                            <div
+                              key={n.notificationId}
                               onClick={() => {
                                 setNotifDropdownOpen(false);
                                 if (n.videoId) {
@@ -964,7 +986,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                               }}
                               className={`p-3.5 hover:bg-[#eff6ff] dark:hover:bg-[#1e293b] transition-colors cursor-pointer flex gap-3 items-start ${!n.read ? 'bg-[#eff6ff] dark:bg-blue-950/20' : ''}`}
                             >
-                              <UserAvatar 
+                              <UserAvatar
                                 fallbackPhotoURL={n.type === 'system' ? (n.actorPhotoURL || '/socialindia-icon.png') : n.actorPhotoURL}
                                 fallbackDisplayName={n.type === 'system' ? 'Team SocialIndia' : (n.actorDisplayName || n.actorUsername)}
                                 size="xs"

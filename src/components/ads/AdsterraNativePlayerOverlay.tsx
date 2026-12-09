@@ -5,7 +5,7 @@ export const ADSTERRA_NATIVE_SCRIPT_SRC = 'https://bicea.org/21/54ca87428faf9775
 export const ADSTERRA_NATIVE_CONTAINER_ID = 'container-54ca87428faf977517e752914b3108df';
 export const DEFAULT_NATIVE_AD_DURATION_SECONDS = 5;
 export const SKIP_AD_UNLOCK_SECONDS = 5;
-const CREATIVE_LOAD_TIMEOUT_MS = 4500;
+const CREATIVE_LOAD_TIMEOUT_MS = 9000;
 
 export type NativeAdRenderStatus = 'loading' | 'rendered' | 'unavailable';
 
@@ -14,58 +14,85 @@ export interface AdsterraNativePlayerOverlayProps {
   durationSeconds?: number;
   liftAboveControls?: boolean;
   isHindi?: boolean;
+  onRendered?: () => void;
   onDismiss: () => void;
   onUnavailable?: (reason: string) => void;
 }
 
-function hasVisibleNativeCreative(container: HTMLElement | null): boolean {
-  if (!container) return false;
-  const children = Array.from(container.children);
-  for (const child of children) {
-    if (!(child instanceof HTMLElement)) continue;
-    const tag = child.tagName.toUpperCase();
-    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'LINK' || tag === 'META') {
-      continue;
-    }
+function isElementRenderableCreative(el: Element): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  const tag = el.tagName.toUpperCase();
+  if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'LINK' || tag === 'META') {
+    return false;
+  }
 
-    const rect = child.getBoundingClientRect();
-    const textLen = (child.textContent || '').trim().length;
-    const mediaEl = child.matches('img, iframe, a, ins, canvas, video')
-      ? child
-      : child.querySelector('img, iframe, a, ins, canvas, video');
+  // Support Shadow DOM encapsulation if Adsterra uses a shadowRoot
+  if (el.shadowRoot && el.shadowRoot.children.length > 0) {
+    return true;
+  }
 
-    if (mediaEl instanceof HTMLImageElement) {
-      if (mediaEl.complete && mediaEl.naturalWidth >= 24 && mediaEl.naturalHeight >= 24) {
-        return true;
-      }
-      if ((rect.width >= 24 && rect.height >= 24) || textLen > 2) {
-        return true;
-      }
-      continue;
-    }
+  const rect = el.getBoundingClientRect();
+  const textLen = (el.textContent || '').trim().length;
+  const mediaEl = el.matches('img, iframe, a, ins, canvas, video')
+    ? el
+    : el.querySelector('img, iframe, a, ins, canvas, video');
 
-    if (mediaEl) {
-      const mRect = mediaEl.getBoundingClientRect();
-      if ((mRect.width >= 24 && mRect.height >= 24) || (rect.width >= 24 && rect.height >= 24) || textLen > 2) {
-        return true;
-      }
-    }
-
-    if ((rect.width >= 40 && rect.height >= 24) && (textLen > 2 || child.children.length > 0)) {
+  if (mediaEl instanceof HTMLImageElement) {
+    if (mediaEl.complete && mediaEl.naturalWidth >= 24 && mediaEl.naturalHeight >= 24) {
       return true;
     }
-
-    // Fallback for JS environments without full layout metrics (e.g. unit test DOMs)
-    if (textLen > 2) {
+    if ((rect.width >= 24 && rect.height >= 24) || textLen > 2) {
       return true;
+    }
+    return false;
+  }
+
+  if (mediaEl) {
+    const mRect = mediaEl.getBoundingClientRect();
+    if ((mRect.width >= 24 && mRect.height >= 24) || (rect.width >= 24 && rect.height >= 24) || textLen > 2) {
+      return true;
+    }
+  }
+
+  try {
+    const bg = window.getComputedStyle(el).backgroundImage;
+    if (bg && bg !== 'none' && rect.width >= 32 && rect.height >= 24) {
+      return true;
+    }
+  } catch {
+    // Ignore computed style errors in non-standard environments
+  }
+
+  if (rect.width >= 40 && rect.height >= 24 && (textLen > 2 || el.children.length > 0)) {
+    return true;
+  }
+
+  // Fallback for JS environments without full layout metrics (e.g. unit test DOMs)
+  if (textLen > 2) {
+    return true;
+  }
+
+  return false;
+}
+
+function hasVisibleNativeCreative(container: HTMLElement | null, host: HTMLElement | null): boolean {
+  const roots = [container, host].filter((node): node is HTMLElement => Boolean(node));
+  for (const root of roots) {
+    const children = Array.from(root.children);
+    for (const child of children) {
+      // Skip the container itself when scanning hostEl
+      if (child === container) continue;
+      if (isElementRenderableCreative(child)) {
+        return true;
+      }
     }
   }
   return false;
 }
 
-function hardenAdLinks(container: HTMLElement | null): void {
-  if (!container) return;
-  container.querySelectorAll('a').forEach((anchor) => {
+function hardenAdLinks(root: HTMLElement | null): void {
+  if (!root) return;
+  root.querySelectorAll('a').forEach((anchor) => {
     const rel = anchor.getAttribute('rel') || '';
     const tokens = new Set(rel.split(/\s+/).filter(Boolean));
     tokens.add('noopener');
@@ -79,6 +106,7 @@ export const AdsterraNativePlayerOverlay: React.FC<AdsterraNativePlayerOverlayPr
   durationSeconds = DEFAULT_NATIVE_AD_DURATION_SECONDS,
   liftAboveControls = false,
   isHindi = false,
+  onRendered,
   onDismiss,
   onUnavailable,
 }) => {
@@ -88,8 +116,10 @@ export const AdsterraNativePlayerOverlay: React.FC<AdsterraNativePlayerOverlayPr
 
   const slotHostRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const onRenderedRef = useRef(onRendered);
   const onDismissRef = useRef(onDismiss);
   const onUnavailableRef = useRef(onUnavailable);
+  onRenderedRef.current = onRendered;
   onDismissRef.current = onDismiss;
   onUnavailableRef.current = onUnavailable;
 
@@ -115,38 +145,58 @@ export const AdsterraNativePlayerOverlay: React.FC<AdsterraNativePlayerOverlayPr
     setAdStatus('loading');
     setElapsedSeconds(0);
 
-    // Clear any previous injected DOM inside container before fresh mount
+    // Clear any previous injected DOM inside container or sibling nodes before fresh mount
     containerEl.innerHTML = '';
+    Array.from(hostEl.children).forEach((child) => {
+      if (child !== containerEl) {
+        child.remove();
+      }
+    });
+
+    let observer: MutationObserver | null = null;
 
     const checkCreative = (): boolean => {
       if (!active || settled) return false;
-      if (hasVisibleNativeCreative(containerEl)) {
+      if (hasVisibleNativeCreative(containerEl, hostEl)) {
         settled = true;
-        hardenAdLinks(containerEl);
+        observer?.disconnect();
+        hardenAdLinks(hostEl);
         setAdStatus('rendered');
+        onRenderedRef.current?.();
         return true;
       }
       return false;
     };
 
+    const watchMediaLoads = () => {
+      hostEl.querySelectorAll('img, iframe').forEach((node) => {
+        const el = node as HTMLElement & { __siAdLoadBound?: boolean };
+        if (el.__siAdLoadBound) return;
+        el.__siAdLoadBound = true;
+        el.addEventListener('load', () => {
+          checkCreative();
+        });
+      });
+    };
+
     const failAsUnavailable = (reason: string) => {
       if (!active || settled) return;
       settled = true;
+      observer?.disconnect();
       setAdStatus('unavailable');
       onUnavailableRef.current?.(reason);
     };
 
-    const observer =
+    observer =
       typeof MutationObserver !== 'undefined'
         ? new MutationObserver(() => {
-            hardenAdLinks(containerEl);
-            if (checkCreative()) {
-              observer.disconnect();
-            }
+            hardenAdLinks(hostEl);
+            watchMediaLoads();
+            checkCreative();
           })
         : null;
 
-    observer?.observe(containerEl, { childList: true, subtree: true });
+    observer?.observe(hostEl, { childList: true, subtree: true });
 
     // Preserve Adsterra's exact original script tag attributes and URL
     const script = document.createElement('script');
@@ -156,12 +206,16 @@ export const AdsterraNativePlayerOverlay: React.FC<AdsterraNativePlayerOverlayPr
     script.src = ADSTERRA_NATIVE_SCRIPT_SRC;
 
     let onloadTimer: number | null = null;
+    let pollTimer: number | null = null;
 
     script.onload = () => {
       if (!active || settled) return;
+      watchMediaLoads();
+      checkCreative();
       onloadTimer = window.setTimeout(() => {
+        watchMediaLoads();
         checkCreative();
-      }, 250);
+      }, 300);
     };
 
     script.onerror = () => {
@@ -169,6 +223,12 @@ export const AdsterraNativePlayerOverlay: React.FC<AdsterraNativePlayerOverlayPr
     };
 
     hostEl.insertBefore(script, containerEl);
+
+    // Lightweight periodic check while waiting for delayed async render / shadow DOM
+    pollTimer = window.setInterval(() => {
+      watchMediaLoads();
+      checkCreative();
+    }, 450);
 
     const loadTimeout = window.setTimeout(() => {
       if (!checkCreative()) {
@@ -182,6 +242,9 @@ export const AdsterraNativePlayerOverlay: React.FC<AdsterraNativePlayerOverlayPr
       if (onloadTimer !== null) {
         window.clearTimeout(onloadTimer);
       }
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+      }
       window.clearTimeout(loadTimeout);
       if (script.parentNode) {
         script.parentNode.removeChild(script);
@@ -189,6 +252,11 @@ export const AdsterraNativePlayerOverlay: React.FC<AdsterraNativePlayerOverlayPr
       if (containerEl) {
         containerEl.innerHTML = '';
       }
+      Array.from(hostEl.children).forEach((child) => {
+        if (child !== containerEl) {
+          child.remove();
+        }
+      });
     };
   }, [isVisible]);
 
@@ -230,7 +298,7 @@ export const AdsterraNativePlayerOverlay: React.FC<AdsterraNativePlayerOverlayPr
       onPointerDown={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
       aria-hidden={!isRendered}
-      className={`absolute z-40 inset-x-2 sm:inset-x-3.5 transition-all duration-200 ${
+      className={`absolute z-40 inset-x-2 sm:inset-x-3.5 max-h-[calc(100%-14px)] flex flex-col transition-all duration-200 ${
         liftAboveControls ? 'bottom-14 sm:bottom-16' : 'bottom-2.5 sm:bottom-3.5'
       } ${
         isRendered
@@ -238,9 +306,9 @@ export const AdsterraNativePlayerOverlay: React.FC<AdsterraNativePlayerOverlayPr
           : 'opacity-0 translate-y-1 pointer-events-none'
       }`}
     >
-      <div className="w-full rounded-[8px] overflow-hidden bg-[#0b1120]/95 backdrop-blur-md border border-[#2563eb]/40 shadow-2xl text-white">
+      <div className="w-full max-h-full flex flex-col rounded-[8px] overflow-hidden bg-[#0b1120]/95 backdrop-blur-md border border-[#2563eb]/40 shadow-2xl text-white">
         {/* Top bar: 10px ADVERTISEMENT label + timer + Skip / Close controls */}
-        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#0f172a]/90 border-b border-white/10">
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#0f172a]/90 border-b border-white/10 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <span className="inline-flex items-center px-1.5 py-0.5 rounded-[4px] bg-[#2563eb] text-white text-[10px] font-extrabold uppercase tracking-wider leading-none shrink-0">
               ADVERTISEMENT
@@ -298,7 +366,7 @@ export const AdsterraNativePlayerOverlay: React.FC<AdsterraNativePlayerOverlayPr
         </div>
 
         {/* Exact Adsterra Native Banner Target Host */}
-        <div ref={slotHostRef} className="w-full px-2.5 py-2">
+        <div ref={slotHostRef} className="w-full px-2.5 py-2 overflow-y-auto min-h-0">
           <div
             id={ADSTERRA_NATIVE_CONTAINER_ID}
             ref={containerRef}
@@ -307,7 +375,7 @@ export const AdsterraNativePlayerOverlay: React.FC<AdsterraNativePlayerOverlayPr
         </div>
 
         {/* Red progress indicator at bottom of overlay */}
-        <div className="w-full h-[3px] bg-white/15 overflow-hidden">
+        <div className="w-full h-[3px] bg-white/15 overflow-hidden shrink-0">
           <div
             data-testid="adsterra-progress-bar"
             className="h-full bg-red-600 transition-[width] duration-100 ease-linear"

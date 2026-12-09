@@ -96,6 +96,7 @@ const AdvertisingPage = lazyWithRetry(() => import('./pages/Advertising').then(m
 const GoProPage = lazyWithRetry(() => import('./pages/GoPro').then(m => ({ default: m.GoProPage })));
 const SignInPage = lazyWithRetry(() => import('./pages/SignIn').then(m => ({ default: m.SignInPage })));
 const ChatPage = lazyWithRetry(() => import('./pages/Chat').then(m => ({ default: m.ChatPage })));
+const NotificationsPage = lazyWithRetry(() => import('./pages/Notifications').then(m => ({ default: m.NotificationsPage })));
 const MobileMenu = lazyWithRetry(() => import('./pages/MobileMenu').then(m => ({ default: m.MobileMenu })));
 const CommunityPage = lazyWithRetry(() => import('./pages/Community').then(m => ({ default: m.CommunityPage })));
 
@@ -217,6 +218,28 @@ const RouteFallback: React.FC<{ path?: string }> = ({ path }) => {
         </div>
         <div className="hidden md:flex flex-1 items-center justify-center p-8 bg-[#efeae2]/40 dark:bg-[#0b141a]">
           <div className="w-56 h-24 rounded-2xl bg-slate-200/70 dark:bg-slate-800/60" />
+        </div>
+      </div>
+    );
+  }
+  if (path === 'notifications' || path === 'notification') {
+    return (
+      <div className="max-w-3xl mx-auto bg-white dark:bg-[#0f0f0f] min-h-screen animate-pulse">
+        <div className="h-14 px-4 border-b border-slate-100 dark:border-white/[0.06] flex items-center justify-between">
+          <div className="h-5 w-32 rounded bg-slate-200 dark:bg-white/[0.08]" />
+          <div className="h-8 w-20 rounded-lg bg-slate-200 dark:bg-white/[0.08]" />
+        </div>
+        <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className="px-4 py-4 flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-full bg-slate-200 dark:bg-white/[0.08] shrink-0" />
+              <div className="flex-1 space-y-2 pt-0.5">
+                <div className="h-3.5 w-36 rounded bg-slate-200 dark:bg-white/[0.08]" />
+                <div className="h-3.5 w-full rounded bg-slate-100 dark:bg-white/[0.06]" />
+                <div className="h-3 w-24 rounded bg-slate-100 dark:bg-white/[0.06]" />
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     );
@@ -517,6 +540,9 @@ function MainAppContent() {
       case 'chat':
       case 'messages':
         return <ChatPage />;
+      case 'notifications':
+      case 'notification':
+        return <NotificationsPage />;
       case 'community':
       case 'posts':
         return <CommunityPage />;

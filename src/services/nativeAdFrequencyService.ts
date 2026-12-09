@@ -208,8 +208,8 @@ export function evaluateNativePlayerAdEligibility(
   markVideoEvaluatedInSession(input.viewerUid, videoId, now);
   writeFrequencyState(input.viewerUid, {
     eligibleViews: nextViews,
-    lastShownVideoId: shouldShowAd ? videoId : state.lastShownVideoId,
-    lastShownAt: shouldShowAd ? now : state.lastShownAt,
+    lastShownVideoId: state.lastShownVideoId,
+    lastShownAt: state.lastShownAt,
   });
 
   return {
@@ -217,6 +217,34 @@ export function evaluateNativePlayerAdEligibility(
     eligibleViews: nextViews,
     reason: shouldShowAd ? 'frequency_matched' : 'frequency_wait',
   };
+}
+
+export function confirmNativePlayerAdRendered(
+  input: Pick<NativeAdEligibilityInput, 'videoId' | 'viewerUid'>,
+  now: number = Date.now()
+): void {
+  const videoId = (input.videoId || '').trim();
+  if (!videoId) return;
+  const state = readFrequencyState(input.viewerUid);
+  writeFrequencyState(input.viewerUid, {
+    eligibleViews: state.eligibleViews,
+    lastShownVideoId: videoId,
+    lastShownAt: now,
+  });
+}
+
+export function releaseFailedNativePlayerAdAttempt(
+  input: Pick<NativeAdEligibilityInput, 'videoId' | 'viewerUid'>
+): void {
+  const state = readFrequencyState(input.viewerUid);
+  // Roll back the trigger view so the next eligible video retries instead of waiting 3 more views
+  if (state.eligibleViews > 0 && state.eligibleViews % NATIVE_PLAYER_AD_FREQUENCY === 0) {
+    writeFrequencyState(input.viewerUid, {
+      eligibleViews: state.eligibleViews - 1,
+      lastShownVideoId: state.lastShownVideoId,
+      lastShownAt: state.lastShownAt,
+    });
+  }
 }
 
 export function resetNativeAdFrequencyState(viewerUid?: string | null): void {

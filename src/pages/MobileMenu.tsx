@@ -22,6 +22,7 @@ import {
   Pencil,
   CheckCircle2,
   Film,
+  Bell,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { UserAvatar } from '../components/UserAvatar';
@@ -123,7 +124,7 @@ const MenuRow: React.FC<MenuRowProps> = ({
 };
 
 export const MobileMenu: React.FC = () => {
-  const { currentUser, currentUserProfile, addToast, openSwitchAccount, logout, loading: appLoading } = useApp();
+  const { currentUser, currentUserProfile, unreadCount, addToast, openSwitchAccount, logout, loading: appLoading } = useApp();
   const { navigate } = useRouter();
   const { t, isHindi } = useTranslation();
   const activeUid = currentUser?.uid || currentUserProfile?.uid || '';
@@ -379,6 +380,20 @@ export const MobileMenu: React.FC = () => {
           </h1>
 
           <div className="flex items-center -mr-2">
+            <button
+              type="button"
+              onClick={() => navigate('notifications')}
+              className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer transition-colors active:scale-95 relative"
+              aria-label={t('notifications', 'Notifications')}
+              title={t('notifications', 'Notifications')}
+            >
+              <Bell className="w-5 h-5 stroke-[1.85]" />
+              {unreadCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-0.5 bg-[#2563eb] text-white border-2 border-white dark:border-[#0f0f0f] rounded-full flex items-center justify-center text-[9px] font-black tabular-nums">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => navigate('search')}

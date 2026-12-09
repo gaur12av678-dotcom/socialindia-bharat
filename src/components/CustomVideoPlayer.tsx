@@ -53,7 +53,11 @@ import {
 } from 'lucide-react';
 import { AdCampaign, PlayableVideoAd, User, VideoAdsConfig } from '../types';
 import { videoAdEngine } from '../services/videoAdEngine';
-import { evaluateNativePlayerAdEligibility } from '../services/nativeAdFrequencyService';
+import {
+  evaluateNativePlayerAdEligibility,
+  confirmNativePlayerAdRendered,
+  releaseFailedNativePlayerAdAttempt,
+} from '../services/nativeAdFrequencyService';
 import { AdsterraNativePlayerOverlay } from './ads/AdsterraNativePlayerOverlay';
 
 interface CustomVideoPlayerProps {
@@ -452,6 +456,8 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     activeAdRef.current = null;
     setAdElapsedSeconds(0);
     setShowNativeOverlayAd(false);
+    nativeAdDecisionRef.current = null;
+    nativeAdDismissedRef.current = null;
     lastMidRollSlotRef.current = 0;
     hasAppliedSeekRef.current = false;
     setShowResumeBadge(false);
@@ -2360,11 +2366,21 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         durationSeconds={videoAdsConfig?.nativeOverlayDurationSeconds || 5}
         liftAboveControls={controlsVisible}
         isHindi={isHindi}
+        onRendered={() => {
+          confirmNativePlayerAdRendered({
+            videoId: video.videoId,
+            viewerUid: viewerProfile?.uid || null,
+          });
+        }}
         onDismiss={() => {
           nativeAdDismissedRef.current = video.videoId;
           setShowNativeOverlayAd(false);
         }}
         onUnavailable={() => {
+          releaseFailedNativePlayerAdAttempt({
+            videoId: video.videoId,
+            viewerUid: viewerProfile?.uid || null,
+          });
           nativeAdDismissedRef.current = video.videoId;
           setShowNativeOverlayAd(false);
         }}

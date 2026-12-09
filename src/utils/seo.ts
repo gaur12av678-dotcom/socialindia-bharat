@@ -253,6 +253,18 @@ export const ROUTE_SEO_META: Record<string, RouteSeoMeta> = {
     canonicalPath: 'chat',
     noIndex: true,
   },
+  notifications: {
+    title: 'Notifications – SocialIndia',
+    description: DEFAULT_DESCRIPTION,
+    canonicalPath: 'notifications',
+    noIndex: true,
+  },
+  notification: {
+    title: 'Notifications – SocialIndia',
+    description: DEFAULT_DESCRIPTION,
+    canonicalPath: 'notifications',
+    noIndex: true,
+  },
   'profile-menu': {
     title: 'Account Menu – SocialIndia',
     description: DEFAULT_DESCRIPTION,

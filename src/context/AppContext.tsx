@@ -35,6 +35,7 @@ interface AppContextType {
   toasts: Toast[];
   addToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   removeToast: (id: string) => void;
+  markNotificationAsRead: (notificationId: string) => Promise<void>;
   markNotificationsAsRead: () => Promise<void>;
   isSwitchAccountOpen: boolean;
   openSwitchAccount: () => void;
@@ -320,6 +321,28 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     } else if (!authService.getCurrentUserUid()) {
       setNotifications([]);
       setUnreadCount(0);
+    }
+  }, []);
+
+  const markNotificationAsRead = useCallback(async (notificationId: string) => {
+    const uid = authService.getCurrentUserUid();
+    if (!uid || !notificationId) return;
+    const previousNotifications = notificationsRef.current;
+    const target = previousNotifications.find((item) => item.notificationId === notificationId);
+    if (!target || target.read) return;
+
+    const updated = previousNotifications.map((item) =>
+      item.notificationId === notificationId ? { ...item, read: true } : item
+    );
+    setNotifications(updated);
+    setUnreadCount(updated.filter((item) => !item.read).length);
+
+    try {
+      await notificationService.markAsRead(uid, notificationId);
+    } catch (error) {
+      console.error('Failed to mark notification as read:', error);
+      setNotifications(previousNotifications);
+      setUnreadCount(previousNotifications.filter((item) => !item.read).length);
     }
   }, []);
 
@@ -623,6 +646,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     toasts,
     addToast,
     removeToast,
+    markNotificationAsRead,
     markNotificationsAsRead,
     isSwitchAccountOpen,
     openSwitchAccount,
@@ -645,6 +669,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     toasts,
     addToast,
     removeToast,
+    markNotificationAsRead,
     markNotificationsAsRead,
     isSwitchAccountOpen,
     openSwitchAccount,
