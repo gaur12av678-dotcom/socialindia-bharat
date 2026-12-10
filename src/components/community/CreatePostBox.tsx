@@ -364,6 +364,8 @@ export const CreatePostBox: React.FC<CreatePostBoxProps> = ({ onPostCreated, cla
       });
     } finally {
       setIsPosting(false);
+      setUploadProgress(0);
+      setUploadStageText('');
     }
   };
 

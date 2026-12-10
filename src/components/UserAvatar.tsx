@@ -385,9 +385,25 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
     }
   }, [effectivePhoto, resolvedOwnerKey]);
 
-  const hasPhoto = Boolean(effectivePhoto && !imgError);
+  const isSocialIndiaBrandAvatar = useMemo(() => {
+    const photo = effectivePhoto.toLowerCase();
+    const name = effectiveDisplayName.toLowerCase();
+    const isBrandPath =
+      photo === '/socialindia-icon.png' ||
+      photo === '/icon-192.png' ||
+      photo === '/icon-512.png' ||
+      photo === '/favicon.svg' ||
+      photo === '/logo.svg' ||
+      photo.endsWith('/socialindia-icon.png');
+    const isTeamNameWithoutCustomPhoto =
+      !effectivePhoto &&
+      (name === 'team socialindia' || name === 'socialindia system' || uidLower === 'system' || uidLower === 'team_socialindia');
+    return isBrandPath || isTeamNameWithoutCustomPhoto;
+  }, [effectivePhoto, effectiveDisplayName, uidLower]);
+
+  const hasPhoto = Boolean(effectivePhoto && !imgError && !isSocialIndiaBrandAvatar);
   const initial = getUserInitial(effectiveDisplayName);
-  const solidColor = getAvatarColor(effectiveDisplayName || uid || 'User');
+  const solidColor = isSocialIndiaBrandAvatar ? '#235DE5' : getAvatarColor(effectiveDisplayName || uid || 'User');
 
   // Sizing maps
   const getSizeStyles = () => {
@@ -419,44 +435,60 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
         onClick ? 'cursor-pointer hover:opacity-95 active:scale-95' : ''
       } ${className}`}
     >
-      {/* Default Fallback: Single Letter or Silhouette */}
-      <div className="w-full h-full flex items-center justify-center font-semibold text-white leading-none select-none tracking-normal !rounded-full">
-        {initial ? (
-          <span className="uppercase transform translate-y-[-0.5px]">{initial}</span>
-        ) : (
-          <svg 
-            viewBox="0 0 24 24" 
-            className="w-[60%] h-[60%] fill-current text-white/95" 
-            aria-hidden="true"
-          >
-            <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
-          </svg>
-        )}
-      </div>
+      {isSocialIndiaBrandAvatar ? (
+        <svg
+          viewBox="0 0 100 100"
+          className="w-full h-full"
+          role="img"
+          aria-label="SocialIndia"
+        >
+          <rect width="100" height="100" fill="#235DE5" />
+          <path
+            d="M 38.5 33 C 38.5 30.3 41.4 28.7 43.7 30.1 L 69.2 46.8 C 71.2 48.1 71.2 51.1 69.2 52.4 L 43.7 69.1 C 41.4 70.5 38.5 68.9 38.5 66.2 Z"
+            fill="#ffffff"
+          />
+        </svg>
+      ) : (
+        <>
+          {/* Default Fallback: Single Letter or Silhouette */}
+          <div className="w-full h-full flex items-center justify-center font-semibold text-white leading-none select-none tracking-normal !rounded-full">
+            {initial ? (
+              <span className="uppercase transform translate-y-[-0.5px]">{initial}</span>
+            ) : (
+              <svg 
+                viewBox="0 0 24 24" 
+                className="w-[60%] h-[60%] fill-current text-white/95" 
+                aria-hidden="true"
+              >
+                <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
+              </svg>
+            )}
+          </div>
 
-      {/* Real Image Layer: Smoothly layered on top with no-referrer for reliable CDN/Google photo loading */}
-      {hasPhoto && (
-        <img 
-          key={`${resolvedOwnerKey}:${effectivePhoto}`}
-          ref={imgRef}
-          src={effectivePhoto} 
-          alt={effectiveDisplayName} 
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          crossOrigin="anonymous"
-          onLoad={() => {
-            setIsImgLoaded(true);
-            setImgError(false);
-          }}
-          onError={() => {
-            setImgError(true);
-            setIsImgLoaded(false);
-          }}
-          className={`absolute inset-0 w-full h-full object-cover !rounded-full pointer-events-none transition-opacity duration-150 ${
-            isImgLoaded ? 'opacity-100' : 'opacity-0'
-          }`}
-        />
+          {/* Real Image Layer */}
+          {hasPhoto && (
+            <img 
+              key={`${resolvedOwnerKey}:${effectivePhoto}`}
+              ref={imgRef}
+              src={effectivePhoto} 
+              alt={effectiveDisplayName} 
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onLoad={() => {
+                setIsImgLoaded(true);
+                setImgError(false);
+              }}
+              onError={() => {
+                setImgError(true);
+                setIsImgLoaded(false);
+              }}
+              className={`absolute inset-0 w-full h-full object-cover !rounded-full pointer-events-none transition-opacity duration-150 ${
+                isImgLoaded ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
+          )}
+        </>
       )}
     </div>
   );

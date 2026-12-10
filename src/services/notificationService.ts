@@ -54,7 +54,7 @@ export const notificationService = {
       actorId: actor.uid,
       actorUsername,
       actorDisplayName,
-      actorPhotoURL: actor.photoURL || '',
+      actorPhotoURL: actorIsAdminSystem ? (actor.photoURL || '/socialindia-icon.png') : (actor.photoURL || ''),
       type,
       videoId: details.videoId || '',
       videoTitle: details.videoTitle || '',

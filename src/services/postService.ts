@@ -808,16 +808,24 @@ export const postService = {
       window.dispatchEvent(new CustomEvent('socialindia:post_created', { detail: { post: newPost } }));
     }
 
-    // Persist to Shared Cloud Feed first (accessible to all signed-in users on Firebase)
-    await this.saveToSharedCloudFeed(newPost);
+    // Persist to Firestore & Shared Cloud Feed in parallel with a bounded timeout
+    // so slow/offline Firestore acks never trap the Explore publish button in "Posting..."
+    const cloudWrites = Promise.allSettled([
+      setDoc(doc(db, 'posts', postId), firestoreData)
+        .then(() => {
+          console.log('Community post successfully saved to Firestore posts collection:', postId);
+        })
+        .catch((err: any) => {
+          console.warn('Direct posts/{id} write deferred by Firestore security rules, post preserved in shared cloud feed:', err?.message || err);
+        }),
+      this.saveToSharedCloudFeed(newPost)
+    ]);
 
-    // Also attempt write to standard posts/{postId} collection in Firestore
-    try {
-      await setDoc(doc(db, 'posts', postId), firestoreData);
-      console.log('Community post successfully saved to Firestore posts collection:', postId);
-    } catch (err: any) {
-      console.warn('Direct posts/{id} write deferred by Firestore security rules, post preserved in shared cloud feed:', err?.message || err);
-    }
+    const timeoutGuard = new Promise<void>((resolve) => {
+      setTimeout(resolve, 3500);
+    });
+
+    await Promise.race([cloudWrites, timeoutGuard]);
 
     return newPost;
   },

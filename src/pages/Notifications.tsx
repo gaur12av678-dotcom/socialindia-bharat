@@ -409,7 +409,12 @@ export const NotificationsPage: React.FC = () => {
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
             {filteredNotifications.map((n) => {
-              const isSystem = n.type === 'system';
+              const isSystem =
+                n.type === 'system' ||
+                n.actorId === 'system' ||
+                n.actorUsername === 'team_socialindia' ||
+                n.actorDisplayName === 'Team SocialIndia' ||
+                n.actorDisplayName === 'SocialIndia System';
               const senderName = isSystem
                 ? 'Team SocialIndia'
                 : (n.actorDisplayName || n.actorUsername || 'SocialIndia');
@@ -437,8 +442,9 @@ export const NotificationsPage: React.FC = () => {
                   {/* Avatar + Activity Type Badge */}
                   <div className="relative shrink-0 mt-0.5">
                     <UserAvatar
+                      uid={isSystem ? 'system' : n.actorId}
                       fallbackPhotoURL={
-                        isSystem ? (n.actorPhotoURL || '/socialindia-icon.png') : n.actorPhotoURL
+                        isSystem ? '/socialindia-icon.png' : n.actorPhotoURL
                       }
                       fallbackDisplayName={senderName}
                       size="md"

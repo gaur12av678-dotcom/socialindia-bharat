@@ -158,7 +158,7 @@ export const CommunityPage: React.FC = () => {
       </div>
 
       {/* Create Community Post Box */}
-      <CreatePostBox onPostCreated={() => loadInitialPosts(filterType)} />
+      <CreatePostBox />
 
       {/* Clean Segmented Filter Bar */}
       <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#16161b] border border-slate-200 dark:border-slate-800">

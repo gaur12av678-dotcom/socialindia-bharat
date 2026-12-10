@@ -966,44 +966,53 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                             {t('no_notifications', 'No notifications yet.')}
                           </div>
                         ) : (
-                          notifications.map((n) => (
-                            <div
-                              key={n.notificationId}
-                              onClick={() => {
-                                setNotifDropdownOpen(false);
-                                if (n.videoId) {
-                                  navigate('watch', n.videoId);
-                                } else if (n.type === 'follow' && n.actorUsername && n.actorUsername !== 'team_socialindia') {
-                                  navigate('creator', n.actorUsername);
-                                } else if (
-                                  n.type === 'system' &&
-                                  (n.title?.toLowerCase().includes('first video') ||
-                                    n.title?.toLowerCase().includes('starter points') ||
-                                    n.title?.includes('पहला वीडियो'))
-                                ) {
-                                  navigate('upload');
-                                }
-                              }}
-                              className={`p-3.5 hover:bg-[#eff6ff] dark:hover:bg-[#1e293b] transition-colors cursor-pointer flex gap-3 items-start ${!n.read ? 'bg-[#eff6ff] dark:bg-blue-950/20' : ''}`}
-                            >
-                              <UserAvatar
-                                fallbackPhotoURL={n.type === 'system' ? (n.actorPhotoURL || '/socialindia-icon.png') : n.actorPhotoURL}
-                                fallbackDisplayName={n.type === 'system' ? 'Team SocialIndia' : (n.actorDisplayName || n.actorUsername)}
-                                size="xs"
-                                className="w-8 h-8 rounded-full shrink-0"
-                              />
-                              <div className="flex-1 min-w-0">
-                                <p className="text-[11px] font-extrabold text-slate-900 dark:text-slate-100 truncate">
-                                  {n.type === 'system' ? 'Team SocialIndia' : (n.actorDisplayName || n.actorUsername || 'SocialIndia')}
-                                </p>
-                                {(n.title || (n.type === 'system' && n.actorDisplayName !== 'Team SocialIndia' && n.actorDisplayName !== 'SocialIndia System' ? n.actorDisplayName : '')) && (
-                                  <p className="text-[10px] font-bold text-slate-600 dark:text-slate-300 mt-0.5">{n.title || n.actorDisplayName}</p>
-                                )}
-                                <p className="text-xs text-slate-700 dark:text-slate-200 font-medium leading-normal mt-0.5 break-words whitespace-pre-wrap">{n.message}</p>
-                                <span className="text-[10px] text-slate-400 dark:text-slate-500 block mt-1">{formatTimeAgo(n.createdAt) || formatShortDate(n.createdAt)}</span>
+                          notifications.map((n) => {
+                            const isSystem =
+                              n.type === 'system' ||
+                              n.actorId === 'system' ||
+                              n.actorUsername === 'team_socialindia' ||
+                              n.actorDisplayName === 'Team SocialIndia' ||
+                              n.actorDisplayName === 'SocialIndia System';
+                            return (
+                              <div
+                                key={n.notificationId}
+                                onClick={() => {
+                                  setNotifDropdownOpen(false);
+                                  if (n.videoId) {
+                                    navigate('watch', n.videoId);
+                                  } else if (n.type === 'follow' && n.actorUsername && n.actorUsername !== 'team_socialindia') {
+                                    navigate('creator', n.actorUsername);
+                                  } else if (
+                                    n.type === 'system' &&
+                                    (n.title?.toLowerCase().includes('first video') ||
+                                      n.title?.toLowerCase().includes('starter points') ||
+                                      n.title?.includes('पहला वीडियो'))
+                                  ) {
+                                    navigate('upload');
+                                  }
+                                }}
+                                className={`p-3.5 hover:bg-[#eff6ff] dark:hover:bg-[#1e293b] transition-colors cursor-pointer flex gap-3 items-start ${!n.read ? 'bg-[#eff6ff] dark:bg-blue-950/20' : ''}`}
+                              >
+                                <UserAvatar
+                                  uid={isSystem ? 'system' : n.actorId}
+                                  fallbackPhotoURL={isSystem ? '/socialindia-icon.png' : n.actorPhotoURL}
+                                  fallbackDisplayName={isSystem ? 'Team SocialIndia' : (n.actorDisplayName || n.actorUsername)}
+                                  size="xs"
+                                  className="w-8 h-8 rounded-full shrink-0"
+                                />
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-[11px] font-extrabold text-slate-900 dark:text-slate-100 truncate">
+                                    {isSystem ? 'Team SocialIndia' : (n.actorDisplayName || n.actorUsername || 'SocialIndia')}
+                                  </p>
+                                  {(n.title || (n.type === 'system' && n.actorDisplayName !== 'Team SocialIndia' && n.actorDisplayName !== 'SocialIndia System' ? n.actorDisplayName : '')) && (
+                                    <p className="text-[10px] font-bold text-slate-600 dark:text-slate-300 mt-0.5">{n.title || n.actorDisplayName}</p>
+                                  )}
+                                  <p className="text-xs text-slate-700 dark:text-slate-200 font-medium leading-normal mt-0.5 break-words whitespace-pre-wrap">{n.message}</p>
+                                  <span className="text-[10px] text-slate-400 dark:text-slate-500 block mt-1">{formatTimeAgo(n.createdAt) || formatShortDate(n.createdAt)}</span>
+                                </div>
                               </div>
-                            </div>
-                          ))
+                            );
+                          })
                         )}
                       </div>
                     </div>
