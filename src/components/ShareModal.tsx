@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDownToLine,
   Check,
+  CheckCircle2,
   Compass,
   Copy,
   Link2,
@@ -14,8 +16,11 @@ import {
 import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { useTranslation } from '../i18n';
+import { downloadService } from '../services/downloadService';
+import { paidVideoService } from '../services/paidVideoService';
 import { postService } from '../services/postService';
 import { videoService } from '../services/videoService';
+import { Video } from '../types';
 
 export const OPEN_SHARE_MODAL_EVENT = 'socialindia:open-share-modal';
 
@@ -100,6 +105,8 @@ export const ShareModal: React.FC = () => {
   const [showExploreComposer, setShowExploreComposer] = useState(false);
   const [exploreCaption, setExploreCaption] = useState('');
   const [sharingToExplore, setSharingToExplore] = useState(false);
+  const [isDownloaded, setIsDownloaded] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const captionRef = useRef<HTMLTextAreaElement>(null);
 
@@ -113,6 +120,8 @@ export const ShareModal: React.FC = () => {
       setShowExploreComposer(false);
       setExploreCaption('');
       setSharingToExplore(false);
+      setIsDownloaded(false);
+      setDownloadProgress(null);
     };
     window.addEventListener(OPEN_SHARE_MODAL_EVENT, handleOpen);
     return () => window.removeEventListener(OPEN_SHARE_MODAL_EVENT, handleOpen);
@@ -147,6 +156,48 @@ export const ShareModal: React.FC = () => {
       ? appendTimeParam(payload.url, startSeconds)
       : payload.url;
   }, [payload?.url, includeStartTime, startSeconds]);
+
+  const candidateVideoId = useMemo(() => {
+    if (!payload) return undefined;
+    return payload.videoId || extractVideoIdFromUrl(payload.url);
+  }, [payload]);
+
+  useEffect(() => {
+    if (!payload || (payload.mediaType !== 'video' && payload.mediaType !== 'clip') || !candidateVideoId) {
+      setIsDownloaded(false);
+      setDownloadProgress(null);
+      return;
+    }
+
+    let cancelled = false;
+    downloadService
+      .isDownloaded(candidateVideoId)
+      .then((saved) => {
+        if (!cancelled) setIsDownloaded(saved);
+      })
+      .catch(() => {});
+
+    const syncActive = (items: ReturnType<typeof downloadService.getActiveDownloads>) => {
+      if (cancelled) return;
+      const active = items.find((item) => item.videoId === candidateVideoId);
+      if (!active) return;
+      if (active.status === 'downloading') {
+        setDownloadProgress(active.progress);
+      } else if (active.status === 'completed') {
+        setDownloadProgress(null);
+        setIsDownloaded(true);
+      } else if (active.status === 'error') {
+        setDownloadProgress(null);
+      }
+    };
+
+    syncActive(downloadService.getActiveDownloads());
+    const unsubscribe = downloadService.subscribeDownloads(syncActive);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [payload, candidateVideoId]);
 
   if (!payload) return null;
 
@@ -267,6 +318,114 @@ export const ShareModal: React.FC = () => {
       );
     } finally {
       setSharingToExplore(false);
+    }
+  };
+
+  const handleDownloadFromShare = async () => {
+    if (downloadProgress !== null) return;
+    if (!candidateVideoId && !payload.videoUrl) {
+      addToast(
+        isHindi ? 'डाउनलोड के लिए वीडियो स्रोत उपलब्ध नहीं है।' : 'Video source is unavailable for download.',
+        'error'
+      );
+      return;
+    }
+
+    try {
+      let targetVideo: Video | null = candidateVideoId
+        ? videoService.getCachedVideo(candidateVideoId) || (await videoService.getVideo(candidateVideoId))
+        : null;
+
+      if (!targetVideo && payload.videoUrl) {
+        const now = new Date().toISOString();
+        targetVideo = {
+          videoId: candidateVideoId || `dl_${Date.now()}`,
+          title: shareTitle,
+          description: payload.description || '',
+          videoUrl: payload.videoUrl,
+          thumbnailUrl: payload.thumbnailUrl || '',
+          duration: 0,
+          creatorId: payload.creatorId || '',
+          creatorUsername: payload.creatorUsername || '',
+          creatorDisplayName: payload.creatorDisplayName || '',
+          creatorPhotoURL: '',
+          category: 'General',
+          tags: [],
+          visibility: 'public',
+          viewsCount: 0,
+          likesCount: 0,
+          commentsCount: 0,
+          sharesCount: 0,
+          isShort: Boolean(payload.isShort || payload.mediaType === 'clip'),
+          isPaid: Boolean(payload.isPaid),
+          status: 'published',
+          createdAt: now,
+          updatedAt: now,
+        };
+      }
+
+      if (!targetVideo || !targetVideo.videoUrl) {
+        addToast(
+          isHindi ? 'इस वीडियो का डाउनलोड लिंक उपलब्ध नहीं है।' : 'Video stream is unavailable for download.',
+          'error'
+        );
+        return;
+      }
+
+      if (
+        targetVideo.isPaid &&
+        (targetVideo.price || 0) > 0 &&
+        currentUser?.uid !== targetVideo.creatorId &&
+        currentUserProfile?.role !== 'admin'
+      ) {
+        const unlocked = currentUser?.uid
+          ? await paidVideoService.hasUserPurchasedVideo(currentUser.uid, targetVideo.videoId).catch(() => false)
+          : false;
+        if (!unlocked) {
+          addToast(
+            isHindi ? 'डाउनलोड करने से पहले इस पेड वीडियो को अनलॉक करें।' : 'Unlock this paid video before downloading.',
+            'info'
+          );
+          return;
+        }
+      }
+
+      if (isDownloaded) {
+        const offlineRecord = await downloadService.getDownloadedVideo(targetVideo.videoId);
+        addToast(
+          isHindi ? 'MP4 डिवाइस में सहेजा जा रहा है...' : 'Saving MP4 to device...',
+          'info'
+        );
+        await downloadService.exportToDevice(offlineRecord || targetVideo);
+        return;
+      }
+
+      setDownloadProgress(1);
+      addToast(
+        targetVideo.isShort
+          ? (isHindi ? 'क्लिप ऑफ़लाइन देखने के लिए डाउनलोड हो रही है...' : 'Downloading Clip for offline viewing...')
+          : (isHindi ? 'वीडियो ऑफ़लाइन देखने के लिए डाउनलोड हो रहा है...' : 'Downloading video for offline viewing...'),
+        'info'
+      );
+
+      await downloadService.downloadVideo(targetVideo, (pct) => {
+        setDownloadProgress(pct);
+      });
+
+      setIsDownloaded(true);
+      setDownloadProgress(null);
+      addToast(
+        targetVideo.isShort
+          ? (isHindi ? 'क्लिप डाउनलोड हो गई!' : 'Clip saved to Downloads!')
+          : (isHindi ? 'वीडियो डाउनलोड हो गया!' : 'Video saved to Downloads!'),
+        'success'
+      );
+    } catch (err: any) {
+      setDownloadProgress(null);
+      addToast(
+        err?.message || (isHindi ? 'वीडियो डाउनलोड नहीं हो सका।' : 'Could not download this video.'),
+        'error'
+      );
     }
   };
 
@@ -403,25 +562,66 @@ export const ShareModal: React.FC = () => {
             </div>
           )}
 
-          {/* Horizontal Circular Share Targets (Explore first for Videos & Clips) */}
+          {/* Horizontal Circular Share Targets (Explore & Download first for Videos & Clips) */}
           <div className="flex items-start gap-4 overflow-x-auto pb-1 scrollbar-none">
             {isShareableToExplore && (
-              <button
-                type="button"
-                onClick={handleOpenExploreComposer}
-                className="flex flex-col items-center gap-1.5 shrink-0 w-14 group cursor-pointer"
-              >
-                <div
-                  className={`w-12 h-12 rounded-full flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform bg-[#065fd4] [background-image:linear-gradient(to_top_right,#065fd4,#0284c7)] text-white ${
-                    showExploreComposer ? 'ring-2 ring-offset-2 ring-[#065fd4] dark:ring-offset-[#212121]' : ''
-                  }`}
+              <>
+                <button
+                  type="button"
+                  onClick={handleOpenExploreComposer}
+                  className="flex flex-col items-center gap-1.5 shrink-0 w-14 group cursor-pointer"
                 >
-                  <Compass className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
-                </div>
-                <span className="text-[11px] font-bold text-[#065fd4] dark:text-blue-400 text-center truncate w-full">
-                  {isHindi ? 'एक्सप्लोर' : 'Explore'}
-                </span>
-              </button>
+                  <div
+                    className={`w-12 h-12 rounded-full flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform bg-[#065fd4] [background-image:linear-gradient(to_top_right,#065fd4,#0284c7)] text-white ${
+                      showExploreComposer ? 'ring-2 ring-offset-2 ring-[#065fd4] dark:ring-offset-[#212121]' : ''
+                    }`}
+                  >
+                    <Compass className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
+                  </div>
+                  <span className="text-[11px] font-bold text-[#065fd4] dark:text-blue-400 text-center truncate w-full">
+                    {isHindi ? 'एक्सप्लोर' : 'Explore'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadFromShare}
+                  disabled={downloadProgress !== null}
+                  className="flex flex-col items-center gap-1.5 shrink-0 w-14 group cursor-pointer disabled:cursor-wait"
+                  title={
+                    isDownloaded
+                      ? (isHindi ? 'डिवाइस में सहेजें' : 'Save MP4 to device')
+                      : (isHindi ? 'ऑफ़लाइन डाउनलोड करें' : 'Download offline')
+                  }
+                >
+                  <div
+                    className={`w-12 h-12 rounded-full flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform border ${
+                      isDownloaded
+                        ? 'bg-emerald-600 text-white border-emerald-500'
+                        : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-800 dark:border-white/20'
+                    }`}
+                  >
+                    {downloadProgress !== null ? (
+                      <Loader2 className="w-5 h-5 animate-spin shrink-0" aria-hidden="true" />
+                    ) : isDownloaded ? (
+                      <CheckCircle2 className="w-5 h-5 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ArrowDownToLine className="w-5 h-5 shrink-0" aria-hidden="true" />
+                    )}
+                  </div>
+                  <span
+                    className={`text-[11px] font-bold text-center truncate w-full tabular-nums ${
+                      isDownloaded ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    {downloadProgress !== null
+                      ? `${downloadProgress}%`
+                      : isDownloaded
+                        ? (isHindi ? 'सहेजा गया' : 'Saved')
+                        : (isHindi ? 'डाउनलोड' : 'Download')}
+                  </span>
+                </button>
+              </>
             )}
 
             {shareTargets.map((target) => (

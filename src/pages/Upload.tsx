@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
-import { videoService, MAX_VIDEO_SIZE_BYTES, MAX_VIDEO_SIZE_LABEL } from '../services/videoService';
+import { videoService, getCloudinaryConfigAsync, MAX_VIDEO_SIZE_BYTES, MAX_VIDEO_SIZE_LABEL } from '../services/videoService';
 import { userService } from '../services/userService';
 import { SoundTrack } from '../types';
 import { formatDuration, captureFrameFromVideoFile, getVideoFileDuration, parseVideoUrl } from '../utils/videoUtils';
@@ -108,12 +108,15 @@ export const UploadPage: React.FC = () => {
   // Publishing Progress State
   const [isPublishing, setIsPublishing] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [uploadStageText, setUploadStageText] = useState('');
   const [publishError, setPublishError] = useState<string | null>(null);
   const [isFirstTimeUploader, setIsFirstTimeUploader] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const thumbnailInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    void getCloudinaryConfigAsync();
+  }, []);
 
   // Check if user is uploading their very first video
   useEffect(() => {
@@ -357,60 +360,50 @@ export const UploadPage: React.FC = () => {
 
     setIsPublishing(true);
     setUploadProgress(0);
-    setUploadStageText('Preparing video streaming...');
 
     try {
       let finalVideoUrl = videoUrl;
       let finalVideoParts: string[] | undefined;
       let finalVideoPartDurations: number[] | undefined;
-      let finalDuration = await getVideoFileDuration(selectedVideoFile);
+      let finalDuration = duration || 0;
       let finalFileSizeBytes: number | undefined = selectedVideoFile?.size;
       let finalThumbnailUrl = thumbnailUrl;
 
-      // 1. Upload Video File
-      if (selectedVideoFile) {
-        setUploadProgress(1);
-        setUploadStageText(isHindi ? 'वीडियो अपलोड हो रहा है... 1%' : 'Uploading video... 1%');
-        const uploadRes = await videoService.uploadVideo(selectedVideoFile, (progress) => {
-          setUploadProgress((prev) => {
-            const next = Math.max(prev, Math.min(100, progress));
-            setUploadStageText(
-              next >= 100
-                ? (isHindi ? 'वीडियो प्रोसेस हो रहा है...' : 'Processing video...')
-                : (isHindi ? `वीडियो अपलोड हो रहा है... ${next}%` : `Uploading video... ${next}%`)
-            );
-            return next;
-          });
-        });
-        finalVideoUrl = uploadRes.videoUrl;
-        if (Array.isArray(uploadRes.videoParts) && uploadRes.videoParts.length > 1) {
-          finalVideoParts = uploadRes.videoParts;
-          finalVideoPartDurations = uploadRes.videoPartDurations;
-        }
-        if (typeof uploadRes.duration === 'number' && Number.isFinite(uploadRes.duration) && uploadRes.duration > 0) {
-          finalDuration = uploadRes.duration;
-        }
-        if (typeof uploadRes.bytes === 'number' && Number.isFinite(uploadRes.bytes) && uploadRes.bytes > 0) {
-          finalFileSizeBytes = Math.round(uploadRes.bytes);
-        }
+      const durationPromise = getVideoFileDuration(selectedVideoFile).catch(() => finalDuration);
+      const thumbPromise = selectedThumbFile
+        ? videoService.uploadThumbnail(selectedThumbFile).catch(() => finalThumbnailUrl)
+        : (capturedThumbBlob && !finalThumbnailUrl)
+          ? videoService.uploadThumbnail(capturedThumbBlob).catch(() => '')
+          : Promise.resolve(finalThumbnailUrl);
+
+      // Upload video, thumbnail, and read duration in parallel
+      const [uploadRes, resolvedThumbUrl, measuredDuration] = await Promise.all([
+        videoService.uploadVideo(selectedVideoFile, (progress) => {
+          setUploadProgress((prev) => Math.max(prev, Math.min(99, progress)));
+        }),
+        thumbPromise,
+        durationPromise,
+      ]);
+
+      finalVideoUrl = uploadRes.videoUrl;
+      if (Array.isArray(uploadRes.videoParts) && uploadRes.videoParts.length > 1) {
+        finalVideoParts = uploadRes.videoParts;
+        finalVideoPartDurations = uploadRes.videoPartDurations;
+      }
+      if (typeof uploadRes.duration === 'number' && Number.isFinite(uploadRes.duration) && uploadRes.duration > 0) {
+        finalDuration = uploadRes.duration;
+      } else if (measuredDuration > 0) {
+        finalDuration = measuredDuration;
+      }
+      if (typeof uploadRes.bytes === 'number' && Number.isFinite(uploadRes.bytes) && uploadRes.bytes > 0) {
+        finalFileSizeBytes = Math.round(uploadRes.bytes);
       }
       finalDuration = Number.isFinite(finalDuration) && finalDuration > 0 ? Math.max(1, Math.round(finalDuration)) : 1;
 
-      // 2. Upload Thumbnail if picked
-      if (selectedThumbFile) {
-        setUploadStageText('Uploading thumbnail...');
-        const thumbUrl = await videoService.uploadThumbnail(selectedThumbFile);
-        finalThumbnailUrl = thumbUrl;
-      } else if (capturedThumbBlob && !finalThumbnailUrl) {
-        setUploadStageText('Processing thumbnail...');
-        try {
-          const autoThumbUrl = await videoService.uploadThumbnail(capturedThumbBlob);
-          finalThumbnailUrl = autoThumbUrl;
-        } catch (_) {
-          if (finalVideoUrl) {
-            finalThumbnailUrl = finalVideoUrl;
-          }
-        }
+      if (resolvedThumbUrl) {
+        finalThumbnailUrl = resolvedThumbUrl;
+      } else if (!finalThumbnailUrl && finalVideoUrl) {
+        finalThumbnailUrl = finalVideoUrl;
       }
 
       if (!finalThumbnailUrl && finalVideoUrl) {
@@ -418,9 +411,6 @@ export const UploadPage: React.FC = () => {
       }
 
       const tags = tagsInput.split(',').map(t => t.trim().toLowerCase()).filter(t => t.length > 0).slice(0, 8);
-
-      setUploadStageText('Publishing to SocialIndia Feed...');
-      setUploadProgress(100);
 
       const publishedVideo = await videoService.publishVideo({
         title: title.trim(),
@@ -491,7 +481,6 @@ export const UploadPage: React.FC = () => {
     } finally {
       setIsPublishing(false);
       setUploadProgress(0);
-      setUploadStageText('');
     }
   };
 
@@ -1353,33 +1342,24 @@ export const UploadPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Live Streaming Upload Progress Screen */}
+              {/* Upload Progress */}
               {isPublishing && (
-                <div className="p-5 bg-blue-50/90 dark:bg-blue-950/40 rounded-2xl border-2 border-blue-400 dark:border-blue-900 space-y-3 animate-in fade-in">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Loader2 className="w-4 h-4 text-[#065fd4] animate-spin" />
-                      <span className="text-xs font-bold text-slate-900 dark:text-white">
-                        {uploadStageText || (isHindi ? `वीडियो अपलोड हो रहा है... ${uploadProgress}%` : `Uploading Video... ${uploadProgress}%`)}
-                      </span>
-                    </div>
-                    <span className="text-xs font-bold text-[#065fd4] font-mono">
-                      {uploadProgress}%
-                    </span>
-                  </div>
-
-                  <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden p-0.5">
-                    <div 
-                      className="h-full bg-[#065fd4] rounded-full transition-all duration-300"
-                      style={{ width: `${Math.max(5, uploadProgress)}%` }}
+                <div
+                  className="p-4 bg-slate-50 dark:bg-white/[0.04] rounded-2xl border border-slate-200 dark:border-white/10 flex items-center gap-3 animate-in fade-in"
+                  role="progressbar"
+                  aria-valuenow={uploadProgress}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div className="flex-1 h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#065fd4] dark:bg-blue-500 rounded-full transition-[width] duration-150 ease-out"
+                      style={{ width: `${uploadProgress}%` }}
                     />
                   </div>
-
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium text-center">
-                    {isHindi 
-                      ? 'कृपया वीडियो अपलोड होने तक इस विंडो को खुला रखें...' 
-                      : 'Please keep this window open while the video is uploading to SocialIndia...'}
-                  </p>
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-mono tabular-nums min-w-[3.25rem] text-right">
+                    {uploadProgress}%
+                  </span>
                 </div>
               )}
 

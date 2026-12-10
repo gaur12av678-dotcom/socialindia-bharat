@@ -11,6 +11,8 @@ const userProfileMemoryCache = new Map<string, { data: User; timestamp: number }
 const usernameToUidMap = new Map<string, string>();
 const USER_CACHE_TTL_MS = 60000; // 60 seconds TTL with stale-while-revalidate
 let usersDirectoryMemoryCache: Record<string, any> | null = null;
+let allUsersSearchPoolCache: { data: User[]; timestamp: number } | null = null;
+let inFlightAllUsersSearchPromise: Promise<User[]> | null = null;
 
 function sanitizeProfileForStorage(profile: User): User {
   const activeUid = auth.currentUser?.uid;
@@ -134,7 +136,7 @@ function saveToLocalUserCache(user: Partial<User> & { uid: string }, memoryOnly:
         username: merged.username || '',
         photoURL: merged.photoURL || '',
         followersCount: merged.followersCount || 0,
-        country: merged.country || 'India',
+        country: merged.country || 'Not selected',
         isVerified: isUserVerified(merged)
       };
       const keys = Object.keys(dir);
@@ -186,7 +188,7 @@ function getFromLocalUserCache(uid: string): User | null {
           status: 'active',
           points: 0,
           walletBalance: 0,
-          country: entry.country || 'India',
+          country: entry.country || 'Not selected',
           isVerified: Boolean(entry.isVerified),
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString()
@@ -412,7 +414,7 @@ export const userService = {
       points: 10, // Welcome points
       walletBalance: 0.00,
       gender: 'Male',
-      country: profile.country || 'India',
+      country: profile.country || 'Not selected',
       age: '',
       paypalEmail: profile.email || '',
       // Admin assignment must be done manually in the Firebase console or Firestore editor for maximum security.
@@ -709,17 +711,63 @@ export const userService = {
     }
   },
 
+  // Synchronous 0ms channel search against memory profile cache
+  searchCachedUsers(term: string): User[] {
+    const cleanTerm = term.trim().toLowerCase().replace(/^@/, '');
+    if (!cleanTerm) return [];
+    const pool = new Map<string, User>();
+    if (allUsersSearchPoolCache) {
+      allUsersSearchPoolCache.data.forEach((u) => {
+        if (u?.uid) pool.set(u.uid, u);
+      });
+    }
+    userProfileMemoryCache.forEach((entry) => {
+      if (entry?.data?.uid && !pool.has(entry.data.uid)) {
+        pool.set(entry.data.uid, entry.data);
+      }
+    });
+    const matches = Array.from(pool.values()).filter((u) => {
+      const uName = (u.username || '').toLowerCase();
+      const dName = (u.displayName || '').toLowerCase();
+      const bio = (u.bio || '').toLowerCase();
+      return uName.includes(cleanTerm) || dName.includes(cleanTerm) || bio.includes(cleanTerm);
+    });
+    matches.sort((a, b) => {
+      const aExact = (a.username || '').toLowerCase() === cleanTerm || (a.displayName || '').toLowerCase() === cleanTerm;
+      const bExact = (b.username || '').toLowerCase() === cleanTerm || (b.displayName || '').toLowerCase() === cleanTerm;
+      if (aExact && !bExact) return -1;
+      if (!aExact && bExact) return 1;
+      return (b.followersCount || 0) - (a.followersCount || 0);
+    });
+    return matches.slice(0, 12);
+  },
+
   // Search users / channels by username, display name, handle or bio
   async searchUsers(term: string): Promise<User[]> {
     if (!term.trim()) return [];
     const cleanTerm = term.trim().toLowerCase().replace(/^@/, '');
-    const q = query(collection(db, 'users'));
     try {
-      const snap = await getDocs(q);
-      const allUsers = snap.docs.map(d => {
-        const data = d.data() as User;
-        return { ...data, uid: data.uid || d.id };
-      });
+      let allUsers: User[];
+      if (allUsersSearchPoolCache && Date.now() - allUsersSearchPoolCache.timestamp < USER_CACHE_TTL_MS) {
+        allUsers = allUsersSearchPoolCache.data;
+      } else {
+        if (!inFlightAllUsersSearchPromise) {
+          inFlightAllUsersSearchPromise = getDocs(query(collection(db, 'users')))
+            .then((snap) => {
+              const list = snap.docs.map((d) => {
+                const data = d.data() as User;
+                return { ...data, uid: data.uid || d.id };
+              });
+              allUsersSearchPoolCache = { data: list, timestamp: Date.now() };
+              return list;
+            })
+            .finally(() => {
+              inFlightAllUsersSearchPromise = null;
+            });
+        }
+        allUsers = await inFlightAllUsersSearchPromise;
+      }
+
       const matches = allUsers.filter(u => {
         const uName = (u.username || '').toLowerCase();
         const dName = (u.displayName || '').toLowerCase();
@@ -739,7 +787,7 @@ export const userService = {
       return matches.slice(0, 12);
     } catch (err) {
       console.error(err);
-      return [];
+      return this.searchCachedUsers(cleanTerm);
     }
   },
 
@@ -796,6 +844,7 @@ export const userService = {
       email,
       photoURL,
       emailVerified: fbUser.emailVerified || false,
+      country: 'Not selected',
       role: 'user',
       newsletter: true,
     };

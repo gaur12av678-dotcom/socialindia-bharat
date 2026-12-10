@@ -137,7 +137,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [gender, setGender] = useState('Male');
-  const [country, setCountry] = useState('India');
+  const [country, setCountry] = useState('Not selected');
   const [age, setAge] = useState('Not selected');
   const [newsletter, setNewsletter] = useState<'active' | 'inactive'>('active');
   const [allowComments, setAllowComments] = useState<boolean>(() => currentUserProfile?.allowComments !== false);
@@ -389,7 +389,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
       setPhotoURL(currentUserProfile.photoURL || '');
       setBannerURL(currentUserProfile.bannerURL || '');
       setGender((currentUserProfile as any).gender || 'Prefer not to say');
-      const cleanC = (currentUserProfile.country || 'India').replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim() || 'India';
+      const cleanC = (currentUserProfile.country || 'Not selected').replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim() || 'Not selected';
       setCountry(cleanC);
       setAge(currentUserProfile.age || 'Not selected');
       setPoints(currentUserProfile.points ?? 118);
@@ -1333,6 +1333,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                         onChange={(e) => setCountry(e.target.value)}
                         className="w-full h-12 pl-11 pr-10 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-2xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563EB] appearance-none"
                       >
+                        <option value="Not selected">{isHindi ? 'चयनित नहीं' : 'Not selected'}</option>
                         <option value="India">India 🇮🇳</option>
                         <option value="United States">United States 🇺🇸</option>
                         <option value="United Kingdom">United Kingdom 🇬🇧</option>

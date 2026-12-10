@@ -39,7 +39,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useRouter } from '../../hooks/useRouter';
-import { videoService, MAX_VIDEO_SIZE_BYTES, MAX_VIDEO_SIZE_LABEL } from '../../services/videoService';
+import { videoService, getCloudinaryConfigAsync, MAX_VIDEO_SIZE_BYTES, MAX_VIDEO_SIZE_LABEL } from '../../services/videoService';
 import { soundService } from '../../services/soundService';
 import { SoundTrack } from '../../types';
 import { useTranslation } from '../../i18n';
@@ -250,7 +250,6 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   // Publishing Progress
   const [isPublishing, setIsPublishing] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
-  const [uploadStage, setUploadStage] = useState('');
   const [publishError, setPublishError] = useState<string | null>(null);
 
   const setManagedPreviewUrl = useCallback((nextUrl: string) => {
@@ -355,7 +354,6 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       setPublishError(null);
       setIsPublishing(false);
       setUploadProgress(0);
-      setUploadStage('');
       setFramePickerOpen(false);
       setInputTextModalOpen(false);
       setSoundModalOpen(false);
@@ -364,6 +362,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       return;
     }
 
+    void getCloudinaryConfigAsync();
     if (!commentsModeTouchedRef.current) {
       setCommentsMode(currentUserProfile?.allowComments === false ? 'disabled' : 'allow');
     }
@@ -633,7 +632,18 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         audio.volume = Math.max(0, Math.min(1, soundVolume / 100));
         audio.playbackRate = playbackSpeed;
         audio.loop = true;
-        if (audio.paused) {
+        const v = editVideoRef.current;
+        if (v) {
+          const offset = Math.max(0, (v.currentTime || 0) - trimStart);
+          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+          const target = dur > 0 ? (offset % dur) : offset;
+          if (Math.abs(audio.currentTime - target) > 0.08) {
+            try {
+              audio.currentTime = target;
+            } catch (_) {}
+          }
+        }
+        if (audio.paused && (!editVideoRef.current || (!editVideoRef.current.paused && !editVideoRef.current.seeking))) {
           audio.play().catch(() => {});
         }
       } else if (!playingPreviewSoundId) {
@@ -689,6 +699,10 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     };
 
     tempVideo.onloadedmetadata = () => {
+      if (tempVideo.videoWidth > 0 && tempVideo.videoHeight > 0) {
+        setIsSourcePortrait916(tempVideo.videoWidth / tempVideo.videoHeight <= 0.68);
+      }
+
       if (!applyDuration(tempVideo.duration)) {
         if (recordedDuration && Number.isFinite(recordedDuration)) {
           applyDuration(recordedDuration);
@@ -994,10 +1008,45 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     e.target.value = '';
   };
 
+  // Stop studio audio immediately on global media stop or app backgrounding
+  useEffect(() => {
+    const stopStudioMedia = () => {
+      try {
+        soundAudioRef.current?.pause();
+        editVideoRef.current?.pause();
+      } catch (_) {}
+    };
+    const handleVisibility = () => {
+      if (document.hidden) stopStudioMedia();
+    };
+    window.addEventListener('socialindia:stop-all-media', stopStudioMedia);
+    window.addEventListener('pagehide', stopStudioMedia);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('socialindia:stop-all-media', stopStudioMedia);
+      window.removeEventListener('pagehide', stopStudioMedia);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
   // Edit phase playback loop, speed, & volume sync
   useEffect(() => {
     const v = editVideoRef.current;
     if (!v || phase !== 'edit') return;
+
+    const alignEditSound = (forceSnap = false) => {
+      const aud = soundAudioRef.current;
+      if (!aud || !selectedSound || playingPreviewSoundId || soundVolume <= 0) return;
+      const offset = Math.max(0, (v.currentTime || 0) - trimStart);
+      const dur = Number.isFinite(aud.duration) && aud.duration > 0 ? aud.duration : 0;
+      const target = dur > 0 ? (offset % dur) : offset;
+      const threshold = forceSnap ? 0.08 : 0.22;
+      if (Math.abs(aud.currentTime - target) > threshold) {
+        try {
+          aud.currentTime = target;
+        } catch (_) {}
+      }
+    };
 
     const handleTimeUpdate = () => {
       const cur = v.currentTime || 0;
@@ -1010,12 +1059,39 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         v.play().catch(() => {});
       } else if (cur < trimStart) {
         v.currentTime = trimStart;
+      } else {
+        alignEditSound(false);
+      }
+    };
+
+    const handlePauseOrStall = () => {
+      if (soundAudioRef.current && !playingPreviewSoundId) {
+        soundAudioRef.current.pause();
+      }
+    };
+
+    const handlePlayOrSeeked = () => {
+      if (soundAudioRef.current && selectedSound && !playingPreviewSoundId && soundVolume > 0 && !v.paused) {
+        alignEditSound(true);
+        soundAudioRef.current.play().catch(() => {});
       }
     };
 
     v.addEventListener('timeupdate', handleTimeUpdate);
-    return () => v.removeEventListener('timeupdate', handleTimeUpdate);
-  }, [trimStart, trimEnd, phase, selectedSound, playingPreviewSoundId]);
+    v.addEventListener('waiting', handlePauseOrStall);
+    v.addEventListener('seeking', handlePauseOrStall);
+    v.addEventListener('pause', handlePauseOrStall);
+    v.addEventListener('playing', handlePlayOrSeeked);
+    v.addEventListener('seeked', handlePlayOrSeeked);
+    return () => {
+      v.removeEventListener('timeupdate', handleTimeUpdate);
+      v.removeEventListener('waiting', handlePauseOrStall);
+      v.removeEventListener('seeking', handlePauseOrStall);
+      v.removeEventListener('pause', handlePauseOrStall);
+      v.removeEventListener('playing', handlePlayOrSeeked);
+      v.removeEventListener('seeked', handlePlayOrSeeked);
+    };
+  }, [trimStart, trimEnd, phase, selectedSound, playingPreviewSoundId, soundVolume]);
 
   useEffect(() => {
     if (editVideoRef.current) {
@@ -1291,14 +1367,17 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       `Clip by ${currentUserProfile.displayName || currentUserProfile.username} #${category}`;
 
     setIsPublishing(true);
-    setUploadProgress(2);
-    setUploadStage(isHindi ? 'क्लिप तैयार हो रहा है...' : 'Preparing Clip...');
+    setUploadProgress(0);
 
     try {
+      // Upload thumbnail cover in parallel immediately to eliminate sequential wait
+      const thumbUploadPromise = thumbnailBlob
+        ? videoService.uploadThumbnail(thumbnailBlob).catch(() => '')
+        : Promise.resolve('');
+
       let fileToUpload = videoFile;
 
       if (needsBake && previewUrl) {
-        setUploadStage(isHindi ? 'एडिट्स रेंडर हो रहे हैं...' : 'Rendering edits...');
         fileToUpload = await renderEditedClipFile({
           sourceUrl: previewUrl,
           originalFile: videoFile,
@@ -1313,9 +1392,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
           mirrorHorizontally: recordedNeedsMirror,
           overlays,
           onProgress: (pct) => {
-            const mapped = Math.min(25, Math.max(2, Math.round(pct * 0.25)));
-            setUploadProgress(mapped);
-            setUploadStage(isHindi ? `एडिट्स रेंडर हो रहे हैं... ${pct}%` : `Rendering edits... ${pct}%`);
+            const mapped = Math.min(35, Math.max(0, Math.round(pct * 0.35)));
+            setUploadProgress((prev) => Math.max(prev, mapped));
           },
         });
       }
@@ -1330,43 +1408,23 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         return;
       }
 
-      const uploadStartPct = needsBake ? 26 : 1;
-      const uploadSpanPct = needsBake ? 54 : 74;
-      setUploadProgress(uploadStartPct);
-      setUploadStage(
-        isHindi ? `क्लिप अपलोड हो रहा है... ${uploadStartPct}%` : `Uploading Clip... ${uploadStartPct}%`
-      );
+      const uploadStartPct = needsBake ? 35 : 0;
+      const uploadSpanPct = needsBake ? 64 : 99;
 
-      const videoResult = await videoService.uploadVideo(
-        fileToUpload,
-        (pct) => {
-          const mapped = Math.min(
-            uploadStartPct + uploadSpanPct,
-            Math.max(uploadStartPct, uploadStartPct + Math.round((pct / 100) * uploadSpanPct))
-          );
-          setUploadProgress((prev) => {
-            const next = Math.max(prev, mapped);
-            setUploadStage(isHindi ? `क्लिप अपलोड हो रहा है... ${next}%` : `Uploading Clip... ${next}%`);
-            return next;
-          });
-        },
-        { allowMultiPart: false }
-      );
-
-      setUploadStage(isHindi ? 'थंबनेल अपलोड हो रहा है...' : 'Uploading thumbnail cover...');
-      let finalThumbUrl = '';
-      if (thumbnailBlob) {
-        try {
-          finalThumbUrl = await videoService.uploadThumbnail(thumbnailBlob, (pct) => {
-            setUploadProgress(80 + Math.round(pct * 0.14));
-          });
-        } catch {
-          // fallback to videoUrl below
-        }
-      }
-
-      setUploadProgress(96);
-      setUploadStage(isHindi ? 'सोशलइंडिया पर प्रकाशित हो रहा है...' : 'Publishing Clip to SocialIndia...');
+      const [videoResult, finalThumbUrl] = await Promise.all([
+        videoService.uploadVideo(
+          fileToUpload,
+          (pct) => {
+            const mapped = Math.min(
+              99,
+              Math.max(uploadStartPct, uploadStartPct + Math.round((pct / 100) * uploadSpanPct))
+            );
+            setUploadProgress((prev) => Math.max(prev, mapped));
+          },
+          { allowMultiPart: false }
+        ),
+        thumbUploadPromise,
+      ]);
 
       const effectiveDuration = Math.min(
         60,
@@ -1401,13 +1459,12 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       });
 
       setUploadProgress(100);
-      setUploadStage(isHindi ? 'सफलतापूर्वक प्रकाशित!' : 'Published successfully!');
       addToast(isHindi ? 'क्लिप सफलतापूर्वक प्रकाशित हुई!' : 'Clip published successfully!', 'success');
 
       setTimeout(() => {
         onClose();
         navigate('shorts', createdVideo.videoId);
-      }, 450);
+      }, 300);
 
       const previousVideosCount = currentUserProfile?.videosCount ?? 0;
       rewardVideoUploadPoints({
@@ -2905,22 +2962,22 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
             )}
 
             {isPublishing ? (
-              <div className="space-y-2 max-w-4xl mx-auto">
-                <div className="flex items-center justify-between text-xs font-semibold">
-                  <span className="text-blue-600 dark:text-blue-400 flex items-center gap-1.5">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    {uploadStage || (isHindi ? 'अपलोड हो रहा है...' : 'Uploading...')}
-                  </span>
-                  <span className="text-slate-700 dark:text-slate-300 font-mono tabular-nums">
-                    {uploadProgress}%
-                  </span>
-                </div>
-                <div className="w-full h-2 bg-slate-200 dark:bg-white/10 rounded-full overflow-hidden">
+              <div
+                className="max-w-4xl mx-auto flex items-center gap-3 py-1.5"
+                role="progressbar"
+                aria-valuenow={uploadProgress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div className="flex-1 h-2 bg-slate-200 dark:bg-white/10 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-blue-600 transition-all duration-200"
+                    className="h-full bg-[#065fd4] dark:bg-blue-500 rounded-full transition-[width] duration-150 ease-out"
                     style={{ width: `${uploadProgress}%` }}
                   />
                 </div>
+                <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-mono tabular-nums min-w-[3.25rem] text-right">
+                  {uploadProgress}%
+                </span>
               </div>
             ) : (
               <div className="max-w-4xl mx-auto flex items-center justify-end gap-3">

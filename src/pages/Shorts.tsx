@@ -61,7 +61,8 @@ import {
   ArrowLeft,
   ThumbsUp,
   ThumbsDown,
-  WifiOff
+  WifiOff,
+  FileText
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { paidVideoService } from '../services/paidVideoService';
@@ -69,6 +70,7 @@ import { SoundLibraryModal } from '../components/SoundLibraryModal';
 import { SoundDetailsModal } from '../components/SoundDetailsModal';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { ShortsLogo } from '../components/ShortsLogo';
+import { RichText } from '../components/RichText';
 
 declare global {
   interface Window {
@@ -103,7 +105,7 @@ const ShortVideoMedia: React.FC<{
   onAutoMuteFallback?: () => void,
 }> = React.memo(({ short, isPlaying, volume, isMuted, onMediaReady, onPlaybackStateChange, onAutoMuteFallback }) => {
   const parsedMedia = parseVideoUrl(short.videoUrl);
-  const containerId = `si-short-${short.videoId}`;
+  const ytHostRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<any>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const soundAudioRef = useRef<HTMLAudioElement>(null);
@@ -179,17 +181,18 @@ const ShortVideoMedia: React.FC<{
       } catch (_) {}
     }
     if (unloadSrc) {
-      const containerEl = document.getElementById(containerId);
-      if (containerEl) {
-        containerEl.querySelectorAll('iframe').forEach((frame) => {
+      const host = ytHostRef.current;
+      if (host) {
+        host.querySelectorAll('iframe').forEach((frame) => {
           try {
             frame.contentWindow?.postMessage('{"event":"command","func":"mute","args":""}', '*');
             frame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
             frame.contentWindow?.postMessage('{"event":"command","func":"stopVideo","args":""}', '*');
             frame.src = 'about:blank';
+            frame.remove();
           } catch (_) {}
         });
-        containerEl.innerHTML = '';
+        host.replaceChildren();
       }
     }
     if (unloadSrc && driveIframeRef.current) {
@@ -197,7 +200,7 @@ const ShortVideoMedia: React.FC<{
         driveIframeRef.current.src = 'about:blank';
       } catch (_) {}
     }
-  }, [containerId]);
+  }, []);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -316,11 +319,10 @@ const ShortVideoMedia: React.FC<{
     };
   }, [parsedMedia.type, parsedMedia.embedUrl, activeDirectSrc, forceRaw, isPlaying, mediaError, retryKey, short.videoId, markBuffering]);
 
-  // A custom soundtrack is only used when the short explicitly references a non-original sound
-  // or an external audio URL that is distinct from the video file itself.
+  // A custom soundtrack is only used when the short explicitly references a distinct audio track.
   const resolvedSoundAudioUrl = useMemo(() => {
-    // If sound is original audio (orig_sound_* or same as videoUrl), the sound is already inside the video!
-    if (!short.soundId || short.soundId.startsWith('orig_sound_')) {
+    // If sound belongs to this video itself or matches videoUrl, the sound is already inside the video!
+    if (!short.soundId || short.soundId === `orig_sound_${short.videoId}`) {
       return null;
     }
     if (short.soundAudioUrl && short.soundAudioUrl === short.videoUrl) {
@@ -332,7 +334,36 @@ const ShortVideoMedia: React.FC<{
       return url;
     }
     return null;
-  }, [short.soundAudioUrl, short.soundId, short.videoUrl]);
+  }, [short.soundAudioUrl, short.soundId, short.videoId, short.videoUrl]);
+
+  const syncSoundToVideo = useCallback((forceSnap = false) => {
+    const aud = soundAudioRef.current;
+    if (!aud || !resolvedSoundAudioUrl) return;
+    let vTime = 0;
+    let rate = 1;
+    if (parsedMedia.type === 'direct' && videoRef.current) {
+      vTime = videoRef.current.currentTime || 0;
+      rate = videoRef.current.playbackRate || 1;
+    } else if (parsedMedia.type === 'youtube' && playerRef.current) {
+      try {
+        vTime = Number(playerRef.current.getCurrentTime?.() || 0);
+        rate = Number(playerRef.current.getPlaybackRate?.() || 1);
+      } catch (_) {}
+    } else {
+      return;
+    }
+    if (Number.isFinite(rate) && rate > 0 && Math.abs(aud.playbackRate - rate) > 0.01) {
+      aud.playbackRate = rate;
+    }
+    const audDur = Number.isFinite(aud.duration) && aud.duration > 0 ? aud.duration : 0;
+    const targetTime = audDur > 0 ? (vTime % audDur) : Math.max(0, vTime);
+    const threshold = forceSnap ? 0.08 : 0.22;
+    if (Number.isFinite(targetTime) && Math.abs(aud.currentTime - targetTime) > threshold) {
+      try {
+        aud.currentTime = targetTime;
+      } catch (_) {}
+    }
+  }, [parsedMedia.type, resolvedSoundAudioUrl]);
 
   // Sync volume and mute for direct video
   useEffect(() => {
@@ -401,7 +432,14 @@ const ShortVideoMedia: React.FC<{
     const audio = soundAudioRef.current;
     if (!audio || !resolvedSoundAudioUrl) return;
     let cancelled = false;
-    if (isPlaying && !isMuted) {
+    const directVideoReady = parsedMedia.type !== 'direct' || (
+      Boolean(videoRef.current) &&
+      !videoRef.current!.paused &&
+      !videoRef.current!.seeking &&
+      videoRef.current!.readyState >= 2
+    );
+    if (isPlaying && !isMuted && directVideoReady) {
+      syncSoundToVideo(true);
       audio.play().then(() => {
         if (cancelled || !isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
           audio.pause();
@@ -416,7 +454,7 @@ const ShortVideoMedia: React.FC<{
       cancelled = true;
       audio.pause();
     };
-  }, [isPlaying, isMuted, resolvedSoundAudioUrl]);
+  }, [isPlaying, isMuted, resolvedSoundAudioUrl, parsedMedia.type, syncSoundToVideo]);
 
   // Sync for YouTube
   useEffect(() => {
@@ -448,13 +486,14 @@ const ShortVideoMedia: React.FC<{
     }
   }, [isPlaying]);
 
-  // Keep sound alive when user returns to browser tab ONLY if still mounted & playing
+  // Pause audio when app/tab is hidden; resume only if still mounted & playing
   useEffect(() => {
     const handleVisibilityChange = () => {
-      if (!document.hidden && isMountedRef.current && isPlayingRef.current) {
-        if (soundAudioRef.current && !isMutedRef.current && resolvedSoundAudioUrl) {
-          soundAudioRef.current.play().catch(() => {});
-        }
+      if (document.hidden) {
+        stopShortMedia(false);
+        return;
+      }
+      if (isMountedRef.current && isPlayingRef.current) {
         if (videoRef.current) {
           videoRef.current.play().catch(() => {
             if (videoRef.current && isMountedRef.current && isPlayingRef.current) {
@@ -463,6 +502,10 @@ const ShortVideoMedia: React.FC<{
               videoRef.current.play().catch(() => {});
             }
           });
+        }
+        if (soundAudioRef.current && !isMutedRef.current && resolvedSoundAudioUrl) {
+          syncSoundToVideo(true);
+          soundAudioRef.current.play().catch(() => {});
         }
         if (playerRef.current && typeof playerRef.current.playVideo === 'function') {
           try {
@@ -474,7 +517,7 @@ const ShortVideoMedia: React.FC<{
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlaying, isMuted, volume, resolvedSoundAudioUrl]);
+  }, [isPlaying, isMuted, volume, resolvedSoundAudioUrl, stopShortMedia, syncSoundToVideo]);
 
   useEffect(() => {
     if (parsedMedia.type !== 'youtube' || !parsedMedia.youtubeId) return;
@@ -483,13 +526,14 @@ const ShortVideoMedia: React.FC<{
     let initialized = false;
     let pollInterval: any = null;
     let pollTimeout: any = null;
+    let ytSyncInterval: any = null;
 
     const initShortPlayer = () => {
       if (!isMounted || !isMountedRef.current || initialized) return;
       if (!window.YT || !window.YT.Player) return;
 
-      const element = document.getElementById(containerId);
-      if (!element) return;
+      const host = ytHostRef.current;
+      if (!host) return;
 
       if (playerRef.current && playerRef.current.destroy) {
         try {
@@ -500,10 +544,21 @@ const ShortVideoMedia: React.FC<{
         } catch (_) {}
         playerRef.current = null;
       }
-      element.innerHTML = '';
+      host.querySelectorAll('iframe').forEach((frame) => {
+        try {
+          frame.contentWindow?.postMessage('{"event":"command","func":"mute","args":""}', '*');
+          frame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
+          frame.src = 'about:blank';
+          frame.remove();
+        } catch (_) {}
+      });
+      host.replaceChildren();
+      const mountTarget = document.createElement('div');
+      mountTarget.className = 'w-full h-full';
+      host.appendChild(mountTarget);
       initialized = true;
 
-      playerRef.current = new window.YT.Player(containerId, {
+      playerRef.current = new window.YT.Player(mountTarget, {
         videoId: parsedMedia.youtubeId,
         playerVars: {
           autoplay: isPlayingRef.current ? 1 : 0,
@@ -582,7 +637,12 @@ const ShortVideoMedia: React.FC<{
                 } catch (_) {}
               }
               if (soundAudioRef.current && !isMutedRef.current && resolvedSoundAudioUrl) {
+                syncSoundToVideo(true);
                 soundAudioRef.current.play().catch(() => {});
+              }
+            } else if (event.data === 3) { // Buffering
+              if (soundAudioRef.current) {
+                soundAudioRef.current.pause();
               }
             } else if (event.data === 2) { // Paused
               onPlaybackStateChangeRef.current?.(false);
@@ -601,6 +661,17 @@ const ShortVideoMedia: React.FC<{
           }
         }
       });
+
+      if (resolvedSoundAudioUrl) {
+        ytSyncInterval = setInterval(() => {
+          if (!isMounted || !isMountedRef.current || !isPlayingRef.current || isMutedRef.current) return;
+          try {
+            if (playerRef.current?.getPlayerState?.() === 1) {
+              syncSoundToVideo(false);
+            }
+          } catch (_) {}
+        }, 250);
+      }
     };
 
     if (window.YT && window.YT.Player) {
@@ -641,6 +712,7 @@ const ShortVideoMedia: React.FC<{
       isMounted = false;
       if (pollInterval) clearInterval(pollInterval);
       if (pollTimeout) clearTimeout(pollTimeout);
+      if (ytSyncInterval) clearInterval(ytSyncInterval);
       if (playerRef.current) {
         try {
           playerRef.current.mute?.();
@@ -650,15 +722,23 @@ const ShortVideoMedia: React.FC<{
         } catch (e) {}
         playerRef.current = null;
       }
-      const element = document.getElementById(containerId);
-      if (element) {
-        element.innerHTML = '';
+      const host = ytHostRef.current;
+      if (host) {
+        host.querySelectorAll('iframe').forEach((frame) => {
+          try {
+            frame.contentWindow?.postMessage('{"event":"command","func":"mute","args":""}', '*');
+            frame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
+            frame.src = 'about:blank';
+            frame.remove();
+          } catch (_) {}
+        });
+        host.replaceChildren();
       }
       if (soundAudioRef.current) {
         soundAudioRef.current.pause();
       }
     };
-  }, [short.videoId, short.videoUrl, resolvedSoundAudioUrl, containerId]);
+  }, [short.videoId, short.videoUrl, resolvedSoundAudioUrl, syncSoundToVideo]);
 
   const handleMediaReadyAndPlay = () => {
     markFrameReady();
@@ -737,7 +817,13 @@ const ShortVideoMedia: React.FC<{
           preload="auto"
           onCanPlay={() => {
             const aud = soundAudioRef.current;
-            if (isMountedRef.current && isPlayingRef.current && !isMutedRef.current && aud) {
+            const videoReady = parsedMedia.type !== 'direct' || (
+              Boolean(videoRef.current) &&
+              !videoRef.current!.paused &&
+              !videoRef.current!.seeking
+            );
+            if (isMountedRef.current && isPlayingRef.current && !isMutedRef.current && aud && videoReady) {
+              syncSoundToVideo(true);
               aud.play().then(() => {
                 if (!isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
                   aud.pause();
@@ -750,7 +836,7 @@ const ShortVideoMedia: React.FC<{
 
       {parsedMedia.type === 'youtube' ? (
         <div className="relative z-10 w-full h-full flex items-center justify-center bg-black">
-          <div id={containerId} className="w-full h-full" />
+          <div ref={ytHostRef} className="w-full h-full" />
         </div>
       ) : parsedMedia.type === 'drive' ? (
         <iframe
@@ -777,12 +863,33 @@ const ShortVideoMedia: React.FC<{
           webkit-playsinline="true"
           preload="auto"
           muted={resolvedSoundAudioUrl ? true : isMuted}
-          onWaiting={scheduleBuffering}
-          onStalled={scheduleBuffering}
-          onSeeking={scheduleBuffering}
+          onVolumeChange={(e) => {
+            const v = e.currentTarget;
+            if (resolvedSoundAudioUrl && (!v.muted || v.volume !== 0)) {
+              v.muted = true;
+              v.defaultMuted = true;
+              v.volume = 0;
+            }
+          }}
+          onWaiting={() => {
+            scheduleBuffering();
+            soundAudioRef.current?.pause();
+          }}
+          onStalled={() => {
+            scheduleBuffering();
+            soundAudioRef.current?.pause();
+          }}
+          onSeeking={() => {
+            scheduleBuffering();
+            soundAudioRef.current?.pause();
+          }}
           onSeeked={() => {
             clearBufferingTimer();
             markBuffering(false);
+            if (soundAudioRef.current && !isMutedRef.current && isPlayingRef.current && resolvedSoundAudioUrl) {
+              syncSoundToVideo(true);
+              soundAudioRef.current.play().catch(() => {});
+            }
           }}
           onCanPlay={() => {
             clearBufferingTimer();
@@ -805,6 +912,7 @@ const ShortVideoMedia: React.FC<{
           }}
           onError={() => {
             clearBufferingTimer();
+            soundAudioRef.current?.pause();
             if (!forceRaw && activeDirectSrc !== parsedMedia.embedUrl) {
               markCloudinaryTransformFailed(activeDirectSrc);
               setForceRaw(true);
@@ -818,6 +926,7 @@ const ShortVideoMedia: React.FC<{
           onPlaying={() => {
             if (!isMountedRef.current || !isPlayingRef.current) {
               videoRef.current?.pause();
+              soundAudioRef.current?.pause();
               return;
             }
             clearBufferingTimer();
@@ -826,6 +935,10 @@ const ShortVideoMedia: React.FC<{
             setMediaError(false);
             onMediaReadyRef.current();
             onPlaybackStateChangeRef.current?.(true);
+            if (soundAudioRef.current && !isMutedRef.current && resolvedSoundAudioUrl) {
+              syncSoundToVideo(true);
+              soundAudioRef.current.play().catch(() => {});
+            }
           }}
           onPlay={() => {
             if (!isMountedRef.current || !isPlayingRef.current) {
@@ -839,6 +952,7 @@ const ShortVideoMedia: React.FC<{
             onMediaReadyRef.current();
             onPlaybackStateChangeRef.current?.(true);
             if (soundAudioRef.current && !isMutedRef.current && resolvedSoundAudioUrl) {
+              syncSoundToVideo(true);
               soundAudioRef.current.play().catch(() => {});
             }
           }}
@@ -861,11 +975,7 @@ const ShortVideoMedia: React.FC<{
               }
             }
             if (videoRef.current && soundAudioRef.current && resolvedSoundAudioUrl) {
-              const vTime = videoRef.current.currentTime;
-              const dur = soundAudioRef.current.duration || 30;
-              if (Math.abs((vTime % dur) - soundAudioRef.current.currentTime) > 1.5) {
-                soundAudioRef.current.currentTime = vTime % dur;
-              }
+              syncSoundToVideo(false);
             }
           }}
           className="relative z-10 w-full h-full object-cover transform-gpu"
@@ -1015,6 +1125,7 @@ export const Shorts: React.FC = () => {
   const [isDownloaded, setIsDownloaded] = useState(false);
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
   const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
+  const [showDescriptionModal, setShowDescriptionModal] = useState(false);
   const [soundModalOpen, setSoundModalOpen] = useState(false);
   const [soundDetailsModalOpen, setSoundDetailsModalOpen] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
@@ -1438,6 +1549,7 @@ export const Shorts: React.FC = () => {
     setVisibleCommentsCount(COMMENTS_PAGE_SIZE);
     setCreator(userService.getCachedUserProfile(activeShort.creatorId));
     setOptionsMenuOpen(false);
+    setShowDescriptionModal(false);
 
     if (activeShort.commentsMode === 'disabled') {
       setComments([]);
@@ -2532,6 +2644,17 @@ export const Shorts: React.FC = () => {
                 <button
                   onClick={() => {
                     setOptionsMenuOpen(false);
+                    setShowDescriptionModal(true);
+                  }}
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl text-left text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                  <span>{isHindi ? 'विवरण' : 'Description'}</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setOptionsMenuOpen(false);
                     handleDownloadShort();
                   }}
                   className="w-full flex items-center gap-3 px-3.5 py-2.5 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl text-left text-xs font-bold transition-colors cursor-pointer"
@@ -2725,7 +2848,6 @@ export const Shorts: React.FC = () => {
               <h3 className="text-xs sm:text-[13px] font-bold leading-relaxed line-clamp-2 drop-shadow-lg">
                 {activeShort.title}
               </h3>
-              <p className="text-[11px] text-[#0070f3] dark:text-[#00d2ff] font-extrabold mt-1 uppercase tracking-wider drop-shadow-sm">#{activeShort.category}</p>
 
               {/* Sound / Music Track Banner & Rotating Vinyl Disk */}
               {(() => {
@@ -2840,6 +2962,124 @@ export const Shorts: React.FC = () => {
           }}
           selectedSoundId={activeShort.soundId}
         />
+
+        {/* INSTAGRAM-STYLE DESCRIPTION SHEET */}
+        {showDescriptionModal && (
+          <div
+            onClick={() => setShowDescriptionModal(false)}
+            className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-end md:items-center justify-center p-0 md:p-4 animate-in fade-in"
+            role="dialog"
+            aria-modal="true"
+            aria-label={isHindi ? 'क्लिप विवरण' : 'Clip Description'}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full md:max-w-[420px] max-h-[78vh] bg-white dark:bg-[#16181f] text-slate-900 dark:text-white rounded-t-3xl md:rounded-3xl border border-slate-200 dark:border-white/10 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-bottom-10 duration-200 pb-safe"
+            >
+              {/* Drag Handle */}
+              <div className="w-10 h-1 bg-slate-300 dark:bg-white/20 rounded-full mx-auto mt-2.5 md:hidden" />
+
+              {/* Header */}
+              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-white/10 flex items-center justify-between">
+                <h4 className="text-sm font-bold tracking-tight">
+                  {isHindi ? 'विवरण' : 'Description'}
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setShowDescriptionModal(false)}
+                  className="p-1.5 rounded-full text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                  aria-label={isHindi ? 'बंद करें' : 'Close'}
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Scrollable Content */}
+              <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                {/* Creator Identity */}
+                <div className="flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDescriptionModal(false);
+                      navigate('creator', activeShort.creatorUsername);
+                    }}
+                    className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+                  >
+                    <UserAvatar
+                      uid={activeShort.creatorId}
+                      fallbackPhotoURL={activeShort.creatorPhotoURL}
+                      fallbackDisplayName={activeShort.creatorDisplayName}
+                      size="md"
+                      className="rounded-full shrink-0 border border-slate-200 dark:border-white/15"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white truncate flex items-center gap-1 group-hover:underline">
+                        <span>{activeShort.creatorDisplayName}</span>
+                        {(isUserVerified(creator) || isUserVerified(userService.getCachedUserProfile(activeShort.creatorId))) && (
+                          <span className="inline-flex items-center justify-center bg-blue-600 text-white text-[8px] w-3.5 h-3.5 rounded-full font-black shrink-0">✓</span>
+                        )}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                        @{activeShort.creatorUsername} · {formatTimeAgo(activeShort.createdAt)}
+                      </p>
+                    </div>
+                  </button>
+                </div>
+
+                {/* Title */}
+                {activeShort.title && (
+                  <h3 className="text-[15px] font-bold text-slate-900 dark:text-white leading-snug break-words">
+                    {activeShort.title}
+                  </h3>
+                )}
+
+                {/* Engagement Metrics Row */}
+                <div className="grid grid-cols-3 gap-2 py-3 border-y border-slate-100 dark:border-white/10 text-center">
+                  <div>
+                    <p className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
+                      {formatViews(likesCount)}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {isHindi ? 'पसंद' : 'Likes'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
+                      {formatViews(activeShort.viewsCount || 0)}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {isHindi ? 'व्यूज़' : 'Views'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
+                      {new Date(activeShort.createdAt).toLocaleDateString(isHindi ? 'hi-IN' : 'en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {isHindi ? 'पोस्ट तिथि' : 'Posted'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Caption / Description Body */}
+                <div className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
+                  {activeShort.description && activeShort.description.trim().length > 0 ? (
+                    <RichText text={activeShort.description} />
+                  ) : (
+                    <p className="text-xs text-slate-400 dark:text-slate-500 italic">
+                      {isHindi ? 'इस क्लिप के लिए कोई विवरण नहीं जोड़ा गया है।' : 'No description provided for this clip.'}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* CLIPS OVERLAY COMMENTS DRAWER */}
         {showComments && (

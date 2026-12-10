@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -36,6 +36,69 @@ export const NotificationsPage: React.FC = () => {
 
   const [filter, setFilter] = useState<NotificationFilter>('all');
   const activeUid = currentUser?.uid || currentUserProfile?.uid || '';
+
+  const [deviceNotifEnabled, setDeviceNotifEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    const bridge = (window as any).SocialIndiaAndroid;
+    if (bridge && typeof bridge.hasNotificationPermission === 'function') {
+      try {
+        return Boolean(bridge.hasNotificationPermission());
+      } catch {
+        return true;
+      }
+    }
+    if ('Notification' in window) {
+      return window.Notification.permission === 'granted';
+    }
+    return true;
+  });
+
+  useEffect(() => {
+    const syncPermission = () => {
+      const bridge = (window as any).SocialIndiaAndroid;
+      if (bridge && typeof bridge.hasNotificationPermission === 'function') {
+        try {
+          setDeviceNotifEnabled(Boolean(bridge.hasNotificationPermission()));
+          return;
+        } catch {}
+      }
+      if ('Notification' in window) {
+        setDeviceNotifEnabled(window.Notification.permission === 'granted');
+      }
+    };
+
+    const handlePermEvent = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (typeof detail?.granted === 'boolean') {
+        setDeviceNotifEnabled(detail.granted);
+      } else {
+        syncPermission();
+      }
+    };
+
+    window.addEventListener('socialindia:notification-permission', handlePermEvent);
+    window.addEventListener('focus', syncPermission);
+    return () => {
+      window.removeEventListener('socialindia:notification-permission', handlePermEvent);
+      window.removeEventListener('focus', syncPermission);
+    };
+  }, []);
+
+  const handleEnableDeviceNotifications = async () => {
+    const bridge = (window as any).SocialIndiaAndroid;
+    if (bridge && typeof bridge.requestNotificationPermission === 'function') {
+      try {
+        bridge.requestNotificationPermission();
+      } catch {}
+      return;
+    }
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      try {
+        const res = await window.Notification.requestPermission();
+        setDeviceNotifEnabled(res === 'granted');
+      } catch {}
+    }
+  };
 
   const systemCount = useMemo(
     () => notifications.filter((item) => item.type === 'system').length,
@@ -287,6 +350,27 @@ export const NotificationsPage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* Device Push Notification Permission Prompt */}
+        {!deviceNotifEnabled && (
+          <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-800/60 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Bell className="w-4 h-4 text-[#2563eb] dark:text-[#60a5fa] shrink-0" />
+              <p className="text-xs font-medium text-slate-800 dark:text-slate-200 leading-snug">
+                {isHindi
+                  ? 'मोबाइल पर तुरंत अलर्ट पाने के लिए डिवाइस नोटिफ़िकेशन चालू करें।'
+                  : 'Turn on device notifications to receive alerts on your phone even outside the app.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleEnableDeviceNotifications()}
+              className="px-3 py-1.5 rounded-lg bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all"
+            >
+              {isHindi ? 'चालू करें' : 'Enable'}
+            </button>
+          </div>
+        )}
 
         {/* Notifications List */}
         {filteredNotifications.length === 0 ? (

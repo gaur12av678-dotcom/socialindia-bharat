@@ -994,10 +994,18 @@ button.si-create-sticker-btn :is(span, svg) {
 .si-adsterra-native-slot {
   width: 100%;
   max-width: 100%;
+  box-sizing: border-box;
   background: transparent;
   color: #f8fafc;
   overflow: hidden;
   border-radius: 8px;
+}
+
+#container-54ca87428faf977517e752914b3108df *,
+.si-adsterra-native-slot * {
+  box-sizing: border-box;
+  max-width: 100% !important;
+  overflow-wrap: anywhere;
 }
 
 #container-54ca87428faf977517e752914b3108df > * {
@@ -1010,8 +1018,8 @@ button.si-create-sticker-btn :is(span, svg) {
 #container-54ca87428faf977517e752914b3108df a {
   color: #ffffff !important;
   text-decoration: none;
-  font-size: 14px;
-  line-height: 1.3;
+  font-size: 12px;
+  line-height: 1.25;
   font-weight: 700;
 }
 
@@ -1020,8 +1028,8 @@ button.si-create-sticker-btn :is(span, svg) {
 #container-54ca87428faf977517e752914b3108df h3,
 #container-54ca87428faf977517e752914b3108df h4,
 #container-54ca87428faf977517e752914b3108df [class*="title"] {
-  font-size: 14px !important;
-  line-height: 1.3 !important;
+  font-size: 12px !important;
+  line-height: 1.25 !important;
   font-weight: 700 !important;
   color: #ffffff !important;
   margin: 0 0 2px 0;
@@ -1030,21 +1038,43 @@ button.si-create-sticker-btn :is(span, svg) {
 #container-54ca87428faf977517e752914b3108df p,
 #container-54ca87428faf977517e752914b3108df span,
 #container-54ca87428faf977517e752914b3108df [class*="desc"] {
-  font-size: 12px !important;
-  line-height: 1.35 !important;
+  font-size: 11px !important;
+  line-height: 1.3 !important;
   color: #cbd5e1 !important;
 }
 
 #container-54ca87428faf977517e752914b3108df img {
   max-width: 100%;
-  max-height: 72px;
+  max-height: 44px;
+  width: auto;
   border-radius: 6px;
   object-fit: cover;
 }
 
 @media (min-width: 640px) {
+  #container-54ca87428faf977517e752914b3108df a {
+    font-size: 14px;
+    line-height: 1.3;
+  }
+
+  #container-54ca87428faf977517e752914b3108df h1,
+  #container-54ca87428faf977517e752914b3108df h2,
+  #container-54ca87428faf977517e752914b3108df h3,
+  #container-54ca87428faf977517e752914b3108df h4,
+  #container-54ca87428faf977517e752914b3108df [class*="title"] {
+    font-size: 14px !important;
+    line-height: 1.3 !important;
+  }
+
+  #container-54ca87428faf977517e752914b3108df p,
+  #container-54ca87428faf977517e752914b3108df span,
+  #container-54ca87428faf977517e752914b3108df [class*="desc"] {
+    font-size: 12px !important;
+    line-height: 1.35 !important;
+  }
+
   #container-54ca87428faf977517e752914b3108df img {
-    max-height: 88px;
+    max-height: 72px;
   }
 }
 

@@ -147,7 +147,7 @@ export const authService = {
         status: 'active',
         newsletter: true,
         gender: 'Male',
-        country: 'India',
+        country: 'Not selected',
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };

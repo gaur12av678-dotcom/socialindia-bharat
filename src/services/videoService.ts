@@ -321,20 +321,15 @@ export const videoService = {
     let cloudinaryLimitHit = false;
     let cloudinaryErrMessage = '';
 
-    // Strictly monotonic YouTube-style progress emitter (never drops backward or shows internal chunk/part text)
-    let highWaterPct = 1;
+    // Strictly monotonic real-byte progress emitter
+    let highWaterPct = 0;
     const reportProgress = (rawPct: number, done = false) => {
-      const clamped = done ? 100 : Math.min(99, Math.max(1, Math.round(rawPct)));
+      const clamped = done ? 100 : Math.min(99, Math.max(0, Math.round(rawPct)));
       if (clamped > highWaterPct) {
         highWaterPct = clamped;
       }
-      const label = highWaterPct >= 100
-        ? 'Processing video...'
-        : `Uploading video... ${highWaterPct}%`;
-      onProgress?.(highWaterPct, label);
+      onProgress?.(highWaterPct, `${highWaterPct}%`);
     };
-
-    reportProgress(1);
 
     const { cloudName, preset } = await getCloudinaryConfigAsync();
 
@@ -384,33 +379,18 @@ export const videoService = {
       }
 
       if (cloudinaryLimitHit) {
-        let creepTimer: ReturnType<typeof setInterval> | null = null;
         try {
-          reportProgress(Math.max(highWaterPct, 4));
-          // Keep bar gently alive during fast browser video preparation so it never looks frozen
-          creepTimer = setInterval(() => {
-            if (highWaterPct < 24) {
-              reportProgress(highWaterPct + 1);
-            }
-          }, 700);
-
           const { prepareVideoForCloudinary } = await import('../utils/videoProcessor');
           const prepared = await prepareVideoForCloudinary(
             file,
             (prepPct) => {
-              // Map preparation cleanly across current highWater -> 28%
-              const scaled = 4 + prepPct * 0.24;
+              const scaled = prepPct * 0.25;
               reportProgress(scaled);
             },
             allowMultiPart
           );
 
-          if (creepTimer) {
-            clearInterval(creepTimer);
-            creepTimer = null;
-          }
-
-          const uploadStartPct = Math.max(4, highWaterPct);
+          const uploadStartPct = Math.max(0, highWaterPct);
 
           const totalPreparedBytes = prepared.files.reduce((sum, f) => sum + f.size, 0) || file.size;
           const uploadedUrls: string[] = [];
@@ -443,7 +423,6 @@ export const videoService = {
             bytes: totalPreparedBytes,
           };
         } catch (prepErr: any) {
-          if (creepTimer) clearInterval(creepTimer);
           console.warn('Video preparation fallback notice:', prepErr);
           cloudinaryErrMessage = prepErr?.message || cloudinaryErrMessage;
         }
@@ -487,7 +466,7 @@ export const videoService = {
 
       xhr.upload.addEventListener('progress', (e) => {
         if (e.lengthComputable && onProgress) {
-          const percent = Math.min(99, Math.max(1, Math.round((e.loaded / e.total) * 100)));
+          const percent = Math.min(99, Math.max(0, Math.round((e.loaded / e.total) * 100)));
           onProgress(percent, false);
         }
       });
@@ -640,7 +619,7 @@ export const videoService = {
       xhr.upload.addEventListener('progress', (e) => {
         if (e.lengthComputable && onProgress) {
           const currentLoaded = start + e.loaded;
-          const percent = Math.min(99, Math.max(1, Math.round((currentLoaded / totalSize) * 100)));
+          const percent = Math.min(99, Math.max(0, Math.round((currentLoaded / totalSize) * 100)));
           onProgress(percent, false);
         }
       });
@@ -1522,6 +1501,61 @@ export const videoService = {
     } catch (err) {
       console.error('Search error:', err);
       return this.searchCachedVideos(cleanTerm);
+    }
+  },
+
+  // Progressive search: streams 0ms cached hits -> fast batch -> full background batch
+  async searchVideosProgressive(
+    term: string,
+    onUpdate?: (videos: Video[], isFinal: boolean) => void
+  ): Promise<Video[]> {
+    if (!term.trim()) return this.getVideosProgressive({}, (b, isFirst) => onUpdate?.(b, !isFirst));
+    const cleanTerm = term.trim().toLowerCase();
+
+    const cachedSearch = memorySearchCache.get(cleanTerm);
+    if (cachedSearch && Date.now() - cachedSearch.timestamp < CACHE_TTL_MS) {
+      onUpdate?.(cachedSearch.data, true);
+      return cachedSearch.data;
+    }
+
+    const videosById = new Map<string, Video>();
+    this.getCachedVideos().forEach((v) => {
+      if (v?.videoId) videosById.set(v.videoId, v);
+    });
+
+    if (videosById.size > 0) {
+      const initialRanked = rankVideoSearchResults(cleanTerm, [...videosById.values()]);
+      onUpdate?.(initialRanked, false);
+    }
+
+    try {
+      const allFetched = await this.getVideosProgressive({ limit: 60 }, (batch, isFirstBatch) => {
+        let added = false;
+        batch.forEach((v) => {
+          if (v?.videoId) {
+            if (!videosById.has(v.videoId)) added = true;
+            videosById.set(v.videoId, v);
+          }
+        });
+        if (added || isFirstBatch) {
+          const partialRanked = rankVideoSearchResults(cleanTerm, [...videosById.values()]);
+          onUpdate?.(partialRanked, false);
+        }
+      });
+
+      allFetched.forEach((v) => {
+        if (v?.videoId) videosById.set(v.videoId, v);
+      });
+
+      const finalRanked = rankVideoSearchResults(cleanTerm, [...videosById.values()]);
+      memorySearchCache.set(cleanTerm, { data: finalRanked, timestamp: Date.now() });
+      onUpdate?.(finalRanked, true);
+      return finalRanked;
+    } catch (err) {
+      console.error('Progressive search error:', err);
+      const fallback = rankVideoSearchResults(cleanTerm, [...videosById.values()]);
+      onUpdate?.(fallback, true);
+      return fallback;
     }
   },
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useRouter } from '../hooks/useRouter';
 import { videoService } from '../services/videoService';
 import { Video, User } from '../types';
@@ -32,7 +32,7 @@ import {
 } from '../services/searchHistoryService';
 import { useApp } from '../context/AppContext';
 
-const ChannelSearchRow: React.FC<{ user: User }> = ({ user }) => {
+const ChannelSearchRow: React.FC<{ user: User }> = React.memo(({ user }) => {
   const { navigate } = useRouter();
   const { currentUser, currentUserProfile, addToast } = useApp();
   const { isHindi } = useTranslation();
@@ -170,9 +170,9 @@ const ChannelSearchRow: React.FC<{ user: User }> = ({ user }) => {
       </div>
     </div>
   );
-};
+});
 
-const ShortSearchCard: React.FC<{ video: Video }> = ({ video }) => {
+const ShortSearchCard: React.FC<{ video: Video }> = React.memo(({ video }) => {
   const { navigate } = useRouter();
   const [thumbFailed, setThumbFailed] = useState(false);
 
@@ -221,7 +221,7 @@ const ShortSearchCard: React.FC<{ video: Video }> = ({ video }) => {
       </div>
     </a>
   );
-};
+});
 
 const SearchVideoSkeleton: React.FC = () => (
   <div className="flex flex-col sm:flex-row gap-3.5 sm:gap-5 py-3 animate-pulse" aria-hidden="true">
@@ -238,7 +238,7 @@ const SearchVideoSkeleton: React.FC = () => (
   </div>
 );
 
-const VideoSearchRow: React.FC<{ video: Video; priority?: boolean }> = ({
+const VideoSearchRow: React.FC<{ video: Video; priority?: boolean }> = React.memo(({
   video,
   priority = false,
 }) => {
@@ -414,7 +414,7 @@ const VideoSearchRow: React.FC<{ video: Video; priority?: boolean }> = ({
       </div>
     </article>
   );
-};
+});
 
 export const Search: React.FC = () => {
   const { route, navigate } = useRouter();
@@ -431,6 +431,17 @@ export const Search: React.FC = () => {
     searchHistoryService.getHistory()
   );
 
+  // Progressive one-by-one reveal counters + background preloading window
+  const [revealedChannelCount, setRevealedChannelCount] = useState(1);
+  const [revealedShortCount, setRevealedShortCount] = useState(1);
+  const [revealedVideoCount, setRevealedVideoCount] = useState(1);
+  const [videoWindowLimit, setVideoWindowLimit] = useState(10);
+  const [shortWindowLimit, setShortWindowLimit] = useState(12);
+  const loadMoreVideosSentinelRef = useRef<HTMLDivElement>(null);
+  const loadMoreShortsSentinelRef = useRef<HTMLDivElement>(null);
+  const preloadedThumbsRef = useRef<Set<string>>(new Set());
+  const preloadedCreatorsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     const handleUpdate = () => {
       setRecentSearches(searchHistoryService.getHistory());
@@ -439,6 +450,30 @@ export const Search: React.FC = () => {
     return () => {
       window.removeEventListener('socialindia:search_history_updated', handleUpdate);
     };
+  }, []);
+
+  const regularVideos = useMemo(() => videos.filter((v) => !v.isShort), [videos]);
+  const shortsVideos = useMemo(() => videos.filter((v) => v.isShort), [videos]);
+
+  // Background prefetcher: warms upcoming thumbnails & creator verification profiles ahead of scroll
+  const prefetchUpcomingResults = useCallback((items: Video[], fromIdx: number, count: number) => {
+    if (typeof window === 'undefined' || items.length === 0) return;
+    const slice = items.slice(fromIdx, fromIdx + count);
+    slice.forEach((v) => {
+      if (v.thumbnailUrl && !preloadedThumbsRef.current.has(v.thumbnailUrl)) {
+        preloadedThumbsRef.current.add(v.thumbnailUrl);
+        const img = new Image();
+        img.referrerPolicy = 'no-referrer';
+        img.decoding = 'async';
+        img.src = v.thumbnailUrl;
+      }
+      if (v.creatorId && !preloadedCreatorsRef.current.has(v.creatorId)) {
+        preloadedCreatorsRef.current.add(v.creatorId);
+        if (!userService.getCachedUserProfile(v.creatorId)) {
+          userService.getUserProfile(v.creatorId, false).catch(() => {});
+        }
+      }
+    });
   }, []);
 
   const executeSearch = async (term: string) => {
@@ -450,40 +485,60 @@ export const Search: React.FC = () => {
       setMatchingUsers([]);
       setLoadingVideos(false);
       setLoadingUsers(false);
+      setRevealedChannelCount(1);
+      setRevealedShortCount(1);
+      setRevealedVideoCount(1);
       return;
     }
 
+    // Reset progressive reveal windows for zero-lag first paint
+    setRevealedChannelCount(1);
+    setRevealedShortCount(1);
+    setRevealedVideoCount(1);
+    setVideoWindowLimit(10);
+    setShortWindowLimit(12);
+
     const cachedMatches = videoService.searchCachedVideos(cleanTerm);
+    const cachedUsers = userService.searchCachedUsers(cleanTerm);
     setVideos(cachedMatches);
-    setMatchingUsers([]);
+    setMatchingUsers(cachedUsers);
+    if (cachedMatches.length > 0) {
+      prefetchUpcomingResults(cachedMatches, 0, 6);
+    }
+
     setLoadingVideos(true);
     setLoadingUsers(true);
 
-    const videoTask = videoService
-      .searchVideos(term)
-      .then((results) => {
-        if (requestId === searchRequestId.current) setVideos(results);
-      })
-      .catch((err) => console.error('Video search failed:', err))
-      .finally(() => {
-        if (requestId === searchRequestId.current) setLoadingVideos(false);
-      });
-
-    const userTask = userService
+    // Fire channel search & progressive video stream independently (no Promise.all blocking)
+    userService
       .searchUsers(term)
       .then((results) => {
-        if (requestId === searchRequestId.current) setMatchingUsers(results);
+        if (requestId === searchRequestId.current) {
+          setMatchingUsers(results);
+        }
       })
       .catch((err) => console.error('Channel search failed:', err))
       .finally(() => {
         if (requestId === searchRequestId.current) setLoadingUsers(false);
       });
 
-    await Promise.all([videoTask, userTask]);
+    videoService
+      .searchVideosProgressive(term, (partialResults, isFinal) => {
+        if (requestId !== searchRequestId.current) return;
+        setVideos(partialResults);
+        if (partialResults.length > 0) {
+          prefetchUpcomingResults(partialResults, 0, 6);
+        }
+        if (isFinal) {
+          setLoadingVideos(false);
+        }
+      })
+      .catch((err) => console.error('Video search failed:', err))
+      .finally(() => {
+        if (requestId === searchRequestId.current) setLoadingVideos(false);
+      });
 
-    if (requestId === searchRequestId.current) {
-      searchHistoryService.addQuery(term.trim());
-    }
+    searchHistoryService.addQuery(term.trim());
   };
 
   useEffect(() => {
@@ -492,6 +547,123 @@ export const Search: React.FC = () => {
     setSearchFilter('all');
     void executeSearch(q);
   }, [route.searchParams?.q]);
+
+  const targetChannelCount =
+    searchFilter === 'all' ? Math.min(2, matchingUsers.length) : matchingUsers.length;
+  const targetShortCount =
+    searchFilter === 'all'
+      ? Math.min(6, shortsVideos.length)
+      : Math.min(shortWindowLimit, shortsVideos.length);
+  const targetVideoCount = Math.min(videoWindowLimit, regularVideos.length);
+
+  // One-by-one progressive reveal across animation frames so main thread never hitches
+  useEffect(() => {
+    if (
+      revealedChannelCount >= targetChannelCount &&
+      revealedShortCount >= targetShortCount &&
+      revealedVideoCount >= targetVideoCount
+    ) {
+      return;
+    }
+
+    let timerId: number | null = null;
+    let rafId = requestAnimationFrame(() => {
+      timerId = window.setTimeout(() => {
+        setRevealedChannelCount((prev) =>
+          prev < targetChannelCount ? prev + 1 : prev
+        );
+        setRevealedShortCount((prev) =>
+          prev < targetShortCount ? prev + 1 : prev
+        );
+        setRevealedVideoCount((prev) =>
+          prev < targetVideoCount ? prev + 1 : prev
+        );
+      }, 24);
+    });
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [
+    revealedChannelCount,
+    revealedShortCount,
+    revealedVideoCount,
+    targetChannelCount,
+    targetShortCount,
+    targetVideoCount,
+  ]);
+
+  // Background window pre-expansion & upcoming media preloading so user never waits while scrolling
+  useEffect(() => {
+    const hasMoreVideos = videoWindowLimit < regularVideos.length;
+    const hasMoreShorts = searchFilter === 'shorts' && shortWindowLimit < shortsVideos.length;
+    if (!hasMoreVideos && !hasMoreShorts) return;
+
+    if (hasMoreVideos) {
+      prefetchUpcomingResults(regularVideos, Math.max(0, revealedVideoCount - 1), 6);
+    }
+    if (hasMoreShorts) {
+      prefetchUpcomingResults(shortsVideos, Math.max(0, revealedShortCount - 1), 6);
+    }
+
+    // Automatically pre-load the next batch in background once current batch finishes revealing
+    const videosSettled = revealedVideoCount >= targetVideoCount;
+    const shortsSettled = revealedShortCount >= targetShortCount;
+    if ((hasMoreVideos && videosSettled) || (hasMoreShorts && shortsSettled)) {
+      const idleTimer = window.setTimeout(() => {
+        if (hasMoreVideos) setVideoWindowLimit((prev) => prev + 6);
+        if (hasMoreShorts) setShortWindowLimit((prev) => prev + 6);
+      }, 180);
+      return () => window.clearTimeout(idleTimer);
+    }
+  }, [
+    regularVideos,
+    shortsVideos,
+    videoWindowLimit,
+    shortWindowLimit,
+    revealedVideoCount,
+    revealedShortCount,
+    targetVideoCount,
+    targetShortCount,
+    searchFilter,
+    prefetchUpcomingResults,
+  ]);
+
+  // Immediate IntersectionObserver sentinel boost if user scrolls fast
+  useEffect(() => {
+    const el = loadMoreVideosSentinelRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVideoWindowLimit((prev) =>
+            prev < regularVideos.length ? prev + 8 : prev
+          );
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [regularVideos.length, searchFilter]);
+
+  useEffect(() => {
+    const el = loadMoreShortsSentinelRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setShortWindowLimit((prev) =>
+            prev < shortsVideos.length ? prev + 6 : prev
+          );
+        }
+      },
+      { rootMargin: '400px 0px' }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [shortsVideos.length, searchFilter]);
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -516,8 +688,18 @@ export const Search: React.FC = () => {
     searchHistoryService.clearHistory();
   };
 
-  const regularVideos = useMemo(() => videos.filter((v) => !v.isShort), [videos]);
-  const shortsVideos = useMemo(() => videos.filter((v) => v.isShort), [videos]);
+  const visibleChannels = useMemo(
+    () => matchingUsers.slice(0, Math.min(targetChannelCount, revealedChannelCount)),
+    [matchingUsers, targetChannelCount, revealedChannelCount]
+  );
+  const visibleShorts = useMemo(
+    () => shortsVideos.slice(0, Math.min(targetShortCount, revealedShortCount)),
+    [shortsVideos, targetShortCount, revealedShortCount]
+  );
+  const visibleRegularVideos = useMemo(
+    () => regularVideos.slice(0, Math.min(targetVideoCount, revealedVideoCount)),
+    [regularVideos, targetVideoCount, revealedVideoCount]
+  );
 
   const activeQuery = route.searchParams?.q || '';
   const isFetching = loadingUsers || loadingVideos;
@@ -717,11 +899,9 @@ export const Search: React.FC = () => {
                 )}
 
                 <div>
-                  {(searchFilter === 'all' ? matchingUsers.slice(0, 2) : matchingUsers).map(
-                    (user) => (
-                      <ChannelSearchRow key={user.uid} user={user} />
-                    )
-                  )}
+                  {visibleChannels.map((user) => (
+                    <ChannelSearchRow key={user.uid} user={user} />
+                  ))}
                 </div>
 
                 {searchFilter === 'all' && matchingUsers.length > 2 && (
@@ -760,13 +940,11 @@ export const Search: React.FC = () => {
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                    {(searchFilter === 'all' ? shortsVideos.slice(0, 6) : shortsVideos).map(
-                      (short) => (
-                        <ShortSearchCard key={short.videoId} video={short} />
-                      )
-                    )}
-                    {loadingVideos &&
-                      Array.from({ length: shortsVideos.length > 0 ? 2 : 4 }).map((_, idx) => (
+                    {visibleShorts.map((short) => (
+                      <ShortSearchCard key={short.videoId} video={short} />
+                    ))}
+                    {(loadingVideos || visibleShorts.length < targetShortCount) &&
+                      Array.from({ length: shortsVideos.length > 0 ? 1 : 4 }).map((_, idx) => (
                         <div key={`short-skeleton-${idx}`} className="animate-pulse">
                           <div className="aspect-[9/16] rounded-xl bg-slate-200 dark:bg-white/[0.08]" />
                           <div className="mt-2 space-y-1.5">
@@ -776,6 +954,9 @@ export const Search: React.FC = () => {
                         </div>
                       ))}
                   </div>
+                  {searchFilter === 'shorts' && visibleShorts.length < shortsVideos.length && (
+                    <div ref={loadMoreShortsSentinelRef} className="h-2" aria-hidden="true" />
+                  )}
                 </section>
               )}
 
@@ -784,9 +965,14 @@ export const Search: React.FC = () => {
               <section className="space-y-2">
                 {regularVideos.length > 0 ? (
                   <div className="divide-y divide-slate-100 dark:divide-white/[0.06] sm:divide-y-0">
-                    {regularVideos.map((video, idx) => (
+                    {visibleRegularVideos.map((video, idx) => (
                       <VideoSearchRow key={video.videoId} video={video} priority={idx < 2} />
                     ))}
+                    {visibleRegularVideos.length < regularVideos.length && (
+                      <div ref={loadMoreVideosSentinelRef} className="py-1" aria-hidden="true">
+                        <SearchVideoSkeleton />
+                      </div>
+                    )}
                   </div>
                 ) : (
                   searchFilter === 'videos' &&
@@ -813,7 +999,7 @@ export const Search: React.FC = () => {
                     className="space-y-2"
                     aria-label={isHindi ? 'वीडियो परिणाम लोड हो रहे हैं' : 'Loading video results'}
                   >
-                    {Array.from({ length: regularVideos.length > 0 ? 2 : 4 }).map((_, idx) => (
+                    {Array.from({ length: regularVideos.length > 0 ? 1 : 3 }).map((_, idx) => (
                       <SearchVideoSkeleton key={idx} />
                     ))}
                   </div>

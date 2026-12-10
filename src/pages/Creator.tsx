@@ -91,13 +91,16 @@ const COUNTRY_FLAGS: Record<string, string> = {
   'Spain': '🇪🇸'
 };
 
-const formatCountryDisplay = (raw?: string) => {
-  if (!raw || !raw.trim()) return 'India 🇮🇳';
+const formatCountryDisplay = (raw?: string, isHindi = false) => {
+  if (!raw || !raw.trim()) return isHindi ? 'चयनित नहीं' : 'Not selected';
   const c = raw.trim();
-  if (/[\uD83C-\uDBFF\uDC00-\uDFFF]/.test(c)) return c;
   const clean = c.replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim();
-  const flag = COUNTRY_FLAGS[clean] || COUNTRY_FLAGS[Object.keys(COUNTRY_FLAGS).find(k => k.toLowerCase() === clean.toLowerCase()) || ''] || '🇮🇳';
-  return `${clean} ${flag}`;
+  if (!clean || clean.toLowerCase() === 'not selected' || clean === 'चयनित नहीं') {
+    return isHindi ? 'चयनित नहीं' : 'Not selected';
+  }
+  if (/[\uD83C-\uDBFF\uDC00-\uDFFF]/.test(c)) return c;
+  const flag = COUNTRY_FLAGS[clean] || COUNTRY_FLAGS[Object.keys(COUNTRY_FLAGS).find(k => k.toLowerCase() === clean.toLowerCase()) || ''] || '';
+  return flag ? `${clean} ${flag}` : clean;
 };
 
 const persistentChannelCache = new Map<string, {
@@ -277,14 +280,16 @@ export const CreatorProfile: React.FC = () => {
 
   // Channel Country State & Synchronization
   const [isEditingCountry, setIsEditingCountry] = useState(false);
-  const [selectedCountry, setSelectedCountry] = useState<string>(() => creator?.country || currentUserProfile?.country || 'India');
+  const [selectedCountry, setSelectedCountry] = useState<string>(() => creator?.country || currentUserProfile?.country || 'Not selected');
   const [isSavingCountry, setIsSavingCountry] = useState(false);
 
   useEffect(() => {
     if (creator?.country) {
-      setSelectedCountry(creator.country.replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim());
+      setSelectedCountry(creator.country.replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim() || 'Not selected');
     } else if (currentUserProfile?.country) {
-      setSelectedCountry(currentUserProfile.country.replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim());
+      setSelectedCountry(currentUserProfile.country.replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim() || 'Not selected');
+    } else {
+      setSelectedCountry('Not selected');
     }
   }, [creator?.country, currentUserProfile?.country]);
 
@@ -371,7 +376,7 @@ export const CreatorProfile: React.FC = () => {
     setIsSavingCountry(true);
     try {
       const targetUid = currentUser.uid;
-      const cleanCountry = selectedCountry.replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim() || 'India';
+      const cleanCountry = selectedCountry.replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim() || 'Not selected';
       updateUserProfileState({ country: cleanCountry });
       setCreator(prev => prev ? { ...prev, country: cleanCountry } : null);
       await userService.updateProfile(targetUid, { country: cleanCountry });
@@ -551,7 +556,7 @@ export const CreatorProfile: React.FC = () => {
               photoURL: match.creatorPhotoURL,
               bannerURL: '',
               bio: '',
-              country: 'India',
+              country: 'Not selected',
               followersCount: 14200,
               followingCount: 12,
               videosCount: matchVids.length,
@@ -568,7 +573,7 @@ export const CreatorProfile: React.FC = () => {
               displayName: targetUsername.charAt(0).toUpperCase() + targetUsername.slice(1),
               bannerURL: '',
               bio: '',
-              country: 'India',
+              country: 'Not selected',
               followersCount: 0,
               followingCount: 0,
               videosCount: 0,
@@ -1820,10 +1825,11 @@ export const CreatorProfile: React.FC = () => {
                     {isOwner && isEditingCountry ? (
                       <div className="flex items-center gap-1.5">
                         <select
-                          value={(selectedCountry || 'India').replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim()}
+                          value={(selectedCountry || 'Not selected').replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim() || 'Not selected'}
                           onChange={(e) => setSelectedCountry(e.target.value)}
                           className="px-2.5 py-1 text-xs bg-slate-50 dark:bg-[#0B0B0B] border border-slate-200 dark:border-white/[0.12] rounded-lg font-medium text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                         >
+                          <option value="Not selected">{isHindi ? 'चयनित नहीं' : 'Not selected'}</option>
                           <option value="India">India 🇮🇳</option>
                           <option value="United States">United States 🇺🇸</option>
                           <option value="United Kingdom">United Kingdom 🇬🇧</option>
@@ -1869,13 +1875,13 @@ export const CreatorProfile: React.FC = () => {
                     ) : (
                       <div className="flex items-center gap-2">
                         <span className="text-slate-900 dark:text-white font-medium">
-                          {formatCountryDisplay(creator.country || (isOwner ? currentUserProfile?.country : '') || 'India')}
+                          {formatCountryDisplay(creator.country || (isOwner ? currentUserProfile?.country : '') || 'Not selected', isHindi)}
                         </span>
                         {isOwner && (
                           <button
                             type="button"
                             onClick={() => {
-                              setSelectedCountry((creator.country || currentUserProfile?.country || 'India').replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim());
+                              setSelectedCountry((creator.country || currentUserProfile?.country || 'Not selected').replace(/[\uD83C-\uDBFF\uDC00-\uDFFF]/g, '').trim() || 'Not selected');
                               setIsEditingCountry(true);
                             }}
                             className="text-blue-600 dark:text-blue-400 hover:underline text-xs font-medium cursor-pointer"

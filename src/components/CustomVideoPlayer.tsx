@@ -128,6 +128,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const driveIframeRef = useRef<HTMLIFrameElement>(null);
+  const ytHostRef = useRef<HTMLDivElement>(null);
   const ytPlayerRef = useRef<any>(null);
   const isMountedRef = useRef<boolean>(true);
   const isUserPausedRef = useRef<boolean>(false);
@@ -137,6 +138,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   // Ambient Mode (Enhanced YouTube Ambient Light)
   const ambientVideoRef = useRef<HTMLVideoElement>(null);
   const ambientCanvasRef = useRef<HTMLCanvasElement>(null);
+  const ytAmbientHostRef = useRef<HTMLDivElement>(null);
   const ytAmbientPlayerRef = useRef<any>(null);
   const mountedMediaElsRef = useRef<Set<HTMLMediaElement>>(new Set());
 
@@ -361,6 +363,8 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const [adMediaDuration, setAdMediaDuration] = useState(15);
   const adVideoRef = useRef<HTMLVideoElement>(null);
   const activeAdRef = useRef<PlayableVideoAd | null>(null);
+  const preRollPendingRef = useRef<boolean>(false);
+  const [isPreRollPending, setIsPreRollPending] = useState<boolean>(false);
   const preRollAttemptedForVideoRef = useRef<string | null>(null);
   const lastMidRollSlotRef = useRef<number>(0);
 
@@ -454,6 +458,8 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     setDragPreviewTime(null);
     setActivePlayerAd(null);
     activeAdRef.current = null;
+    preRollPendingRef.current = false;
+    setIsPreRollPending(false);
     setAdElapsedSeconds(0);
     setShowNativeOverlayAd(false);
     nativeAdDecisionRef.current = null;
@@ -498,22 +504,21 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       } catch (_) {}
     }
     if (unloadSrc) {
-      const clearYtNode = (id: string) => {
-        const node = document.getElementById(id);
-        if (node) {
-          node.querySelectorAll('iframe').forEach((frame) => {
-            try {
-              frame.contentWindow?.postMessage('{"event":"command","func":"mute","args":""}', '*');
-              frame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
-              frame.contentWindow?.postMessage('{"event":"command","func":"stopVideo","args":""}', '*');
-              frame.src = 'about:blank';
-            } catch (_) {}
-          });
-          node.innerHTML = '';
-        }
+      const clearYtHost = (host: HTMLDivElement | null) => {
+        if (!host) return;
+        host.querySelectorAll('iframe').forEach((frame) => {
+          try {
+            frame.contentWindow?.postMessage('{"event":"command","func":"mute","args":""}', '*');
+            frame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
+            frame.contentWindow?.postMessage('{"event":"command","func":"stopVideo","args":""}', '*');
+            frame.src = 'about:blank';
+            frame.remove();
+          } catch (_) {}
+        });
+        host.replaceChildren();
       };
-      clearYtNode(`si-player-${video.videoId}`);
-      clearYtNode(`si-ambient-player-${video.videoId}`);
+      clearYtHost(ytHostRef.current);
+      clearYtHost(ytAmbientHostRef.current);
     }
     if (unloadSrc && driveIframeRef.current) {
       try {
@@ -528,11 +533,19 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       setIsPlaying(false);
       stopAllPlayerMedia(false);
     };
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        adVideoRef.current?.pause();
+        stopAllPlayerMedia(false);
+      }
+    };
     window.addEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
     window.addEventListener('pagehide', handleGlobalStop);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       window.removeEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
       window.removeEventListener('pagehide', handleGlobalStop);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [stopAllPlayerMedia]);
 
@@ -752,7 +765,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   // Direct HTML5 startup stall-recovery watchdog (prevents infinite spinning circle on slow/hanging streams)
   const attemptDirectPlay = React.useCallback(() => {
     const vid = videoRef.current;
-    if (!vid || !isMountedRef.current || isUserPausedRef.current || activeAdRef.current) return;
+    if (!vid || !isMountedRef.current || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) return;
     hasStartedInitialAutoplayRef.current = true;
     const playPromise = vid.play();
     if (playPromise !== undefined) {
@@ -1081,10 +1094,33 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     preRollAttemptedForVideoRef.current = video.videoId;
 
     let active = true;
+    const isOfflineMedia = Boolean(activePartSrc?.startsWith('blob:') || rawActivePartSrc?.startsWith('blob:'));
+    const mightHavePreRoll = !video.isLive && !isOfflineMedia;
+    if (mightHavePreRoll) {
+      preRollPendingRef.current = true;
+      setIsPreRollPending(true);
+    }
+
     videoAdEngine
       .resolvePreRollAd(video, viewerProfile, activeAds)
       .then(({ ad }) => {
-        if (!active || !isMountedRef.current || !ad) return;
+        if (!active || !isMountedRef.current) return;
+        preRollPendingRef.current = false;
+        setIsPreRollPending(false);
+        if (!ad) {
+          if (!isUserPausedRef.current && !activeAdRef.current) {
+            if (parsedMedia.type === 'youtube' && ytPlayerRef.current) {
+              try {
+                ytPlayerRef.current.playVideo?.();
+                if (effectiveAmbientMode) ytAmbientPlayerRef.current?.playVideo?.();
+                setIsPlaying(true);
+              } catch (_) {}
+            } else if (videoRef.current) {
+              attemptDirectPlay();
+            }
+          }
+          return;
+        }
         activeAdRef.current = ad;
         setActivePlayerAd(ad);
         setAdElapsedSeconds(0);
@@ -1102,10 +1138,26 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         }
         ambientVideoRef.current?.pause();
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!active || !isMountedRef.current) return;
+        preRollPendingRef.current = false;
+        setIsPreRollPending(false);
+        if (!isUserPausedRef.current && !activeAdRef.current) {
+          if (parsedMedia.type === 'youtube' && ytPlayerRef.current) {
+            try {
+              ytPlayerRef.current.playVideo?.();
+              if (effectiveAmbientMode) ytAmbientPlayerRef.current?.playVideo?.();
+              setIsPlaying(true);
+            } catch (_) {}
+          } else if (videoRef.current) {
+            attemptDirectPlay();
+          }
+        }
+      });
 
     return () => {
       active = false;
+      preRollPendingRef.current = false;
     };
   }, [video.videoId]);
 
@@ -1214,9 +1266,8 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         return;
       }
 
-      const playerElementId = `si-player-${video.videoId}`;
-      const element = document.getElementById(playerElementId);
-      if (!element) return;
+      const host = ytHostRef.current;
+      if (!host) return;
 
       if (ytPlayerRef.current) {
         try {
@@ -1227,13 +1278,24 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         } catch (_) {}
         ytPlayerRef.current = null;
       }
-      element.innerHTML = '';
+      host.querySelectorAll('iframe').forEach((frame) => {
+        try {
+          frame.contentWindow?.postMessage('{"event":"command","func":"mute","args":""}', '*');
+          frame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
+          frame.src = 'about:blank';
+          frame.remove();
+        } catch (_) {}
+      });
+      host.replaceChildren();
+      const mountTarget = document.createElement('div');
+      mountTarget.className = 'relative w-full h-full';
+      host.appendChild(mountTarget);
       initialized = true;
 
-      ytPlayerRef.current = new window.YT.Player(playerElementId, {
+      ytPlayerRef.current = new window.YT.Player(mountTarget, {
         videoId: parsedMedia.youtubeId,
         playerVars: {
-          autoplay: isUserPausedRef.current || activeAdRef.current ? 0 : 1,
+          autoplay: isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current ? 0 : 1,
           // Keep YouTube's native controls hidden for ALL videos, including live streams.
           // SocialIndia renders its own timeline, playback controls, and fullscreen button.
           controls: 0,
@@ -1279,7 +1341,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
               } catch (_) {}
             }
 
-            if (isUserPausedRef.current || activeAdRef.current) {
+            if (isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
               try {
                 event.target.pauseVideo();
                 ytAmbientPlayerRef.current?.pauseVideo();
@@ -1317,7 +1379,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
               return;
             }
             if (event.data === 1) { // PLAYING
-              if (isUserPausedRef.current || activeAdRef.current) {
+              if (isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
                 try {
                   event.target.pauseVideo();
                   ytAmbientPlayerRef.current?.pauseVideo();
@@ -1404,9 +1466,17 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         }
         ytPlayerRef.current = null;
       }
-      const element = document.getElementById(`si-player-${video.videoId}`);
+      const element = ytHostRef.current;
       if (element) {
-        element.innerHTML = '';
+        element.querySelectorAll('iframe').forEach((frame) => {
+          try {
+            frame.contentWindow?.postMessage('{"event":"command","func":"mute","args":""}', '*');
+            frame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
+            frame.src = 'about:blank';
+            frame.remove();
+          } catch (_) {}
+        });
+        element.replaceChildren();
       }
     };
   }, [video.videoId, video.videoUrl]);
@@ -1423,6 +1493,15 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         } catch (_) {}
         ytAmbientPlayerRef.current = null;
       }
+      if (ytAmbientHostRef.current) {
+        ytAmbientHostRef.current.querySelectorAll('iframe').forEach((frame) => {
+          try {
+            frame.src = 'about:blank';
+            frame.remove();
+          } catch (_) {}
+        });
+        ytAmbientHostRef.current.replaceChildren();
+      }
       return;
     }
 
@@ -1436,8 +1515,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         retryTimer = setTimeout(initAmbientYT, 150);
         return;
       }
-      const ambientElementId = `si-ambient-player-${video.videoId}`;
-      const ambientEl = document.getElementById(ambientElementId);
+      const ambientEl = ytAmbientHostRef.current;
       if (!ambientEl) return;
 
       if (ytAmbientPlayerRef.current) {
@@ -1449,14 +1527,23 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         } catch (_) {}
         ytAmbientPlayerRef.current = null;
       }
-      ambientEl.innerHTML = '';
+      ambientEl.querySelectorAll('iframe').forEach((frame) => {
+        try {
+          frame.src = 'about:blank';
+          frame.remove();
+        } catch (_) {}
+      });
+      ambientEl.replaceChildren();
+      const mountTarget = document.createElement('div');
+      mountTarget.className = 'w-full h-full pointer-events-none';
+      ambientEl.appendChild(mountTarget);
       initialized = true;
 
       try {
-        ytAmbientPlayerRef.current = new window.YT.Player(ambientElementId, {
+        ytAmbientPlayerRef.current = new window.YT.Player(mountTarget, {
           videoId: parsedMedia.youtubeId,
           playerVars: {
-            autoplay: isUserPausedRef.current || activeAdRef.current ? 0 : 1,
+            autoplay: isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current ? 0 : 1,
             controls: 0,
             modestbranding: 1,
             rel: 0,
@@ -1532,9 +1619,15 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         } catch (_) {}
         ytAmbientPlayerRef.current = null;
       }
-      const ambientEl = document.getElementById(`si-ambient-player-${video.videoId}`);
+      const ambientEl = ytAmbientHostRef.current;
       if (ambientEl) {
-        ambientEl.innerHTML = '';
+        ambientEl.querySelectorAll('iframe').forEach((frame) => {
+          try {
+            frame.src = 'about:blank';
+            frame.remove();
+          } catch (_) {}
+        });
+        ambientEl.replaceChildren();
       }
     };
   }, [effectiveAmbientMode, parsedMedia.type, parsedMedia.youtubeId, video.videoId]);
@@ -2085,7 +2178,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       >
         {parsedMedia.type === 'youtube' ? (
           <div className="w-full h-full scale-125 overflow-hidden flex items-center justify-center opacity-90">
-            <div id={`si-ambient-player-${video.videoId}`} className="w-full h-full pointer-events-none" />
+            <div ref={ytAmbientHostRef} className="w-full h-full pointer-events-none" />
           </div>
         ) : parsedMedia.type === 'direct' ? (
           <div className="w-full h-full scale-125 overflow-hidden flex items-center justify-center">
@@ -2238,7 +2331,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           )}
 
           {/* Top Bar during Ad: Mute + Fullscreen */}
-          <div className="absolute top-3 right-3 z-20 flex items-center gap-2">
+          <div className="absolute top-2 right-2 sm:top-3 sm:right-3 z-20 flex items-center gap-1.5 sm:gap-2">
             {activePlayerAd.mediaType === 'video' && (
               <button
                 type="button"
@@ -2248,10 +2341,10 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   setAdMuted(next);
                   if (adVideoRef.current) adVideoRef.current.muted = next;
                 }}
-                className="p-2 rounded-full bg-black/75 text-white border border-white/20 backdrop-blur-md cursor-pointer"
+                className="p-1.5 sm:p-2 rounded-full bg-black/75 text-white border border-white/20 backdrop-blur-md cursor-pointer"
                 title={adMuted ? 'Unmute ad' : 'Mute ad'}
               >
-                {adMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                {adMuted ? <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
               </button>
             )}
             <button
@@ -2260,28 +2353,28 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 e.stopPropagation();
                 toggleFullscreen();
               }}
-              className="p-2 rounded-full bg-black/75 text-white border border-white/20 backdrop-blur-md cursor-pointer"
+              className="p-1.5 sm:p-2 rounded-full bg-black/75 text-white border border-white/20 backdrop-blur-md cursor-pointer"
               title="Fullscreen"
             >
-              {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+              {isFullscreen ? <Minimize className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Maximize className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
             </button>
           </div>
 
-          {/* Bottom Ad Metadata + Skip Button + Yellow Progress Track */}
-          <div className="absolute bottom-0 inset-x-0 z-20 bg-gradient-to-t from-black/90 via-black/55 to-transparent pt-8 pb-3 px-3 sm:px-4 space-y-2.5">
-            <div className="flex items-end justify-between gap-3">
+          {/* YouTube-Style Compact Bottom Ad Metadata + Skip Button + Progress Track */}
+          <div className="absolute bottom-0 inset-x-0 z-20 bg-gradient-to-t from-black/95 via-black/65 to-transparent pt-6 sm:pt-8">
+            <div className="px-2.5 sm:px-4 pb-2 sm:pb-2.5 flex items-end justify-between gap-2 sm:gap-3">
               {/* Sponsor info & CTA */}
               <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center gap-2 text-[11px] font-bold text-slate-200">
-                  <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[10px] uppercase tracking-wider">
+                <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-slate-200 min-w-0">
+                  <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[9px] sm:text-[10px] uppercase tracking-wider shrink-0 leading-none">
                     {isHindi ? 'विज्ञापन' : 'Sponsored'}
                   </span>
-                  <span className="tabular-nums text-slate-300">
+                  <span className="tabular-nums text-slate-300 shrink-0">
                     {formatDuration(Math.max(0, Math.ceil(adMediaDuration - adElapsedSeconds)))}
                   </span>
-                  <span className="truncate text-slate-200 font-semibold">{activePlayerAd.sponsorName}</span>
+                  <span className="truncate text-slate-200 font-semibold min-w-0">{activePlayerAd.sponsorName}</span>
                 </div>
-                <p className="text-xs sm:text-sm font-bold text-white truncate">
+                <p className="text-[11px] sm:text-sm font-bold text-white truncate">
                   {activePlayerAd.headline}
                 </p>
                 {activePlayerAd.ctaUrl && (
@@ -2305,10 +2398,10 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                         document.body.removeChild(a);
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-md cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-[11px] sm:text-xs font-extrabold shadow-md cursor-pointer transition-colors max-w-full"
                   >
-                    <span>{activePlayerAd.ctaText}</span>
-                    <ExternalLink className="w-3 h-3" />
+                    <span className="truncate max-w-[140px] sm:max-w-none">{activePlayerAd.ctaText}</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
                   </button>
                 )}
               </div>
@@ -2325,7 +2418,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                       e.stopPropagation();
                       if (canSkip) finishActiveAd();
                     }}
-                    className={`shrink-0 px-4 py-2 rounded-full text-xs font-black flex items-center gap-1.5 border backdrop-blur-md shadow-xl transition-all ${
+                    className={`shrink-0 whitespace-nowrap px-3 py-1.5 sm:px-4 sm:py-2 rounded-full text-[11px] sm:text-xs font-black flex items-center gap-1.5 border backdrop-blur-md shadow-xl transition-all ${
                       canSkip
                         ? 'bg-black/85 hover:bg-black text-white border-white/30 cursor-pointer active:scale-95'
                         : 'bg-black/65 text-slate-200 border-white/15 cursor-default'
@@ -2346,8 +2439,8 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
               })()}
             </div>
 
-            {/* Yellow YouTube Ad Progress Bar */}
-            <div className="w-full h-1 rounded-full bg-white/25 overflow-hidden">
+            {/* Flush Yellow YouTube Ad Progress Bar */}
+            <div className="w-full h-[3px] bg-white/25 overflow-hidden">
               <div
                 className="h-full bg-amber-400 transition-all duration-200"
                 style={{
@@ -2428,7 +2521,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
         {parsedMedia.type === 'youtube' ? (
           <div className="w-full h-full flex items-center justify-center">
-            <div id={`si-player-${video.videoId}`} className="relative w-full h-full" />
+            <div ref={ytHostRef} className="relative w-full h-full" />
           </div>
         ) : parsedMedia.type === 'drive' ? (
           <iframe
@@ -2453,7 +2546,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
               key={`${video.videoId}-${activePartIndex}-${retrySeed}-${activePartSrc}`}
               ref={attachVideoRef}
               src={activePartSrc}
-              autoPlay={!isUserPausedRef.current && !activePlayerAd}
+              autoPlay={!isUserPausedRef.current && !activePlayerAd && !isPreRollPending}
               playsInline
               preload="auto"
               onWaiting={() => scheduleBufferingSpinner()}
@@ -2472,7 +2565,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 setIsMediaReady(true);
                 setIsBuffering(false);
                 setMediaError(null);
-                if (!hasStartedInitialAutoplayRef.current && !isUserPausedRef.current && !pendingPartSeekRef.current && !activeAdRef.current) {
+                if (!hasStartedInitialAutoplayRef.current && !isUserPausedRef.current && !pendingPartSeekRef.current && !activeAdRef.current && !preRollPendingRef.current) {
                   attemptDirectPlay();
                 }
               }}
@@ -2503,7 +2596,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 );
               }}
               onPlay={() => {
-                if (!isMountedRef.current || isUserPausedRef.current || activeAdRef.current) {
+                if (!isMountedRef.current || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
                   videoRef.current?.pause();
                   ambientVideoRef.current?.pause();
                   return;
@@ -2523,7 +2616,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 ambientVideoRef.current?.pause();
               }}
               onPlaying={() => {
-                if (!isMountedRef.current || isUserPausedRef.current || activeAdRef.current) {
+                if (!isMountedRef.current || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
                   videoRef.current?.pause();
                   ambientVideoRef.current?.pause();
                   return;
@@ -2596,7 +2689,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                     seekToGlobalTime(seekToTime, false);
                     setShowResumeBadge(true);
                   }
-                  if (!hasStartedInitialAutoplayRef.current && !isUserPausedRef.current && isMountedRef.current && !activeAdRef.current) {
+                  if (!hasStartedInitialAutoplayRef.current && !isUserPausedRef.current && isMountedRef.current && !activeAdRef.current && !preRollPendingRef.current) {
                     attemptDirectPlay();
                   }
                 }

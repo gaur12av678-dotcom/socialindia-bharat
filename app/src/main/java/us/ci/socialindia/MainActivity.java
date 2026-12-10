@@ -3,8 +3,12 @@ package us.ci.socialindia;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -42,6 +46,8 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
@@ -83,6 +89,10 @@ public class MainActivity extends AppCompatActivity {
             "https://github.com/gaur12av678-dotcom/socialindia-bharat/releases/download/latest-apk/version.json";
     private static final String DEFAULT_RELEASE_APK_URL =
             "https://github.com/gaur12av678-dotcom/socialindia-bharat/releases/download/latest-apk/app-release.apk";
+    private static final String NOTIFICATION_CHANNEL_ID = "socialindia_alerts";
+    private static final String EXTRA_NOTIFICATION_ROUTE = "notification_route";
+    private static final String PREFS_NAME = "socialindia_prefs";
+    private static final String PREF_ASKED_NOTIF_PERM = "asked_notification_permission";
 
     private WebView webView;
     private SwipeRefreshLayout swipeRefreshLayout;
@@ -109,11 +119,17 @@ public class MainActivity extends AppCompatActivity {
     private String pendingAuthAccessToken = null;
     private String pendingAuthError = null;
     private String pendingUpdateManifestJson = null;
+    private String pendingNotificationRoute = null;
     private volatile boolean isDownloadingUpdate = false;
     private volatile boolean allowNativePullToRefresh = false;
     private File pendingInstallApkFile = null;
     private final ExecutorService backgroundExecutor = Executors.newCachedThreadPool();
     private ConnectivityManager.NetworkCallback networkCallback = null;
+
+    // Runtime notification permission launcher (Android 13+)
+    private final ActivityResultLauncher<String> notificationPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted ->
+                    deliverNotificationPermissionStateToWeb(Boolean.TRUE.equals(isGranted) && hasAppNotificationPermission()));
 
     // Native Google Sign-In launcher
     private final ActivityResultLauncher<Intent> googleSignInLauncher =
@@ -259,6 +275,10 @@ public class MainActivity extends AppCompatActivity {
         // Setup WebView settings and clients
         setupWebView();
 
+        // Prepare native notification channel & request Android 13+ notification permission once
+        createNotificationChannel();
+        maybeRequestInitialNotificationPermission();
+
         // Monitor network transitions to sync WebView cache mode & offline UI bar
         registerNetworkObserver();
 
@@ -367,8 +387,9 @@ public class MainActivity extends AppCompatActivity {
                     return;
                 }
 
-                // 2. If web view can navigate back, go back
+                // 2. If web view can navigate back, stop any active media audio and go back
                 if (webView.canGoBack()) {
+                    stopAllWebMedia();
                     webView.goBack();
                     return;
                 }
@@ -570,6 +591,156 @@ public class MainActivity extends AppCompatActivity {
                 }
             });
         }
+
+        @JavascriptInterface
+        public boolean hasNotificationPermission() {
+            return hasAppNotificationPermission();
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermission() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        && ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+                    return;
+                }
+                if (!NotificationManagerCompat.from(MainActivity.this).areNotificationsEnabled()) {
+                    try {
+                        Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                        startActivity(intent);
+                    } catch (Exception ignored) {}
+                } else {
+                    deliverNotificationPermissionStateToWeb(true);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void showNotification(String notificationId, String title, String body, String routePath) {
+            runOnUiThread(() -> displayNativeNotification(notificationId, title, body, routePath));
+        }
+    }
+
+    private void stopAllWebMedia() {
+        if (webView == null) return;
+        try {
+            webView.evaluateJavascript(
+                    "try{window.dispatchEvent(new CustomEvent('socialindia:stop-all-media'));}catch(e){}"
+                            + "document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();m.muted=true;}catch(e){}});",
+                    null
+            );
+        } catch (Exception ignored) {}
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                    NOTIFICATION_CHANNEL_ID,
+                    "SocialIndia Alerts",
+                    NotificationManager.IMPORTANCE_HIGH
+            );
+            channel.setDescription("Likes, comments, new followers, and creator updates from SocialIndia");
+            channel.enableVibration(true);
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) {
+                manager.createNotificationChannel(channel);
+            }
+        }
+    }
+
+    private boolean hasAppNotificationPermission() {
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    == PackageManager.PERMISSION_GRANTED;
+        }
+        return true;
+    }
+
+    private void maybeRequestInitialNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            if (!prefs.getBoolean(PREF_ASKED_NOTIF_PERM, false)) {
+                prefs.edit().putBoolean(PREF_ASKED_NOTIF_PERM, true).apply();
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+            }
+        }
+    }
+
+    private void deliverNotificationPermissionStateToWeb(boolean granted) {
+        if (webView == null || !isPageLoaded) return;
+        String js = "try{window.dispatchEvent(new CustomEvent('socialindia:notification-permission',{detail:{granted:"
+                + (granted ? "true" : "false") + "}}));}catch(e){}";
+        webView.post(() -> webView.evaluateJavascript(js, null));
+    }
+
+    private String normalizeNotificationRoute(String routePath) {
+        if (routePath == null || routePath.trim().isEmpty()) {
+            return "/notifications";
+        }
+        String trimmed = routePath.trim();
+        if (!trimmed.startsWith("/")) {
+            trimmed = "/" + trimmed;
+        }
+        return trimmed;
+    }
+
+    private void displayNativeNotification(String notificationId, String title, String body, String routePath) {
+        if (!hasAppNotificationPermission()) return;
+        createNotificationChannel();
+
+        String safeTitle = (title != null && !title.trim().isEmpty()) ? title.trim() : getString(R.string.app_name);
+        String safeBody = body != null ? body.trim() : "";
+        String cleanRoute = normalizeNotificationRoute(routePath);
+
+        Intent tapIntent = new Intent(this, MainActivity.class);
+        tapIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        tapIntent.putExtra(EXTRA_NOTIFICATION_ROUTE, cleanRoute);
+
+        int uniqueId = (notificationId != null && !notificationId.isEmpty())
+                ? notificationId.hashCode()
+                : (int) (System.currentTimeMillis() & 0x7fffffff);
+
+        PendingIntent pendingIntent = PendingIntent.getActivity(
+                this,
+                uniqueId,
+                tapIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(safeTitle)
+                .setContentText(safeBody)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(safeBody))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent);
+
+        try {
+            NotificationManagerCompat.from(this).notify(uniqueId, builder.build());
+        } catch (SecurityException ignored) {}
+    }
+
+    private void navigateToNotificationRoute(String routePath) {
+        String cleanRoute = normalizeNotificationRoute(routePath);
+        if (webView == null || !isPageLoaded) {
+            pendingNotificationRoute = cleanRoute;
+            return;
+        }
+        pendingNotificationRoute = null;
+        String js = "try{window.history.pushState(null,'',"
+                + JSONObject.quote(cleanRoute)
+                + ");window.dispatchEvent(new PopStateEvent('popstate'));}catch(e){}";
+        webView.post(() -> webView.evaluateJavascript(js, null));
     }
 
     @SuppressWarnings("deprecation")
@@ -876,6 +1047,12 @@ public class MainActivity extends AppCompatActivity {
 
     private void handleIncomingIntent(Intent intent) {
         if (intent == null) return;
+        String notifRoute = intent.getStringExtra(EXTRA_NOTIFICATION_ROUTE);
+        if (notifRoute != null && !notifRoute.trim().isEmpty()) {
+            intent.removeExtra(EXTRA_NOTIFICATION_ROUTE);
+            navigateToNotificationRoute(notifRoute);
+            return;
+        }
         Uri data = intent.getData();
         if (data == null) return;
 
@@ -922,6 +1099,9 @@ public class MainActivity extends AppCompatActivity {
         }
         if (pendingUpdateManifestJson != null) {
             deliverUpdateManifestToWeb(pendingUpdateManifestJson);
+        }
+        if (pendingNotificationRoute != null) {
+            navigateToNotificationRoute(pendingNotificationRoute);
         }
     }
 
@@ -1163,11 +1343,18 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
+        stopAllWebMedia();
         super.onPause();
         if (webView != null) {
             webView.onPause();
         }
         CookieManager.getInstance().flush();
+    }
+
+    @Override
+    protected void onStop() {
+        stopAllWebMedia();
+        super.onStop();
     }
 
     @Override

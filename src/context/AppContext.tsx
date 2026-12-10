@@ -4,7 +4,7 @@ import { auth } from '../firebase';
 import { authService } from '../services/authService';
 import { userService } from '../services/userService';
 import { notificationService } from '../services/notificationService';
-import { User, Notification } from '../types';
+import { User, Notification, PrivateUserInfo } from '../types';
 import { translations, LanguageCode, Translations } from '../i18n/translations';
 
 import { accountService } from '../services/accountService';
@@ -165,6 +165,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const themeRef = useRef(theme);
   const authStateSequenceRef = useRef(0);
   const notificationsRef = useRef<Notification[]>([]);
+  const privateInfoRef = useRef<PrivateUserInfo | null>(null);
+  const notifSeededUidRef = useRef<string | null>(null);
+  const notifiedIdsRef = useRef<Set<string>>(new Set());
 
   // Keep themeRef in sync with actual theme state changes
   useEffect(() => {
@@ -495,10 +498,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           console.warn('Profile fetch warning on auth change:', err);
         }
 
-        // Fetch private info for theme & language persistence
+        // Fetch private info for theme, language & notification preferences
+        privateInfoRef.current = null;
         try {
           const pInfo = await userService.getPrivateInfo(user.uid);
           if (!isCurrentRequest()) return;
+          privateInfoRef.current = pInfo;
           if (pInfo?.theme) {
             setThemeState(pInfo.theme);
             cacheThemePreference(user.uid, pInfo.theme);
@@ -515,12 +520,125 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           console.warn('Private info fetch warning:', err);
         }
 
+        // Seed known OS-notified IDs from localStorage so initial load doesn't re-alert old items
+        notifSeededUidRef.current = null;
+        try {
+          const storedIdsRaw = localStorage.getItem(`socialindia_os_notified_${user.uid}`);
+          const parsedIds = storedIdsRaw ? JSON.parse(storedIdsRaw) : [];
+          notifiedIdsRef.current = new Set(Array.isArray(parsedIds) ? parsedIds.slice(-150) : []);
+        } catch {
+          notifiedIdsRef.current = new Set();
+        }
+
+        const resolveNotificationRoute = (n: Notification): string => {
+          if (n.videoId) return `/watch/${encodeURIComponent(n.videoId)}`;
+          if (n.type === 'follow' && n.actorUsername && n.actorUsername !== 'team_socialindia') {
+            return `/@${encodeURIComponent(n.actorUsername)}`;
+          }
+          if (
+            n.type === 'system' &&
+            (n.title?.toLowerCase().includes('first video') ||
+              n.title?.toLowerCase().includes('starter points') ||
+              n.title?.includes('पहला वीडियो'))
+          ) {
+            return '/upload';
+          }
+          return '/notifications';
+        };
+
+        const isNotificationTypeAllowed = (n: Notification): boolean => {
+          const info = privateInfoRef.current;
+          if (!info) return true;
+          if (n.type === 'like' && info.allowNotificationLikes === false) return false;
+          if (n.type === 'comment' && info.allowNotificationComments === false) return false;
+          if (n.type === 'follow' && info.allowNotificationFollowers === false) return false;
+          if (n.type === 'upload' && info.allowNotificationUploads === false) return false;
+          return true;
+        };
+
+        const dispatchDeviceNotification = (n: Notification) => {
+          const title = n.type === 'system'
+            ? (n.title || 'Team SocialIndia')
+            : (n.actorDisplayName || n.actorUsername || 'SocialIndia');
+          const body = n.message || '';
+          const routePath = resolveNotificationRoute(n);
+          const androidBridge = (window as any).SocialIndiaAndroid;
+
+          if (androidBridge && typeof androidBridge.showNotification === 'function') {
+            try {
+              const hasNativePerm = typeof androidBridge.hasNotificationPermission === 'function'
+                ? androidBridge.hasNotificationPermission()
+                : true;
+              if (hasNativePerm) {
+                androidBridge.showNotification(n.notificationId, title, body, routePath);
+              }
+            } catch {}
+            return;
+          }
+
+          if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
+            const icon = n.actorPhotoURL || '/icon-192.png';
+            if ('serviceWorker' in navigator) {
+              navigator.serviceWorker.ready
+                .then((reg) => {
+                  if (reg && typeof reg.showNotification === 'function') {
+                    return reg.showNotification(title, {
+                      body,
+                      icon,
+                      badge: '/icon-192.png',
+                      tag: n.notificationId,
+                      data: { url: routePath },
+                    });
+                  }
+                  new window.Notification(title, { body, icon, tag: n.notificationId });
+                  return undefined;
+                })
+                .catch(() => {
+                  try {
+                    new window.Notification(title, { body, icon, tag: n.notificationId });
+                  } catch {}
+                });
+            } else {
+              try {
+                new window.Notification(title, { body, icon, tag: n.notificationId });
+              } catch {}
+            }
+          }
+        };
+
         // Listen to notifications in real time (plus fallback fetch)
         try {
           notifUnsubscribe = notificationService.subscribeToNotifications(user.uid, (list) => {
             if (!isCurrentRequest()) return;
             setNotifications(list);
             setUnreadCount(list.filter((n) => !n.read).length);
+
+            if (notifSeededUidRef.current !== user.uid) {
+              notifSeededUidRef.current = user.uid;
+              list.forEach((item) => notifiedIdsRef.current.add(item.notificationId));
+              try {
+                const recent = Array.from(notifiedIdsRef.current).slice(-150);
+                localStorage.setItem(`socialindia_os_notified_${user.uid}`, JSON.stringify(recent));
+              } catch {}
+              return;
+            }
+
+            let addedNew = false;
+            list.forEach((item) => {
+              if (!item.read && !notifiedIdsRef.current.has(item.notificationId)) {
+                notifiedIdsRef.current.add(item.notificationId);
+                addedNew = true;
+                if (isNotificationTypeAllowed(item)) {
+                  dispatchDeviceNotification(item);
+                }
+              }
+            });
+            if (addedNew) {
+              try {
+                const recent = Array.from(notifiedIdsRef.current).slice(-150);
+                localStorage.setItem(`socialindia_os_notified_${user.uid}`, JSON.stringify(recent));
+              } catch {}
+            }
           });
         } catch (err) {
           console.warn('Notification listener warning, falling back to one-time fetch:', err);
@@ -534,6 +652,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           }
         }
       } else {
+        privateInfoRef.current = null;
+        notifSeededUidRef.current = null;
+        notifiedIdsRef.current = new Set();
         setCurrentUser(null);
         setCurrentUserProfile(null);
         localStorage.removeItem('socialindia_cached_profile');
