@@ -453,10 +453,10 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
     <div
       ref={playerRef}
       onClick={parsedMedia.type === 'drive' ? undefined : togglePlayback}
-      className="relative mb-3.5 aspect-[4/5] max-h-[min(72vh,680px)] w-full overflow-hidden rounded-xl bg-black select-none cursor-pointer"
+      className="relative mb-3 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-black select-none cursor-pointer"
     >
       {parsedMedia.type === 'youtube' && youtubeFeedEmbedUrl ? (
-        <>
+        <div className={`relative w-full ${isClip ? 'aspect-[9/16] max-h-[min(78vh,680px)] mx-auto' : 'aspect-video'}`}>
           <iframe
             ref={iframeRef}
             src={youtubeFeedEmbedUrl}
@@ -479,15 +479,17 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
           />
           {/* Transparent Instagram-style tap shield so native YouTube UI stays hidden */}
           <div className="absolute inset-0 z-10" />
-        </>
+        </div>
       ) : parsedMedia.type === 'drive' && parsedMedia.embedUrl ? (
-        <iframe
-          ref={driveIframeRef}
-          src={parsedMedia.embedUrl}
-          title={isHindi ? 'एक्सप्लोर वीडियो' : 'Explore video'}
-          allow="autoplay; encrypted-media; picture-in-picture"
-          className="h-full w-full"
-        />
+        <div className={`relative w-full ${isClip ? 'aspect-[9/16] max-h-[min(78vh,680px)] mx-auto' : 'aspect-video'}`}>
+          <iframe
+            ref={driveIframeRef}
+            src={parsedMedia.embedUrl}
+            title={isHindi ? 'एक्सप्लोर वीडियो' : 'Explore video'}
+            allow="autoplay; encrypted-media; picture-in-picture"
+            className="h-full w-full"
+          />
+        </div>
       ) : (
         <video
           key={`${src}-${partIndex}`}
@@ -545,7 +547,9 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
             }
             setHasError(true);
           }}
-          className={`h-full w-full ${isPortraitMedia ? 'object-cover' : 'object-contain'}`}
+          className={`block mx-auto w-full h-auto max-h-[min(78vh,680px)] object-contain ${
+            isPortraitMedia ? 'bg-black' : 'bg-black'
+          }`}
         />
       )}
 
@@ -570,7 +574,7 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
                 e.stopPropagation();
                 togglePlayback();
               }}
-              className="absolute inset-0 z-20 m-auto flex h-14 w-14 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
+              className="absolute inset-0 z-20 m-auto flex h-14 w-14 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition-transform hover:scale-105 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
               aria-label={isHindi ? 'वीडियो चलाएं' : 'Play video'}
             >
               <Play className="ml-1 h-6 w-6 fill-current" />
@@ -583,7 +587,7 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
             data-explore-mute-btn="true"
             onPointerDown={toggleMute}
             onClick={toggleMute}
-            className="absolute bottom-3 right-3 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition-transform hover:bg-black/80 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
+            className="absolute bottom-3 right-3 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-sm transition-transform hover:bg-black/80 active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
             aria-label={
               muted
                 ? isHindi
@@ -599,12 +603,12 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
 
           {/* Subtle hairline feed progress indicator along the bottom edge */}
           {parsedMedia.type === 'direct' && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[2.5px] bg-white/20">
-              <div
-                className="h-full bg-white/90 transition-[width] duration-150 ease-linear"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
+            <progress
+              value={progressPercent}
+              max={100}
+              aria-label={isHindi ? 'वीडियो प्रगति' : 'Video progress'}
+              className="pointer-events-none absolute inset-x-0 bottom-0 z-20 block h-[3px] w-full appearance-none bg-white/20 [&::-webkit-progress-bar]:bg-white/20 [&::-webkit-progress-value]:bg-white/95 [&::-moz-progress-bar]:bg-white/95"
+            />
           )}
         </>
       ) : null}

@@ -9,21 +9,23 @@ import { VideoCard } from '../components/VideoCard';
 import { UserAvatar } from '../components/UserAvatar';
 import { useTranslation } from '../i18n';
 import { formatViews, formatTimeAgo, formatDuration } from '../utils/videoUtils';
-import { 
-  Users, 
-  Compass, 
-  Grid, 
-  List, 
-  Bell, 
-  BellRing, 
-  BellOff, 
-  ChevronRight, 
-  Check, 
-  X, 
-  Loader2, 
-  Sparkles,
+import {
+  Users,
+  Compass,
+  LayoutGrid,
+  List,
+  Bell,
+  BellRing,
+  BellOff,
+  ChevronRight,
+  Check,
+  X,
+  Loader2,
   ExternalLink,
-  User as UserIcon
+  User as UserIcon,
+  RotateCcw,
+  Search,
+  SlidersHorizontal
 } from 'lucide-react';
 
 type SubscriptionsFilter = 'all' | 'today' | 'videos' | 'shorts' | 'continue' | 'unwatched';
@@ -37,14 +39,12 @@ interface SubscriptionsProps {
 
 const OFFICIAL_SOCIALINDIA_UID = 'RTUVtjrw5sPWaiq10OIMiloF8HQ2';
 
-// Check if an ID or username refers to the official SocialIndia channel
 const isOfficialSocialIndia = (val?: string): boolean => {
   if (!val) return false;
   const clean = val.toLowerCase().trim().replace(/^@/, '');
   return clean === 'socialindia' || clean === OFFICIAL_SOCIALINDIA_UID.toLowerCase();
 };
 
-// Check if a video belongs to a specific creator (handles UIDs, handles, and official aliases)
 const doesVideoBelongToCreator = (
   video: Video,
   creatorId: string,
@@ -68,31 +68,27 @@ const doesVideoBelongToCreator = (
   return false;
 };
 
-// Check if a video belongs to any of the user's followed creators
 const doesVideoBelongToSubscriptions = (
   video: Video,
   subscriptions: Subscription[]
 ): boolean => {
   if (!subscriptions || subscriptions.length === 0) return false;
-  return subscriptions.some(sub => 
+  return subscriptions.some(sub =>
     doesVideoBelongToCreator(video, sub.creatorId, sub.creatorUsername)
   );
 };
 
-// YouTube-Grade Responsive Skeletons
-const SubscriptionsGridSkeleton: React.FC = () => (
-  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 animate-pulse">
-    {[...Array(6)].map((_, i) => (
+// Clean, calm skeleton loaders
+const FollowingGridSkeleton: React.FC = () => (
+  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-5 gap-y-6 animate-pulse">
+    {[...Array(8)].map((_, i) => (
       <div key={i} className="space-y-3">
-        <div className="relative aspect-video bg-slate-200 dark:bg-[#272727] rounded-2xl overflow-hidden">
-          <div className="absolute bottom-2 right-2 w-10 h-4 bg-slate-300 dark:bg-[#333333] rounded" />
-        </div>
-        <div className="flex gap-3 px-1">
-          <div className="w-9 h-9 rounded-full bg-slate-200 dark:bg-[#272727] shrink-0" />
+        <div className="relative aspect-video bg-slate-200 dark:bg-zinc-800 rounded-xl overflow-hidden" />
+        <div className="flex gap-3 px-0.5">
+          <div className="w-9 h-9 rounded-full bg-slate-200 dark:bg-zinc-800 shrink-0" />
           <div className="flex-1 space-y-2 pt-0.5">
-            <div className="h-4 bg-slate-200 dark:bg-[#272727] rounded-md w-11/12" />
-            <div className="h-3.5 bg-slate-200 dark:bg-[#272727] rounded-md w-2/3" />
-            <div className="h-3 bg-slate-200 dark:bg-[#272727] rounded-md w-1/3 pt-1" />
+            <div className="h-3.5 bg-slate-200 dark:bg-zinc-800 rounded w-11/12" />
+            <div className="h-3 bg-slate-200 dark:bg-zinc-800 rounded w-2/3" />
           </div>
         </div>
       </div>
@@ -100,34 +96,30 @@ const SubscriptionsGridSkeleton: React.FC = () => (
   </div>
 );
 
-const SubscriptionsListSkeleton: React.FC = () => (
-  <div className="space-y-4 animate-pulse">
+const FollowingListSkeleton: React.FC = () => (
+  <div className="space-y-3 animate-pulse">
     {[...Array(4)].map((_, i) => (
       <div
         key={i}
-        className="bg-white dark:bg-[#181818] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row gap-4"
+        className="bg-white dark:bg-[#161618] border border-slate-200 dark:border-zinc-800 rounded-xl p-3 flex flex-col sm:flex-row gap-4"
       >
-        <div className="w-full sm:w-64 aspect-video bg-slate-200 dark:bg-[#272727] rounded-xl shrink-0" />
-        <div className="flex-1 space-y-3 pt-1">
-          <div className="h-5 bg-slate-200 dark:bg-[#272727] rounded-md w-5/6" />
-          <div className="h-3.5 bg-slate-200 dark:bg-[#272727] rounded-md w-1/3" />
-          <div className="flex items-center gap-2 pt-1">
-            <div className="w-6 h-6 rounded-full bg-slate-200 dark:bg-[#272727]" />
-            <div className="h-3 bg-slate-200 dark:bg-[#272727] rounded w-24" />
-          </div>
-          <div className="h-3 bg-slate-200 dark:bg-[#272727] rounded w-full hidden sm:block" />
+        <div className="w-full sm:w-60 aspect-video bg-slate-200 dark:bg-zinc-800 rounded-lg shrink-0" />
+        <div className="flex-1 space-y-2.5 pt-1">
+          <div className="h-4 bg-slate-200 dark:bg-zinc-800 rounded w-3/4" />
+          <div className="h-3 bg-slate-200 dark:bg-zinc-800 rounded w-1/3" />
+          <div className="h-3 bg-slate-200 dark:bg-zinc-800 rounded w-full hidden sm:block" />
         </div>
       </div>
     ))}
   </div>
 );
 
-const SubscriptionsCarouselSkeleton: React.FC = () => (
+const FollowingCreatorsSkeleton: React.FC = () => (
   <div className="flex items-center gap-3 overflow-x-auto no-scrollbar py-1 animate-pulse">
     {[...Array(7)].map((_, i) => (
-      <div key={i} className="flex flex-col items-center gap-1.5 shrink-0">
-        <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-slate-200 dark:bg-[#272727]" />
-        <div className="w-12 h-2.5 bg-slate-200 dark:bg-[#272727] rounded" />
+      <div key={i} className="flex flex-col items-center gap-1.5 shrink-0 w-16">
+        <div className="w-12 h-12 rounded-full bg-slate-200 dark:bg-zinc-800" />
+        <div className="w-11 h-2.5 bg-slate-200 dark:bg-zinc-800 rounded" />
       </div>
     ))}
   </div>
@@ -142,7 +134,6 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
   const { t, isHindi } = useTranslation();
   const activeUid = currentUser?.uid || currentUserProfile?.uid || '';
 
-  // Instant synchronous cache initialization (0ms initial render)
   const cachedSubs = useMemo(() => {
     if (!activeUid) return [];
     return persistentSubsByUid.get(activeUid) || subscriptionService.getCachedSubscriptions(activeUid);
@@ -160,16 +151,13 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
     return [];
   }, [initialAllVideos, cachedSubs]);
 
-  // Main state
   const [followedCreators, setFollowedCreators] = useState<Subscription[]>(() => cachedSubs);
   const [allVideos, setAllVideos] = useState<Video[]>(() => initialAllVideos);
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(() => {
     if (appLoading && !activeUid) return true;
     return cachedSubs.length === 0 && initialCachedVideos.length === 0;
   });
-  const [isFilterSwitching, setIsFilterSwitching] = useState<boolean>(false);
-  
-  // Following feed filters
+
   const [selectedCreatorId, setSelectedCreatorId] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<SubscriptionsFilter>('all');
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
@@ -179,11 +167,12 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
     return 'grid';
   });
 
-  // Manage Channels Modal state
+  // Manage Following Modal / Bottom Sheet
   const [showManageModal, setShowManageModal] = useState(false);
+  const [manageQuery, setManageQuery] = useState('');
   const [unsubscribingId, setUnsubscribingId] = useState<string | null>(null);
-  
-  // Notification bell preferences per channel (persisted locally)
+
+  // Notification preferences per creator
   const [bellPreferences, setBellPreferences] = useState<Record<string, BellState>>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -193,10 +182,8 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
     }
     return {};
   });
-
   const [activeBellDropdownId, setActiveBellDropdownId] = useState<string | null>(null);
 
-  // Sync viewMode preference to localStorage
   const handleToggleViewMode = (mode: ViewMode) => {
     setViewMode(mode);
     try {
@@ -204,7 +191,6 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
     } catch {}
   };
 
-  // Toggle bell preference (All, Personalized, None)
   const handleSetBell = (creatorId: string, state: BellState) => {
     const updated = { ...bellPreferences, [creatorId]: state };
     setBellPreferences(updated);
@@ -212,16 +198,16 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
     try {
       localStorage.setItem('socialindia_sub_bells', JSON.stringify(updated));
     } catch {}
-    
-    const label = state === 'all' 
-      ? (isHindi ? 'सभी सूचनाएं चालू की गईं' : 'All notifications enabled')
-      : state === 'personalized'
-      ? (isHindi ? 'निजीकृत सूचनाएं सेट की गईं' : 'Personalized notifications set')
-      : (isHindi ? 'सूचनाएं बंद की गईं' : 'Notifications muted');
+
+    const label =
+      state === 'all'
+        ? (isHindi ? 'सभी सूचनाएं चालू की गईं' : 'All notifications enabled')
+        : state === 'personalized'
+          ? (isHindi ? 'निजीकृत सूचनाएं सेट की गईं' : 'Personalized notifications set')
+          : (isHindi ? 'सूचनाएं बंद की गईं' : 'Notifications muted');
     addToast(label, 'info');
   };
 
-  // Instant 0ms filter & creator selection without artificial flicker
   const handleSelectCreator = (creatorId: string | null) => {
     if (selectedCreatorId === creatorId) return;
     setSelectedCreatorId(creatorId);
@@ -232,7 +218,7 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
     setActiveFilter(filter);
   };
 
-  // Fetch subscriptions and feed in background with PARALLEL execution (zero waterfall delay)
+  // Load followed creators + videos in parallel
   useEffect(() => {
     if (!activeUid) {
       if (!appLoading) {
@@ -249,7 +235,6 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
 
     const loadSubscriptionsFeed = async () => {
       try {
-        // Fetch subscriptions + regular videos + clips in parallel so followed creators' content is never missing
         const [subs, regularVideos, shortVideos] = await Promise.all([
           currentUser?.uid
             ? subscriptionService.getSubscriptions(currentUser.uid)
@@ -271,7 +256,7 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
         setFollowedCreators(subs);
         setAllVideos(combinedVideos);
       } catch (err) {
-        console.error('Failed to load subscriptions feed:', err);
+        console.error('Failed to load following feed:', err);
       } finally {
         if (isMounted) {
           setIsInitialLoading(false);
@@ -292,7 +277,6 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
     };
   }, [activeUid, currentUser?.uid, appLoading]);
 
-  // Unsubscribe handler inside Manage Modal
   const handleUnsubscribe = async (creatorId: string, creatorName: string) => {
     if (!currentUser) return;
     setUnsubscribingId(creatorId);
@@ -300,49 +284,64 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
       await subscriptionService.toggleSubscription(currentUser.uid, creatorId, { displayName: creatorName }, false);
       const updated = followedCreators.filter(c => c.creatorId !== creatorId);
       setFollowedCreators(updated);
+      persistentSubsByUid.set(activeUid, updated);
       if (selectedCreatorId === creatorId) {
         setSelectedCreatorId(null);
       }
-      addToast(isHindi ? `@${creatorName} को अनफ़ॉलो किया गया` : `Unfollowed ${creatorName}`, 'info');
-    } catch (e) {
+      addToast(isHindi ? `${creatorName} को अनफ़ॉलो किया गया` : `Unfollowed ${creatorName}`, 'info');
+    } catch {
       addToast(isHindi ? 'अनफ़ॉलो नहीं हो सका।' : 'Failed to unfollow.', 'error');
     } finally {
       setUnsubscribingId(null);
     }
   };
 
-  // Videos belonging to any subscribed creator
+  // All videos from followed creators
   const followedVideos = useMemo(() => {
     if (followedCreators.length === 0) return [];
     return allVideos.filter(v => doesVideoBelongToSubscriptions(v, followedCreators));
   }, [allVideos, followedCreators]);
 
-  // Selected Creator Profile details
+  // Real recent activity lookup per creator (last 48h)
+  const creatorHasRecentUpload = useMemo(() => {
+    const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+    const recentCreatorIds = new Set<string>();
+    followedVideos.forEach(v => {
+      const ts = v.createdAt ? new Date(v.createdAt).getTime() : 0;
+      if (ts >= cutoff) {
+        if (v.creatorId) recentCreatorIds.add(v.creatorId.toLowerCase());
+        if (v.creatorUsername) recentCreatorIds.add(v.creatorUsername.toLowerCase().replace(/^@/, ''));
+      }
+    });
+    return (sub: Subscription) => {
+      const id = (sub.creatorId || '').toLowerCase();
+      const user = (sub.creatorUsername || '').toLowerCase().replace(/^@/, '');
+      return (id && recentCreatorIds.has(id)) || (user && recentCreatorIds.has(user));
+    };
+  }, [followedVideos]);
+
   const selectedCreator = useMemo(() => {
     if (!selectedCreatorId) return null;
-    return followedCreators.find(c => 
-      c.creatorId === selectedCreatorId || 
-      (c.creatorUsername && c.creatorUsername.toLowerCase() === selectedCreatorId.toLowerCase())
+    return followedCreators.find(
+      c =>
+        c.creatorId === selectedCreatorId ||
+        (c.creatorUsername && c.creatorUsername.toLowerCase() === selectedCreatorId.toLowerCase())
     );
   }, [selectedCreatorId, followedCreators]);
 
-  // Videos scoped to selected creator (or all followed creators)
   const scopedVideos = useMemo(() => {
     if (!selectedCreator) return followedVideos;
-    return allVideos.filter(v => 
+    return allVideos.filter(v =>
       doesVideoBelongToCreator(v, selectedCreator.creatorId, selectedCreator.creatorUsername)
     );
   }, [selectedCreator, allVideos, followedVideos]);
 
-  // Filtered videos based on Selected Creator & YouTube Filter Chips with Graceful Fallback
   const { filteredVideos, hasFilterFallback, fallbackFilterName } = useMemo(() => {
     if (scopedVideos.length === 0) {
       return { filteredVideos: [], hasFilterFallback: false, fallbackFilterName: '' };
     }
 
-    const now = Date.now();
-    const oneDayAgo = now - 24 * 60 * 60 * 1000;
-
+    const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
     let result: Video[] = [];
 
     switch (activeFilter) {
@@ -356,7 +355,9 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
         result = scopedVideos.filter(v => !v.isShort && (v.duration || 0) > 60);
         break;
       case 'shorts':
-        result = scopedVideos.filter(v => v.isShort || (v.duration || 0) <= 60 || (v.title || '').toLowerCase().includes('#shorts'));
+        result = scopedVideos.filter(
+          v => v.isShort || (v.duration || 0) <= 60 || (v.title || '').toLowerCase().includes('#shorts')
+        );
         break;
       case 'continue':
         result = scopedVideos.filter(v => {
@@ -376,8 +377,6 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
         break;
     }
 
-    // Graceful Fallback: When a narrow filter like 'today', 'continue', or 'unwatched' has 0 matches,
-    // don't leave the user facing an ugly empty state error box. Show the followed videos with a polite banner!
     if (result.length === 0 && scopedVideos.length > 0 && activeFilter !== 'all') {
       return {
         filteredVideos: scopedVideos,
@@ -389,7 +388,7 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
     return { filteredVideos: result, hasFilterFallback: false, fallbackFilterName: '' };
   }, [scopedVideos, activeFilter]);
 
-  // Chronological Grouping (YouTube Feed Organization: Today, Yesterday, This Week, Older)
+  // Chronological Sections
   const chronologicalGroups = useMemo(() => {
     if (selectedCreatorId || activeFilter === 'shorts' || hasFilterFallback) {
       return null;
@@ -405,279 +404,440 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
     const thisWeekVideos: Video[] = [];
     const olderVideos: Video[] = [];
 
-    filteredVideos.forEach((v) => {
+    filteredVideos.forEach(v => {
       const vTime = v.createdAt ? new Date(v.createdAt).getTime() : 0;
       const diff = now - vTime;
-
-      if (diff <= oneDay) {
-        todayVideos.push(v);
-      } else if (diff <= twoDays) {
-        yesterdayVideos.push(v);
-      } else if (diff <= sevenDays) {
-        thisWeekVideos.push(v);
-      } else {
-        olderVideos.push(v);
-      }
+      if (diff <= oneDay) todayVideos.push(v);
+      else if (diff <= twoDays) yesterdayVideos.push(v);
+      else if (diff <= sevenDays) thisWeekVideos.push(v);
+      else olderVideos.push(v);
     });
 
     const groups: { key: string; title: string; videos: Video[] }[] = [];
-    if (todayVideos.length > 0) {
-      groups.push({ key: 'today', title: isHindi ? 'आज (Today)' : 'Today', videos: todayVideos });
-    }
-    if (yesterdayVideos.length > 0) {
-      groups.push({ key: 'yesterday', title: isHindi ? 'कल (Yesterday)' : 'Yesterday', videos: yesterdayVideos });
-    }
-    if (thisWeekVideos.length > 0) {
-      groups.push({ key: 'week', title: isHindi ? 'इस सप्ताह (This week)' : 'This week', videos: thisWeekVideos });
-    }
-    if (olderVideos.length > 0) {
-      groups.push({ key: 'older', title: isHindi ? 'पहले के (Older)' : 'Older', videos: olderVideos });
-    }
+    if (todayVideos.length > 0) groups.push({ key: 'today', title: isHindi ? 'आज' : 'Today', videos: todayVideos });
+    if (yesterdayVideos.length > 0) groups.push({ key: 'yesterday', title: isHindi ? 'कल' : 'Yesterday', videos: yesterdayVideos });
+    if (thisWeekVideos.length > 0) groups.push({ key: 'week', title: isHindi ? 'इस सप्ताह' : 'This week', videos: thisWeekVideos });
+    if (olderVideos.length > 0) groups.push({ key: 'older', title: isHindi ? 'पहले के' : 'Earlier', videos: olderVideos });
 
     return groups.length > 0 ? groups : null;
   }, [filteredVideos, selectedCreatorId, activeFilter, hasFilterFallback, isHindi]);
 
+  const filterOptions: { id: SubscriptionsFilter; label: string }[] = useMemo(
+    () => [
+      { id: 'all', label: isHindi ? 'सभी' : 'All' },
+      { id: 'today', label: isHindi ? 'आज' : 'Today' },
+      { id: 'videos', label: isHindi ? 'वीडियो' : 'Videos' },
+      { id: 'shorts', label: isHindi ? 'क्लिप्स' : 'Clips' },
+      { id: 'continue', label: isHindi ? 'जारी रखें' : 'Continue' },
+      { id: 'unwatched', label: isHindi ? 'अनदेखे' : 'Unwatched' }
+    ],
+    [isHindi]
+  );
+
+  const filteredManageCreators = useMemo(() => {
+    const q = manageQuery.trim().toLowerCase();
+    if (!q) return followedCreators;
+    return followedCreators.filter(
+      c =>
+        (c.creatorDisplayName || '').toLowerCase().includes(q) ||
+        (c.creatorUsername || '').toLowerCase().includes(q)
+    );
+  }, [followedCreators, manageQuery]);
+
   // =========================================================================
-  // VIEW: AUTH HYDRATING (Show Skeleton, NEVER flash Sign-In while Auth loads)
+  // 1. AUTH HYDRATING SKELETON
   // =========================================================================
   if (appLoading && !activeUid) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-[#0f0f0f] pb-24">
-        <section className="bg-white dark:bg-[#121212] border-b border-slate-200 dark:border-slate-800/80">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3">
-            <SubscriptionsCarouselSkeleton />
+      <div className="min-h-screen bg-white dark:bg-[#0f0f0f] pb-24">
+        <div className="border-b border-slate-200 dark:border-zinc-800/80">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3">
+            <FollowingCreatorsSkeleton />
           </div>
-        </section>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6">
-          <SubscriptionsGridSkeleton />
+        </div>
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-6">
+          <FollowingGridSkeleton />
         </div>
       </div>
     );
   }
 
   // =========================================================================
-  // VIEW: NOT SIGNED IN (YouTube Authentic Empty State)
+  // 2. NOT SIGNED IN STATE
   // =========================================================================
   if (!activeUid) {
     return (
-      <div className="min-h-[75vh] flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white dark:bg-[#181818] border border-slate-200 dark:border-slate-800 rounded-[28px] p-8 sm:p-10 text-center space-y-5 shadow-xs">
-          <div className="relative w-20 h-20 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900/60 flex items-center justify-center text-[#065fd4] dark:text-[#3ea6ff] mx-auto shadow-sm">
-            <BellRing className="w-10 h-10 animate-pulse stroke-[1.8]" />
+      <div className="min-h-[70vh] flex items-center justify-center px-4 py-12">
+        <div className="w-full max-w-md bg-white dark:bg-[#161618] border border-slate-200 dark:border-zinc-800 rounded-2xl p-7 sm:p-9 text-center space-y-5">
+          <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-zinc-800/90 border border-slate-200/80 dark:border-zinc-700/80 flex items-center justify-center text-slate-800 dark:text-slate-100 mx-auto">
+            <BellRing className="w-6 h-6 stroke-[1.9]" />
           </div>
 
-          <div className="space-y-2">
-            <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {isHindi ? 'नए वीडियो कभी न चूकें' : "Don't miss new videos"}
+          <div className="space-y-1.5">
+            <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {isHindi ? 'अपनी फ़ॉलोइंग फ़ीड देखें' : 'Your Following feed'}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed max-w-xs mx-auto">
-              {isHindi 
-                ? 'अपने पसंदीदा सोशलइंडिया चैनलों के नवीनतम वीडियो और अपडेट देखने के लिए साइन इन करें।' 
-                : 'Sign in to see updates from your favorite SocialIndia creators and channels.'}
+            <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed max-w-xs mx-auto">
+              {isHindi
+                ? 'अपने पसंदीदा क्रिएटर्स के नए वीडियो और क्लिप्स एक जगह देखने के लिए साइन इन करें।'
+                : 'Sign in to see new uploads and clips from the creators you follow.'}
             </p>
           </div>
 
-          <div className="pt-2">
+          <div className="pt-1 flex flex-col sm:flex-row items-center justify-center gap-2.5">
             <button
+              type="button"
               onClick={() => navigate('signin')}
-              className="h-11 px-8 rounded-full bg-[#065fd4] hover:bg-[#054fb1] text-white text-sm font-semibold transition-all cursor-pointer inline-flex items-center gap-2 shadow-xs active:scale-98"
+              className="w-full sm:w-auto min-h-[44px] px-6 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 text-sm font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
             >
               <UserIcon className="w-4 h-4" />
               <span>{isHindi ? 'साइन इन करें' : 'Sign in'}</span>
             </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
-  // =========================================================================
-  // VIEW: SIGNED IN WITH 0 SUBSCRIPTIONS (Only after loading is fully completed)
-  // =========================================================================
-  if (!isInitialLoading && followedCreators.length === 0) {
-    return (
-      <div className="min-h-[75vh] flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white dark:bg-[#181818] border border-slate-200 dark:border-slate-800 rounded-[28px] p-8 sm:p-10 text-center space-y-5 shadow-xs">
-          <div className="w-20 h-20 rounded-full bg-slate-100 dark:bg-[#272727] border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400 mx-auto">
-            <Users className="w-10 h-10 stroke-[1.8]" />
-          </div>
-
-          <div className="space-y-2">
-            <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {isHindi ? 'नए वीडियो कभी न चूकें' : "Don't miss new videos"}
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed max-w-xs mx-auto">
-              {isHindi 
-                ? 'अपने पसंदीदा क्रिएटर्स को फ़ॉलो करें ताकि उनके नए वीडियो और क्लिप्स यहाँ दिखाई दें।' 
-                : 'Follow your favorite creators to see their latest videos and clips here.'}
-            </p>
-          </div>
-
-          <div className="pt-2 flex flex-col sm:flex-row gap-2.5 justify-center">
-            <button
-              onClick={() => navigate('trending')}
-              className="h-11 px-6 rounded-full bg-[#065fd4] hover:bg-[#054fb1] text-white text-xs sm:text-sm font-semibold transition-all cursor-pointer inline-flex items-center justify-center gap-2 shadow-xs active:scale-98"
-            >
-              <Compass className="w-4 h-4" />
-              <span>{isHindi ? 'ट्रेंडिंग चैनल खोजें' : 'Discover Channels'}</span>
-            </button>
-
-            <button
-              onClick={() => (onSwitchToAll ? onSwitchToAll() : navigate('home'))}
-              className="h-11 px-5 rounded-full border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
-            >
-              {isHindi ? 'होमपेज पर जाएं' : 'Go to Home'}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#0f0f0f] text-slate-900 dark:text-[#f1f1f1] font-['Plus_Jakarta_Sans',sans-serif] pb-24">
-      
-      {/* ========================================================================= */}
-      {/* 1. YOUTUBE TOP SUB CHANNELS CAROUSEL (Mobile & Web)                       */}
-      {/* ========================================================================= */}
-      <section className={`bg-white dark:bg-[#121212] border-b border-slate-200 dark:border-slate-800/80 shadow-xs ${embedded ? 'relative z-10' : 'sticky top-14 sm:top-16 z-30'}`}>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-3 overflow-x-auto no-scrollbar">
-          
-          {isInitialLoading && followedCreators.length === 0 ? (
-            <SubscriptionsCarouselSkeleton />
-          ) : (
-            <>
-              {/* "All" Avatar Button */}
+            {onSwitchToAll && (
               <button
                 type="button"
-                onClick={() => handleSelectCreator(null)}
-                className="flex flex-col items-center gap-1.5 shrink-0 group cursor-pointer focus:outline-none"
+                onClick={onSwitchToAll}
+                className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800 text-sm font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
               >
-                <div className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full flex items-center justify-center transition-all ${
-                  selectedCreatorId === null
-                    ? 'bg-[#065fd4] text-white ring-2 ring-[#065fd4] ring-offset-2 dark:ring-offset-[#121212] shadow-sm'
-                    : 'bg-slate-100 dark:bg-[#272727] text-slate-700 dark:text-slate-300 group-hover:bg-slate-200 dark:group-hover:bg-[#333333]'
-                }`}>
-                  <Users className="w-6 h-6" />
-                </div>
-                <span className={`text-[11px] font-semibold truncate max-w-[64px] ${
-                  selectedCreatorId === null ? 'text-[#065fd4] dark:text-[#3ea6ff]' : 'text-slate-600 dark:text-slate-400'
-                }`}>
-                  {isHindi ? 'सभी' : 'All'}
-                </span>
-              </button>
-
-              {/* Subscribed Creators Horizontal List with YouTube unread blue dot */}
-              {followedCreators.map((sub) => {
-                const isSelected = selectedCreatorId === sub.creatorId || 
-                  (sub.creatorUsername && selectedCreatorId === sub.creatorUsername);
-                return (
-                  <button
-                    key={sub.creatorId}
-                    type="button"
-                    onClick={() => handleSelectCreator(isSelected ? null : sub.creatorId)}
-                    onDoubleClick={() => navigate('creator', sub.creatorUsername || sub.creatorId)}
-                    aria-label={isHindi
-                      ? `${sub.creatorDisplayName || sub.creatorUsername} की प्रोफ़ाइल खोलने के लिए डबल-क्लिक करें`
-                      : `Double-click to open ${sub.creatorDisplayName || sub.creatorUsername}'s profile`}
-                    className="relative flex flex-col items-center gap-1.5 shrink-0 group cursor-pointer focus:outline-none"
-                  >
-                    <div className="relative">
-                      <UserAvatar
-                        uid={sub.creatorId}
-                        fallbackPhotoURL={sub.creatorPhotoURL}
-                        fallbackDisplayName={sub.creatorDisplayName || sub.creatorUsername}
-                        size="lg"
-                        className={`w-13 h-13 sm:w-14 sm:h-14 transition-all shadow-xs ${
-                          isSelected
-                            ? 'ring-2 ring-[#065fd4] dark:ring-[#3ea6ff] ring-offset-2 dark:ring-offset-[#121212] scale-105'
-                            : 'group-hover:ring-2 group-hover:ring-slate-300 dark:group-hover:ring-slate-700'
-                        }`}
-                      />
-                      {/* YouTube Unread Blue Dot Indicator */}
-                      <span className="absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full bg-[#065fd4] dark:bg-[#3ea6ff] ring-2 ring-white dark:ring-[#121212]" />
-                    </div>
-                    <span className={`text-[11px] font-medium truncate max-w-[68px] ${
-                      isSelected ? 'text-[#065fd4] dark:text-[#3ea6ff] font-bold' : 'text-slate-700 dark:text-slate-300'
-                    }`}>
-                      {sub.creatorDisplayName || sub.creatorUsername}
-                    </span>
-                  </button>
-                );
-              })}
-
-              {/* Manage Channels Pill Button (YouTube Mobile / Web) */}
-              <div className="shrink-0 pl-1">
-                <button
-                  type="button"
-                  onClick={() => setShowManageModal(true)}
-                  className="h-10 px-4 rounded-full border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-[#065fd4] dark:text-[#3ea6ff] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
-                >
-                  <span>{isHindi ? 'प्रबंधित करें' : 'Manage'}</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </>
-          )}
-
-        </div>
-      </section>
-
-      {/* ========================================================================= */}
-      {/* 2. YOUTUBE HEADER & FILTER CHIPS ROW                                      */}
-      {/* ========================================================================= */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-2">
-        
-        {/* Header with Title + "Manage" link + Grid/List View switcher (Desktop) */}
-        <div className="flex items-center justify-between gap-4 mb-4">
-          <div className="flex items-center gap-3">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {selectedCreator ? (selectedCreator.creatorDisplayName || selectedCreator.creatorUsername) : t('nav_subscriptions', 'Following')}
-            </h1>
-            {selectedCreator && (
-              <button
-                type="button"
-                onClick={() => navigate('creator', selectedCreator.creatorUsername || selectedCreator.creatorId)}
-                className="text-xs font-semibold text-[#065fd4] dark:text-[#3ea6ff] hover:underline cursor-pointer flex items-center gap-1"
-              >
-                <span>{isHindi ? 'चैनल पर जाएं' : 'View channel'}</span>
-                <ExternalLink className="w-3 h-3" />
+                {isHindi ? 'सभी वीडियो देखें' : 'Browse All'}
               </button>
             )}
           </div>
+        </div>
+      </div>
+    );
+  }
 
-          <div className="flex items-center gap-3">
-            {/* Manage link (Desktop view) */}
+  // =========================================================================
+  // 3. SIGNED IN WITH 0 FOLLOWED CREATORS
+  // =========================================================================
+  if (!isInitialLoading && followedCreators.length === 0) {
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center px-4 py-12">
+        <div className="w-full max-w-md bg-white dark:bg-[#161618] border border-slate-200 dark:border-zinc-800 rounded-2xl p-7 sm:p-9 text-center space-y-5">
+          <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-zinc-800/90 border border-slate-200/80 dark:border-zinc-700/80 flex items-center justify-center text-slate-700 dark:text-slate-200 mx-auto">
+            <Users className="w-6 h-6 stroke-[1.9]" />
+          </div>
+
+          <div className="space-y-1.5">
+            <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {isHindi ? 'अभी कोई फ़ॉलोइंग नहीं है' : 'No creators followed yet'}
+            </h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed max-w-xs mx-auto">
+              {isHindi
+                ? 'पसंदीदा क्रिएटर्स को फ़ॉलो करें ताकि उनके नए वीडियो और क्लिप्स यहाँ अपने आप जुड़ जाएं।'
+                : 'Follow creators you enjoy to build a clean feed of their latest videos and clips.'}
+            </p>
+          </div>
+
+          <div className="pt-1 flex flex-col sm:flex-row items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => navigate('trending')}
+              className="w-full sm:w-auto min-h-[44px] px-6 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 text-sm font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
+            >
+              <Compass className="w-4 h-4" />
+              <span>{isHindi ? 'क्रिएटर्स खोजें' : 'Discover Creators'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => (onSwitchToAll ? onSwitchToAll() : navigate('home'))}
+              className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl border border-slate-200 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800 text-sm font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+            >
+              {isHindi ? 'होम पर जाएं' : 'Back to Home'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Reusable editorial List row renderer
+  const renderListVideoRow = (video: Video) => {
+    const watchUrl = video.isShort
+      ? `/clips/${encodeURIComponent(video.videoId)}`
+      : `/watch/${encodeURIComponent(video.videoId)}`;
+    const creatorUrl = video.creatorUsername
+      ? `/@${encodeURIComponent(video.creatorUsername)}`
+      : `/creator/${encodeURIComponent(video.creatorId)}`;
+
+    return (
+      <article
+        key={video.videoId}
+        className="group bg-white dark:bg-[#161618] border border-slate-200/80 dark:border-zinc-800/80 hover:border-slate-300 dark:hover:border-zinc-700 rounded-xl p-3 sm:p-3.5 flex flex-col sm:flex-row gap-3.5 sm:gap-4 transition-colors"
+      >
+        <a
+          href={watchUrl}
+          title={video.title}
+          onClick={e => {
+            if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            e.preventDefault();
+            videoService.cacheVideo(video);
+            navigate(video.isShort ? 'clips' : 'watch', video.videoId);
+          }}
+          className="relative w-full sm:w-60 md:w-64 aspect-video bg-slate-950 rounded-lg overflow-hidden shrink-0 cursor-pointer block"
+        >
+          <img
+            src={video.thumbnailUrl}
+            alt={video.title}
+            draggable={false}
+            loading="lazy"
+            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200 select-none"
+          />
+          {!video.isLive && (video.duration || 0) > 0 && (
+            <span className="absolute bottom-1.5 right-1.5 bg-black/85 text-white text-[11px] font-semibold px-1.5 py-0.5 rounded tabular-nums">
+              {formatDuration(video.duration || 0)}
+            </span>
+          )}
+        </a>
+
+        <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5 space-y-2">
+          <div className="space-y-1.5">
+            <a
+              href={watchUrl}
+              title={video.title}
+              onClick={e => {
+                if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                e.preventDefault();
+                videoService.cacheVideo(video);
+                navigate(video.isShort ? 'clips' : 'watch', video.videoId);
+              }}
+              className="block text-sm sm:text-base font-semibold text-slate-900 dark:text-white line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors leading-snug cursor-pointer"
+            >
+              {video.title}
+            </a>
+
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+              <a
+                href={creatorUrl}
+                onClick={e => {
+                  if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                  e.preventDefault();
+                  navigate('creator', video.creatorUsername || video.creatorId);
+                }}
+                className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white cursor-pointer"
+              >
+                <UserAvatar
+                  uid={video.creatorId}
+                  fallbackPhotoURL={video.creatorPhotoURL}
+                  fallbackDisplayName={video.creatorDisplayName}
+                  size="sm"
+                  className="w-5 h-5"
+                />
+                <span className="truncate max-w-[160px]">
+                  {video.creatorDisplayName || video.creatorUsername}
+                </span>
+              </a>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">
+                {formatViews(video.viewsCount || 0)} {isHindi ? 'व्यूज' : 'views'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{formatTimeAgo(video.createdAt)}</span>
+            </div>
+          </div>
+
+          {video.description && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed hidden sm:block">
+              {video.description}
+            </p>
+          )}
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <div className={`min-h-screen bg-white dark:bg-[#0f0f0f] text-slate-900 dark:text-[#f1f1f1] ${embedded ? 'pb-20' : 'pb-24'}`}>
+      {/* ===================================================================== */}
+      {/* 1. FOLLOWED CREATORS STRIP (Mobile + Web)                             */}
+      {/* ===================================================================== */}
+      <section
+        aria-label={isHindi ? 'फ़ॉलो किए गए क्रिएटर्स' : 'Followed creators'}
+        className={`bg-white/95 dark:bg-[#0f0f0f]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-zinc-800/80 ${
+          embedded ? 'relative z-10' : 'sticky top-14 sm:top-16 z-20'
+        }`}
+      >
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex items-center gap-2 sm:gap-3">
+          {isInitialLoading && followedCreators.length === 0 ? (
+            <FollowingCreatorsSkeleton />
+          ) : (
+            <>
+              {/* Scrollable creators rail */}
+              <div className="flex-1 min-w-0 flex items-center gap-2.5 sm:gap-3.5 overflow-x-auto no-scrollbar py-0.5">
+                {/* "All" Switcher */}
+                <button
+                  type="button"
+                  onClick={() => handleSelectCreator(null)}
+                  className="flex flex-col items-center gap-1 shrink-0 min-w-[56px] min-h-[44px] group cursor-pointer focus:outline-none"
+                >
+                  <div
+                    className={`w-12 h-12 rounded-full flex items-center justify-center transition-all border ${
+                      selectedCreatorId === null
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950 border-slate-900 dark:border-white'
+                        : 'bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-zinc-800 group-hover:border-slate-300 dark:group-hover:border-zinc-700'
+                    }`}
+                  >
+                    <Users className="w-5 h-5" />
+                  </div>
+                  <span
+                    className={`text-[11px] truncate max-w-[60px] ${
+                      selectedCreatorId === null
+                        ? 'font-semibold text-slate-900 dark:text-white'
+                        : 'font-medium text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {isHindi ? 'सभी' : 'All'}
+                  </span>
+                </button>
+
+                {/* Individual Creators */}
+                {followedCreators.map(sub => {
+                  const isSelected =
+                    selectedCreatorId === sub.creatorId ||
+                    (Boolean(sub.creatorUsername) && selectedCreatorId === sub.creatorUsername);
+                  const hasNew = creatorHasRecentUpload(sub);
+                  const displayName = sub.creatorDisplayName || sub.creatorUsername || 'Creator';
+
+                  return (
+                    <button
+                      key={sub.creatorId}
+                      type="button"
+                      onClick={() => handleSelectCreator(isSelected ? null : sub.creatorId)}
+                      onDoubleClick={() => navigate('creator', sub.creatorUsername || sub.creatorId)}
+                      title={displayName}
+                      className="flex flex-col items-center gap-1 shrink-0 min-w-[56px] min-h-[44px] group cursor-pointer focus:outline-none"
+                    >
+                      <div
+                        className={`relative rounded-full p-[2px] transition-all ${
+                          isSelected
+                            ? 'ring-2 ring-blue-600 dark:ring-blue-400'
+                            : 'ring-1 ring-transparent group-hover:ring-slate-300 dark:group-hover:ring-zinc-700'
+                        }`}
+                      >
+                        <UserAvatar
+                          uid={sub.creatorId}
+                          fallbackPhotoURL={sub.creatorPhotoURL}
+                          fallbackDisplayName={displayName}
+                          size="md"
+                          className="w-11 h-11 sm:w-12 sm:h-12"
+                        />
+                        {hasNew && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-blue-600 dark:bg-blue-400 ring-2 ring-white dark:ring-[#0f0f0f]"
+                          />
+                        )}
+                      </div>
+                      <span
+                        className={`text-[11px] truncate max-w-[64px] ${
+                          isSelected
+                            ? 'font-semibold text-blue-600 dark:text-blue-400'
+                            : 'font-medium text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {displayName}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Mobile quick Manage button at end of rail */}
+              <button
+                type="button"
+                onClick={() => setShowManageModal(true)}
+                aria-label={isHindi ? 'फ़ॉलोइंग प्रबंधित करें' : 'Manage following'}
+                className="sm:hidden shrink-0 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'प्रबंधित' : 'Manage'}</span>
+              </button>
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* ===================================================================== */}
+      {/* 2. HEADER BAR & SEGMENTED FILTERS                                     */}
+      {/* ===================================================================== */}
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 pt-4 sm:pt-6">
+        <div className="flex items-center justify-between gap-3 mb-3.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white truncate">
+                {selectedCreator
+                  ? (selectedCreator.creatorDisplayName || selectedCreator.creatorUsername)
+                  : t('nav_subscriptions', 'Following')}
+              </h1>
+
+              {selectedCreator && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => navigate('creator', selectedCreator.creatorUsername || selectedCreator.creatorId)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                  >
+                    <span>{isHindi ? 'चैनल देखें' : 'View channel'}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </button>
+                  <span className="text-slate-300 dark:text-zinc-700" aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCreatorId(null)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>{isHindi ? 'सभी दिखाएं' : 'Show all'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Unboxed metadata summary (zero-pill discipline) */}
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+              {followedCreators.length} {isHindi ? 'क्रिएटर्स' : followedCreators.length === 1 ? 'creator' : 'creators'}
+              <span className="mx-1.5" aria-hidden="true">·</span>
+              {scopedVideos.length} {isHindi ? 'वीडियो' : scopedVideos.length === 1 ? 'video' : 'videos'}
+            </p>
+          </div>
+
+          {/* Desktop Controls: Manage + Grid/List View Toggle */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShowManageModal(true)}
-              className="hidden sm:inline-flex text-xs font-bold uppercase tracking-wider text-[#065fd4] dark:text-[#3ea6ff] hover:bg-[#065fd4]/10 dark:hover:bg-[#3ea6ff]/10 px-3 py-1.5 rounded-full transition-colors cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-slate-200 dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-900 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
             >
-              {isHindi ? 'प्रबंधित करें' : 'Manage'}
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'प्रबंधित करें' : 'Manage'}</span>
             </button>
 
-            {/* YouTube View Switcher: Grid vs List (Desktop) */}
-            <div className="hidden sm:flex items-center bg-slate-200/80 dark:bg-[#272727] p-1 rounded-xl gap-1">
+            <div className="hidden sm:flex items-center bg-slate-100 dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 p-0.5 rounded-lg">
               <button
                 type="button"
                 onClick={() => handleToggleViewMode('grid')}
                 title={isHindi ? 'ग्रिड व्यू' : 'Grid view'}
-                className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                aria-label={isHindi ? 'ग्रिड व्यू' : 'Grid view'}
+                className={`h-8 w-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                   viewMode === 'grid'
-                    ? 'bg-white dark:bg-[#181818] text-[#065fd4] dark:text-[#3ea6ff] shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                    ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
                 }`}
               >
-                <Grid className="w-4 h-4" />
+                <LayoutGrid className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={() => handleToggleViewMode('list')}
                 title={isHindi ? 'लिस्ट व्यू' : 'List view'}
-                className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                aria-label={isHindi ? 'लिस्ट व्यू' : 'List view'}
+                className={`h-8 w-8 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                   viewMode === 'list'
-                    ? 'bg-white dark:bg-[#181818] text-[#065fd4] dark:text-[#3ea6ff] shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                    ? 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white'
                 }`}
               >
                 <List className="w-4 h-4" />
@@ -686,331 +846,156 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
           </div>
         </div>
 
-        {/* YouTube Subscription Filter Chips Bar */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2">
-          {[
-            { id: 'all', label: isHindi ? 'सभी' : 'All' },
-            { id: 'today', label: isHindi ? 'आज' : 'Today' },
-            { id: 'videos', label: isHindi ? 'वीडियो' : 'Videos' },
-            { id: 'shorts', label: isHindi ? 'क्लिप्स' : 'Clips' },
-            { id: 'continue', label: isHindi ? 'देखना जारी रखें' : 'Continue watching' },
-            { id: 'unwatched', label: isHindi ? 'अनदेखे' : 'Unwatched' },
-          ].map((chip) => (
-            <button
-              type="button"
-              key={chip.id}
-              onClick={() => handleSelectFilter(chip.id as SubscriptionsFilter)}
-              className={`px-3.5 py-1.5 rounded-full border text-xs shrink-0 transition-colors cursor-pointer ${
-                activeFilter === chip.id
-                  ? 'si-chip-active shadow-xs font-semibold'
-                  : 'si-chip-inactive'
-              }`}
-            >
-              {chip.label}
-            </button>
-          ))}
+        {/* Single-line Horizontal Filter Bar */}
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar pb-3 border-b border-slate-200/80 dark:border-zinc-800/80">
+          {filterOptions.map(option => {
+            const isActive = activeFilter === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => handleSelectFilter(option.id)}
+                className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
+                  isActive
+                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white font-semibold'
+                    : 'bg-slate-100/80 dark:bg-zinc-900 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-zinc-800 hover:bg-slate-200/70 dark:hover:bg-zinc-800 font-medium'
+                }`}
+              >
+                {option.label}
+              </button>
+            );
+          })}
         </div>
-
       </div>
 
-      {/* ========================================================================= */}
-      {/* 3. SUBSCRIPTIONS VIDEO FEED                                               */}
-      {/* ========================================================================= */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-3">
-        
-        {/* Filter Fallback Informational Banner (Preventing Empty Frustration) */}
-        {hasFilterFallback && !isFilterSwitching && (
-          <div className="mb-5 p-3.5 bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-900/60 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-xs animate-in fade-in">
-            <div className="flex items-center gap-2.5 text-blue-900 dark:text-blue-200">
-              <Sparkles className="w-4 h-4 text-[#065fd4] dark:text-[#3ea6ff] shrink-0" />
-              <span>
-                {isHindi 
-                  ? `इस फ़िल्टर के लिए कोई वीडियो नहीं मिला। आपके द्वारा फ़ॉलो किए गए चैनलों के हालिया वीडियो दिखाए जा रहे हैं:`
-                  : `No uploads matched '${fallbackFilterName}'. Showing latest videos from creators you follow:`}
-              </span>
-            </div>
+      {/* ===================================================================== */}
+      {/* 3. VIDEO FEED                                                         */}
+      {/* ===================================================================== */}
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 pt-5">
+        {hasFilterFallback && (
+          <div className="mb-5 px-4 py-3 bg-slate-50 dark:bg-[#161618] border border-slate-200 dark:border-zinc-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+            <span className="text-slate-600 dark:text-slate-300">
+              {isHindi
+                ? 'इस फ़िल्टर के लिए कोई नया वीडियो नहीं मिला। फ़ॉलो किए गए क्रिएटर्स के हालिया वीडियो दिखाए जा रहे हैं।'
+                : `No matches for "${fallbackFilterName}". Showing all recent uploads from creators you follow.`}
+            </span>
             <button
               type="button"
               onClick={() => handleSelectFilter('all')}
-              className="self-start sm:self-auto px-3.5 py-1 rounded-full bg-[#065fd4] hover:bg-[#054fb1] text-white font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+              className="self-start sm:self-auto px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-semibold cursor-pointer whitespace-nowrap"
             >
-              {isHindi ? 'सभी देखें' : 'View All'}
+              {isHindi ? 'सभी देखें' : 'Reset filter'}
             </button>
           </div>
         )}
 
-        {/* LOADING & SKELETON STATE */}
         {isInitialLoading && scopedVideos.length === 0 ? (
-          viewMode === 'list' ? <SubscriptionsListSkeleton /> : <SubscriptionsGridSkeleton />
-        ) : isFilterSwitching ? (
-          viewMode === 'list' ? <SubscriptionsListSkeleton /> : <SubscriptionsGridSkeleton />
+          viewMode === 'list' ? <FollowingListSkeleton /> : <FollowingGridSkeleton />
         ) : filteredVideos.length === 0 ? (
-          /* Real Empty State (Only if genuinely no videos exist for followed creators) */
-          <div className="py-20 text-center bg-white dark:bg-[#181818] rounded-2xl border border-slate-200 dark:border-slate-800 p-8 space-y-3">
-            <Users className="w-10 h-10 text-slate-400 mx-auto" />
-            <h3 className="text-base font-bold text-slate-800 dark:text-slate-200">
-              {isHindi ? 'कोई वीडियो नहीं मिला' : 'No videos found'}
+          <div className="py-16 text-center bg-slate-50/70 dark:bg-[#161618] rounded-2xl border border-slate-200 dark:border-zinc-800 px-6 space-y-3">
+            <Users className="w-8 h-8 text-slate-400 mx-auto" />
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+              {isHindi ? 'कोई वीडियो उपलब्ध नहीं है' : 'No videos yet'}
             </h3>
-            <p className="text-xs text-slate-500 max-w-sm mx-auto">
-              {selectedCreator 
-                ? (isHindi ? `${selectedCreator.creatorDisplayName || selectedCreator.creatorUsername} ने अभी तक कोई वीडियो अपलोड नहीं किया है।` : `No videos uploaded yet by this creator.`)
-                : (isHindi ? 'आपके द्वारा फ़ॉलो किए गए क्रिएटर्स ने अभी कोई वीडियो प्रकाशित नहीं किया है।' : 'Creators you follow haven’t uploaded any videos yet.')}
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+              {selectedCreator
+                ? (isHindi
+                    ? `${selectedCreator.creatorDisplayName || selectedCreator.creatorUsername} ने अभी तक कोई वीडियो अपलोड नहीं किया है।`
+                    : `${selectedCreator.creatorDisplayName || selectedCreator.creatorUsername} hasn't posted any videos yet.`)
+                : (isHindi
+                    ? 'आपके द्वारा फ़ॉलो किए गए क्रिएटर्स ने अभी कोई वीडियो प्रकाशित नहीं किया है।'
+                    : "Creators you follow haven't published any videos yet.")}
             </p>
-            <div className="pt-2 flex justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedCreatorId(null);
-                  setActiveFilter('all');
-                }}
-                className="px-4 py-2 text-xs font-semibold rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
-              >
-                {isHindi ? 'सभी देखें' : 'Reset filter'}
-              </button>
+            <div className="pt-2 flex flex-wrap justify-center gap-2.5">
+              {(selectedCreator || activeFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCreatorId(null);
+                    setActiveFilter('all');
+                  }}
+                  className="min-h-[40px] px-4 text-xs font-semibold rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  {isHindi ? 'फ़िल्टर रीसेट करें' : 'Show all following'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => navigate('trending')}
-                className="px-4 py-2 text-xs font-semibold rounded-full bg-[#065fd4] hover:bg-[#054fb1] text-white transition-colors cursor-pointer"
+                className="min-h-[40px] px-4 text-xs font-semibold rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-slate-200 cursor-pointer"
               >
-                {isHindi ? 'ट्रेंडिंग वीडियो खोजें' : 'Explore Trending'}
+                {isHindi ? 'ट्रेंडिंग देखें' : 'Explore Trending'}
               </button>
             </div>
           </div>
         ) : chronologicalGroups ? (
-          /* ======================================================================= */
-          /* CHRONOLOGICAL SECTIONS (YouTube Style: Today, Yesterday, This Week...)  */
-          /* ======================================================================= */
           <div className="space-y-8">
-            {chronologicalGroups.map((group) => (
+            {chronologicalGroups.map(group => (
               <section key={group.key} className="space-y-4">
-                <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800/80 pb-2">
-                  <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+                <div className="flex items-baseline justify-between border-b border-slate-200/80 dark:border-zinc-800/80 pb-2">
+                  <h2 className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white">
                     {group.title}
                   </h2>
-                  <span className="text-xs text-slate-400 font-medium">
-                    ({group.videos.length})
+                  <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    {group.videos.length} {isHindi ? 'वीडियो' : group.videos.length === 1 ? 'video' : 'videos'}
                   </span>
                 </div>
 
                 {viewMode === 'list' ? (
-                  /* YouTube List View */
-                  <div className="space-y-4">
-                    {group.videos.map((video) => {
-                      const watchUrl = `#/watch/${video.videoId}`;
-                      const creatorUrl = `/#/@${video.creatorUsername || video.creatorId}`;
-                      return (
-                        <div
-                          key={video.videoId}
-                          className="bg-white dark:bg-[#181818] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row gap-4 hover:border-slate-300 dark:hover:border-slate-700 transition-all group shadow-xs"
-                        >
-                          {/* Thumbnail */}
-                          <a
-                            href={watchUrl}
-                            draggable={true}
-                            title={video.title}
-                            onClick={(e) => {
-                              if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                              e.preventDefault();
-                              navigate('watch', video.videoId);
-                            }}
-                            className="relative w-full sm:w-64 aspect-video bg-slate-900 rounded-xl overflow-hidden shrink-0 cursor-pointer block"
-                          >
-                            <img
-                              src={video.thumbnailUrl}
-                              alt={video.title}
-                              draggable={false}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 pointer-events-none select-none"
-                              loading="lazy"
-                            />
-                            <span className="absolute bottom-1.5 right-1.5 bg-black/85 text-white text-[11px] font-bold px-1.5 py-0.5 rounded pointer-events-none">
-                              {formatDuration(video.duration || 0)}
-                            </span>
-                          </a>
-
-                          {/* Video Info */}
-                          <div className="flex-1 min-w-0 space-y-1.5">
-                            <a
-                              href={watchUrl}
-                              draggable={true}
-                              title={video.title}
-                              onClick={(e) => {
-                                if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                                e.preventDefault();
-                                navigate('watch', video.videoId);
-                              }}
-                              className="block text-sm sm:text-base font-bold text-slate-900 dark:text-white line-clamp-2 group-hover:text-[#065fd4] dark:group-hover:text-[#3ea6ff] transition-colors leading-snug cursor-pointer"
-                            >
-                              {video.title}
-                            </a>
-
-                            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                              <span>{formatViews(video.viewsCount || 0)} {isHindi ? 'व्यूज' : 'views'}</span>
-                              <span>•</span>
-                              <span>{formatTimeAgo(video.createdAt)}</span>
-                            </div>
-
-                            <div className="flex items-center gap-2 pt-1">
-                              <a
-                                href={creatorUrl}
-                                onClick={(e) => {
-                                  if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                                  e.preventDefault();
-                                  navigate('creator', video.creatorUsername || video.creatorId);
-                                }}
-                                className="flex items-center gap-2 group/creator cursor-pointer"
-                              >
-                                <UserAvatar
-                                  uid={video.creatorId}
-                                  fallbackPhotoURL={video.creatorPhotoURL}
-                                  fallbackDisplayName={video.creatorDisplayName}
-                                  size="sm"
-                                  className="w-6 h-6"
-                                />
-                                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 group-hover/creator:text-blue-600 dark:group-hover/creator:text-blue-400">
-                                  {video.creatorDisplayName || video.creatorUsername}
-                                </span>
-                              </a>
-                            </div>
-
-                            {video.description && (
-                              <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 pt-1 leading-relaxed hidden sm:block">
-                                {video.description}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+                  <div className="space-y-3">
+                    {group.videos.map(renderListVideoRow)}
                   </div>
                 ) : (
-                  /* YouTube Grid View */
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-                    {group.videos.map((video) => (
-                      <VideoCard key={video.videoId} video={video} hideNotInterested={true} />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-5 gap-y-6">
+                    {group.videos.map(video => (
+                      <VideoCard key={video.videoId} video={video} hideNotInterested />
                     ))}
                   </div>
                 )}
               </section>
             ))}
           </div>
+        ) : viewMode === 'list' ? (
+          <div className="space-y-3">
+            {filteredVideos.map(renderListVideoRow)}
+          </div>
         ) : (
-          /* Single Creator or Filter View (Unsectioned Grid or List) */
-          viewMode === 'list' ? (
-            <div className="space-y-4">
-              {filteredVideos.map((video) => {
-                const watchUrl = `#/watch/${video.videoId}`;
-                const creatorUrl = `/#/@${video.creatorUsername || video.creatorId}`;
-                return (
-                  <div
-                    key={video.videoId}
-                    className="bg-white dark:bg-[#181818] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row gap-4 hover:border-slate-300 dark:hover:border-slate-700 transition-all group shadow-xs"
-                  >
-                    {/* Thumbnail */}
-                    <a
-                      href={watchUrl}
-                      draggable={true}
-                      title={video.title}
-                      onClick={(e) => {
-                        if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                        e.preventDefault();
-                        navigate('watch', video.videoId);
-                      }}
-                      className="relative w-full sm:w-64 aspect-video bg-slate-900 rounded-xl overflow-hidden shrink-0 cursor-pointer block"
-                    >
-                      <img
-                        src={video.thumbnailUrl}
-                        alt={video.title}
-                        draggable={false}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 pointer-events-none select-none"
-                        loading="lazy"
-                      />
-                      <span className="absolute bottom-1.5 right-1.5 bg-black/85 text-white text-[11px] font-bold px-1.5 py-0.5 rounded pointer-events-none">
-                        {formatDuration(video.duration || 0)}
-                      </span>
-                    </a>
-
-                    {/* Video Info */}
-                    <div className="flex-1 min-w-0 space-y-1.5">
-                      <a
-                        href={watchUrl}
-                        draggable={true}
-                        title={video.title}
-                        onClick={(e) => {
-                          if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                          e.preventDefault();
-                          navigate('watch', video.videoId);
-                        }}
-                        className="block text-sm sm:text-base font-bold text-slate-900 dark:text-white line-clamp-2 group-hover:text-[#065fd4] dark:group-hover:text-[#3ea6ff] transition-colors leading-snug cursor-pointer"
-                      >
-                        {video.title}
-                      </a>
-
-                      <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                        <span>{formatViews(video.viewsCount || 0)} {isHindi ? 'व्यूज' : 'views'}</span>
-                        <span>•</span>
-                        <span>{formatTimeAgo(video.createdAt)}</span>
-                      </div>
-
-                      <div className="flex items-center gap-2 pt-1">
-                        <a
-                          href={creatorUrl}
-                          onClick={(e) => {
-                            if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                            e.preventDefault();
-                            navigate('creator', video.creatorUsername || video.creatorId);
-                          }}
-                          className="flex items-center gap-2 group/creator cursor-pointer"
-                        >
-                          <UserAvatar
-                            uid={video.creatorId}
-                            fallbackPhotoURL={video.creatorPhotoURL}
-                            fallbackDisplayName={video.creatorDisplayName}
-                            size="sm"
-                            className="w-6 h-6"
-                          />
-                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 group-hover/creator:text-blue-600 dark:group-hover/creator:text-blue-400">
-                            {video.creatorDisplayName || video.creatorUsername}
-                          </span>
-                        </a>
-                      </div>
-
-                      {video.description && (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 pt-1 leading-relaxed hidden sm:block">
-                          {video.description}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-              {filteredVideos.map((video) => (
-                <VideoCard key={video.videoId} video={video} hideNotInterested={true} />
-              ))}
-            </div>
-          )
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-5 gap-y-6">
+            {filteredVideos.map(video => (
+              <VideoCard key={video.videoId} video={video} hideNotInterested />
+            ))}
+          </div>
         )}
-
       </div>
 
-      {/* ========================================================================= */}
-      {/* 4. YOUTUBE "MANAGE CHANNELS" MODAL (Notifications & Unsubscribe)          */}
-      {/* ========================================================================= */}
+      {/* ===================================================================== */}
+      {/* 4. MANAGE FOLLOWING MODAL / MOBILE SHEET                              */}
+      {/* ===================================================================== */}
       {showManageModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white dark:bg-[#1e1f20] rounded-[28px] max-w-xl w-full p-6 space-y-4 border border-slate-200 dark:border-slate-800 shadow-2xl max-h-[85vh] flex flex-col">
-            
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 shrink-0">
-              <div className="space-y-0.5">
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Users className="w-5 h-5 text-[#065fd4] dark:text-[#3ea6ff]" />
-                  <span>{isHindi ? 'फ़ॉलो किए गए चैनल प्रबंधित करें' : 'Manage Following'}</span>
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-xs"
+          onClick={() => {
+            setShowManageModal(false);
+            setActiveBellDropdownId(null);
+          }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            className="bg-white dark:bg-[#161618] rounded-t-2xl sm:rounded-2xl max-w-lg w-full border border-slate-200 dark:border-zinc-800 shadow-2xl max-h-[85vh] flex flex-col overflow-hidden"
+          >
+            {/* Mobile Sheet Handle */}
+            <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
+              <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-zinc-700" />
+            </div>
+
+            {/* Header */}
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-3 shrink-0">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  {isHindi ? 'फ़ॉलोइंग प्रबंधित करें' : 'Manage Following'}
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {followedCreators.length} {isHindi ? 'क्रिएटर्स फ़ॉलो किए गए हैं' : 'creators followed'}
+                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  {followedCreators.length} {isHindi ? 'क्रिएटर्स' : followedCreators.length === 1 ? 'creator' : 'creators'}
                 </p>
               </div>
 
@@ -1020,156 +1005,183 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
                   setShowManageModal(false);
                   setActiveBellDropdownId(null);
                 }}
-                className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                aria-label={isHindi ? 'बंद करें' : 'Close'}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Channels List */}
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 pr-1">
-              {followedCreators.map((creator) => {
-                const bellState = bellPreferences[creator.creatorId] || 'personalized';
-                const isBellOpen = activeBellDropdownId === creator.creatorId;
+            {/* Search filter for long following lists */}
+            {followedCreators.length > 5 && (
+              <div className="px-5 py-2.5 border-b border-slate-100 dark:border-zinc-800/80 shrink-0">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={manageQuery}
+                    onChange={e => setManageQuery(e.target.value)}
+                    placeholder={isHindi ? 'क्रिएटर खोजें...' : 'Search followed creators...'}
+                    className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-lg bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+            )}
 
-                return (
-                  <div
-                    key={creator.creatorId}
-                    className="py-3.5 flex items-center justify-between gap-3"
-                  >
-                    {/* Left: Avatar + Names */}
-                    <div 
-                      onClick={() => {
-                        setShowManageModal(false);
-                        navigate('creator', creator.creatorUsername || creator.creatorId);
-                      }}
-                      className="flex items-center gap-3 min-w-0 cursor-pointer group"
+            {/* Creators List */}
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-zinc-800/80 px-5">
+              {filteredManageCreators.length === 0 ? (
+                <p className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+                  {isHindi ? 'कोई क्रिएटर नहीं मिला।' : 'No matching creators found.'}
+                </p>
+              ) : (
+                filteredManageCreators.map(creator => {
+                  const bellState = bellPreferences[creator.creatorId] || 'personalized';
+                  const isBellOpen = activeBellDropdownId === creator.creatorId;
+                  const displayName = creator.creatorDisplayName || creator.creatorUsername || 'Creator';
+
+                  return (
+                    <div
+                      key={creator.creatorId}
+                      className="py-3 flex items-center justify-between gap-3"
                     >
-                      <UserAvatar
-                        uid={creator.creatorId}
-                        fallbackPhotoURL={creator.creatorPhotoURL}
-                        fallbackDisplayName={creator.creatorDisplayName || creator.creatorUsername}
-                        size="md"
-                        className="w-10 h-10 shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-[#065fd4] dark:group-hover:text-[#3ea6ff] truncate">
-                          {creator.creatorDisplayName || creator.creatorUsername}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowManageModal(false);
+                          navigate('creator', creator.creatorUsername || creator.creatorId);
+                        }}
+                        className="flex items-center gap-3 min-w-0 text-left cursor-pointer group flex-1"
+                      >
+                        <UserAvatar
+                          uid={creator.creatorId}
+                          fallbackPhotoURL={creator.creatorPhotoURL}
+                          fallbackDisplayName={displayName}
+                          size="md"
+                          className="w-10 h-10 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate">
+                            {displayName}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            @{creator.creatorUsername || 'creator'}
+                          </div>
                         </div>
-                        <div className="text-xs text-slate-500 truncate">
-                          @{creator.creatorUsername || 'creator'}
-                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0 relative">
+                        <button
+                          type="button"
+                          onClick={() => setActiveBellDropdownId(isBellOpen ? null : creator.creatorId)}
+                          title={
+                            bellState === 'all'
+                              ? (isHindi ? 'सभी सूचनाएं' : 'All notifications')
+                              : bellState === 'none'
+                                ? (isHindi ? 'बंद' : 'Notifications muted')
+                                : (isHindi ? 'निजीकृत' : 'Personalized')
+                          }
+                          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                        >
+                          {bellState === 'all' ? (
+                            <BellRing className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                          ) : bellState === 'none' ? (
+                            <BellOff className="w-4 h-4 text-slate-400" />
+                          ) : (
+                            <Bell className="w-4 h-4" />
+                          )}
+                        </button>
+
+                        {isBellOpen && (
+                          <div className="absolute right-24 top-11 w-44 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-xl shadow-xl p-1 z-50">
+                            <button
+                              type="button"
+                              onClick={() => handleSetBell(creator.creatorId, 'all')}
+                              className="w-full px-3 py-2 text-left text-xs font-medium rounded-lg flex items-center justify-between hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-800 dark:text-slate-200 cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2">
+                                <BellRing className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                                {isHindi ? 'सभी सूचनाएं' : 'All'}
+                              </span>
+                              {bellState === 'all' && <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleSetBell(creator.creatorId, 'personalized')}
+                              className="w-full px-3 py-2 text-left text-xs font-medium rounded-lg flex items-center justify-between hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-800 dark:text-slate-200 cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2">
+                                <Bell className="w-3.5 h-3.5" />
+                                {isHindi ? 'निजीकृत' : 'Personalized'}
+                              </span>
+                              {bellState === 'personalized' && <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleSetBell(creator.creatorId, 'none')}
+                              className="w-full px-3 py-2 text-left text-xs font-medium rounded-lg flex items-center justify-between hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-800 dark:text-slate-200 cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2">
+                                <BellOff className="w-3.5 h-3.5 text-slate-400" />
+                                {isHindi ? 'बंद' : 'Muted'}
+                              </span>
+                              {bellState === 'none' && <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />}
+                            </button>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={unsubscribingId === creator.creatorId}
+                          onClick={() => handleUnsubscribe(creator.creatorId, displayName)}
+                          className="min-h-[36px] px-3.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-[#f8fafc] hover:bg-rose-50 hover:border-rose-200 hover:text-rose-600 dark:bg-zinc-900 dark:hover:bg-rose-950/40 dark:hover:border-rose-900 dark:hover:text-rose-400 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer group/btn"
+                        >
+                          {unsubscribingId === creator.creatorId ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <>
+                              <span className="group-hover/btn:hidden">{isHindi ? 'फ़ॉलोइंग' : 'Following'}</span>
+                              <span className="hidden group-hover/btn:inline">{isHindi ? 'अनफ़ॉलो' : 'Unfollow'}</span>
+                            </>
+                          )}
+                        </button>
                       </div>
                     </div>
-
-                    {/* Right: Notification Bell Dropdown + Subscribed Button */}
-                    <div className="flex items-center gap-2 shrink-0 relative">
-                      
-                      {/* Bell Button */}
-                      <button
-                        type="button"
-                        onClick={() => setActiveBellDropdownId(isBellOpen ? null : creator.creatorId)}
-                        title={
-                          bellState === 'all'
-                            ? (isHindi ? 'सभी सूचनाएं' : 'All notifications')
-                            : bellState === 'none'
-                            ? (isHindi ? 'कोई नहीं' : 'None')
-                            : (isHindi ? 'निजीकृत' : 'Personalized')
-                        }
-                        className="p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors cursor-pointer"
-                      >
-                        {bellState === 'all' ? (
-                          <BellRing className="w-4 h-4 text-[#065fd4] dark:text-[#3ea6ff]" />
-                        ) : bellState === 'none' ? (
-                          <BellOff className="w-4 h-4 text-slate-400" />
-                        ) : (
-                          <Bell className="w-4 h-4" />
-                        )}
-                      </button>
-
-                      {/* Bell Dropdown Menu */}
-                      {isBellOpen && (
-                        <div className="absolute right-24 top-10 w-44 bg-white dark:bg-[#252525] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl p-1.5 z-50 animate-in zoom-in-95">
-                          <button
-                            type="button"
-                            onClick={() => handleSetBell(creator.creatorId, 'all')}
-                            className="w-full px-3 py-2 text-left text-xs font-semibold rounded-xl flex items-center justify-between hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer"
-                          >
-                            <span className="flex items-center gap-2">
-                              <BellRing className="w-3.5 h-3.5 text-[#065fd4]" />
-                              {isHindi ? 'सभी सूचनाएं' : 'All'}
-                            </span>
-                            {bellState === 'all' && <Check className="w-3.5 h-3.5 text-[#065fd4]" />}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleSetBell(creator.creatorId, 'personalized')}
-                            className="w-full px-3 py-2 text-left text-xs font-semibold rounded-xl flex items-center justify-between hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer"
-                          >
-                            <span className="flex items-center gap-2">
-                              <Bell className="w-3.5 h-3.5" />
-                              {isHindi ? 'निजीकृत' : 'Personalized'}
-                            </span>
-                            {bellState === 'personalized' && <Check className="w-3.5 h-3.5 text-[#065fd4]" />}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleSetBell(creator.creatorId, 'none')}
-                            className="w-full px-3 py-2 text-left text-xs font-semibold rounded-xl flex items-center justify-between hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer"
-                          >
-                            <span className="flex items-center gap-2">
-                              <BellOff className="w-3.5 h-3.5 text-slate-400" />
-                              {isHindi ? 'बंद' : 'None'}
-                            </span>
-                            {bellState === 'none' && <Check className="w-3.5 h-3.5 text-[#065fd4]" />}
-                          </button>
-                        </div>
-                      )}
-
-                      {/* Subscribed / Unsubscribe Button */}
-                      <button
-                        type="button"
-                        disabled={unsubscribingId === creator.creatorId}
-                        onClick={() => handleUnsubscribe(creator.creatorId, creator.creatorDisplayName || creator.creatorUsername || 'Creator')}
-                        className="h-8 px-3.5 rounded-full bg-slate-100 hover:bg-rose-50 hover:text-rose-600 dark:bg-[#272727] dark:hover:bg-rose-950/40 dark:hover:text-rose-400 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer group/btn"
-                      >
-                        {unsubscribingId === creator.creatorId ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <>
-                            <span className="group-hover/btn:hidden">{isHindi ? 'फ़ॉलो कर रहे हैं' : 'Following'}</span>
-                            <span className="hidden group-hover/btn:inline">{isHindi ? 'अनफ़ॉलो करें' : 'Unfollow'}</span>
-                          </>
-                        )}
-                      </button>
-
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
 
-            {/* Modal Bottom Done Button */}
-            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex justify-end shrink-0">
+            {/* Footer */}
+            <div className="px-5 py-3 border-t border-slate-200 dark:border-zinc-800 flex items-center justify-between shrink-0 bg-slate-50/70 dark:bg-zinc-900/40">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowManageModal(false);
+                  navigate('trending');
+                }}
+                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>{isHindi ? 'नए क्रिएटर्स खोजें' : 'Find more creators'}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
                   setShowManageModal(false);
                   setActiveBellDropdownId(null);
                 }}
-                className="h-9 px-6 bg-[#065fd4] hover:bg-[#054fb1] text-white text-xs font-semibold rounded-full cursor-pointer transition-colors"
+                className="min-h-[38px] px-5 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 text-xs font-semibold rounded-xl cursor-pointer transition-colors"
               >
                 {isHindi ? 'पूर्ण' : 'Done'}
               </button>
             </div>
-
           </div>
         </div>
       )}
-
     </div>
   );
 };
-

@@ -671,7 +671,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   ]);
 
   // Load selected/recorded video into Editor
-  const handleLoadedVideo = (blob: Blob, file: File, recordedDuration?: number) => {
+  const handleLoadedVideo = (blob: Blob, _file: File, recordedDuration?: number, isFromGallery = false) => {
     setPublishError(null);
     const url = URL.createObjectURL(blob);
     setManagedPreviewUrl(url);
@@ -700,7 +700,9 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
 
     tempVideo.onloadedmetadata = () => {
       if (tempVideo.videoWidth > 0 && tempVideo.videoHeight > 0) {
-        setIsSourcePortrait916(tempVideo.videoWidth / tempVideo.videoHeight <= 0.68);
+        const isPortrait916 = tempVideo.videoWidth / tempVideo.videoHeight <= 0.68;
+        setIsSourcePortrait916(isPortrait916);
+        setFitMode(isPortrait916 && !isFromGallery ? 'cover' : 'contain');
       }
 
       if (!applyDuration(tempVideo.duration)) {
@@ -749,7 +751,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     };
 
     setPlaybackSpeed(recordingSpeed === 3 ? 2 : recordingSpeed);
-    setFitMode('cover');
+    setFitMode(isFromGallery ? 'contain' : 'cover');
     setEditTab(typeof window !== 'undefined' && window.innerWidth >= 768 ? 'trim' : 'none');
     setIsVideoPlaying(true);
     setPhase('edit');
@@ -1004,7 +1006,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     setRecordedNeedsMirror(false);
     setVideoFile(file);
     setRecordedBlob(file);
-    handleLoadedVideo(file, file);
+    handleLoadedVideo(file, file, undefined, true);
     e.target.value = '';
   };
 
@@ -2733,7 +2735,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                     <img
                       src={thumbnailPreviewUrl}
                       alt="Thumbnail Preview"
-                      className="w-full h-full object-cover"
+                      className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'}`}
                     />
                   ) : (
                     <div className="w-full h-full flex flex-col items-center justify-center text-slate-400">
@@ -3027,7 +3029,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 <img
                   src={thumbnailPreviewUrl}
                   alt="Scrubbed frame"
-                  className="w-full h-full object-cover"
+                  className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'}`}
                 />
               )}
             </div>

@@ -3,11 +3,9 @@ import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { userService } from '../services/userService';
 import { videoService } from '../services/videoService';
-import { getInitials, formatDuration, formatTimeAgo, formatViews } from '../utils/videoUtils';
 import { UserAvatar } from '../components/UserAvatar';
 import { 
   ArrowLeft,
-  Settings as SettingsIcon,
   Sun,
   User, 
   Image as ImageIcon,
@@ -29,24 +27,12 @@ import {
   ChevronRight,
   Upload, 
   CheckCircle2, 
-  Sparkles, 
-  Gift,
   MessageSquare,
-  ThumbsUp,
-  ThumbsDown,
-  Eye,
   Film,
   HelpCircle,
   Smartphone,
   Download,
-  Share2,
-  Copy,
   ExternalLink,
-  QrCode,
-  FileDown,
-  CheckCircle,
-  HardDrive,
-  Terminal,
   AlertCircle,
   Lock,
   RefreshCw
@@ -992,23 +978,23 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
 
   const menuGroups: SettingsGroup[] = [
     {
-      category: isHindi ? 'खाता (Account)' : 'ACCOUNT',
+      category: isHindi ? 'खाता' : 'Account',
       items: [
         { id: 'general', label: isHindi ? 'सामान्य सेटिंग्स' : 'General', icon: Sun },
         { id: 'appearance', label: isHindi ? 'दिखावट' : 'Appearance', icon: Sun, mobileOnly: true },
         { id: 'profile', label: isHindi ? 'प्रोफ़ाइल संपादित करें' : 'Edit profile', icon: User },
         { id: 'privacy', label: isHindi ? 'गोपनीयता' : 'Privacy', icon: Shield },
-        { id: 'language', label: isHindi ? 'भाषा (Language)' : 'Language', icon: Globe, badge: isHindi ? 'हिंदी' : 'English', badgeType: 'blue' },
+        { id: 'language', label: isHindi ? 'भाषा' : 'Language', icon: Globe, badge: isHindi ? 'हिंदी' : 'English', badgeType: 'blue' },
       ]
     },
     {
-      category: isHindi ? 'सुरक्षा (Security)' : 'SECURITY',
+      category: isHindi ? 'सुरक्षा' : 'Security',
       items: [
         { id: 'password', label: isHindi ? 'पासवर्ड बदलें' : 'Password', icon: Key },
       ]
     },
     {
-      category: isHindi ? 'कमाई (Earnings)' : 'EARNINGS',
+      category: isHindi ? 'कमाई' : 'Earnings',
       items: [
         { id: 'monetization', label: isHindi ? 'मोनेटाइजेशन' : 'Monetization', icon: DollarSign, badge: isChannelMonetized ? (isHindi ? 'सक्रिय' : 'Active') : undefined, badgeType: 'amber' },
         { id: 'wallet', label: isHindi ? 'वॉलेट' : 'Wallet', icon: Wallet, badge: `₹${displayWallet.toFixed(2)}`, badgeType: 'blue' },
@@ -1028,7 +1014,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
       ]
     },
     {
-      category: isHindi ? 'ऐप व टूल्स (App & Tools)' : 'APP & TOOLS',
+      category: isHindi ? 'ऐप व टूल्स' : 'App & Tools',
       items: [
         { id: 'app_download', label: isHindi ? 'ऐप डाउनलोड करें (APK)' : 'Download App (APK)', icon: Smartphone, badge: 'APK', badgeType: 'blue' },
         { id: 'creator_studio_nav', label: isHindi ? 'क्रिएटर स्टूडियो' : 'Creator Studio', icon: Film, isExternalRoute: true, route: 'studio', badge: isHindi ? 'स्टूडियो' : 'Studio', badgeType: 'blue' },
@@ -1038,7 +1024,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
       ]
     },
     {
-      category: isHindi ? 'डेटा (Data)' : 'DATA',
+      category: isHindi ? 'डेटा' : 'Data',
       items: [
         { id: 'my_info', label: isHindi ? 'मेरी जानकारी' : 'My Information', icon: Info },
         { id: 'delete_account', label: isHindi ? 'खाता हटाएं' : 'Delete account', icon: Trash2, isDanger: true },
@@ -1058,42 +1044,68 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4.5rem)] bg-[#F1F4F9] dark:bg-[#0B1120] text-[#0F172A] dark:text-[#F8FAFC] p-4 sm:p-6 md:p-8 font-sans antialiased transition-colors">
+    <div className="min-h-[calc(100vh-4.5rem)] bg-slate-50/70 dark:bg-[#0b0d10] text-slate-900 dark:text-slate-100 px-3 py-4 sm:px-6 sm:py-6 md:px-8 antialiased transition-colors pb-24 md:pb-12">
       
       {/* Hidden File Inputs */}
       <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarFileSelect} />
       <input ref={bannerInputRef} type="file" accept="image/*" className="hidden" onChange={handleBannerFileSelect} />
 
-      {/* Main Two-Card Layout matching user screenshot */}
-      <div className="max-w-6xl mx-auto flex flex-col lg:flex-row items-start gap-6">
+      <div className="max-w-6xl mx-auto flex flex-col lg:flex-row items-start gap-5">
         
         {/* ======================================================== */}
-        {/* LEFT CARD: SETTINGS MENU                                */}
-        {/* Visible on desktop, or on mobile when mobileView==='menu'*/}
+        {/* LEFT SIDEBAR: SETTINGS NAVIGATION                        */}
         {/* ======================================================== */}
-        <div className={`w-full lg:w-72 xl:w-80 shrink-0 bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 shadow-xs ${
+        <aside className={`w-full lg:w-64 xl:w-72 shrink-0 bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 ${
           mobileView === 'content' ? 'hidden lg:block' : 'block'
         }`}>
           
           {/* Header with Back Arrow and Title */}
-          <div className="flex items-center gap-3.5 pb-4 mb-2">
+          <div className="flex items-center gap-2.5 pb-3 border-b border-slate-200 dark:border-slate-800">
             <button
+              type="button"
               onClick={() => navigate('home')}
-              className="w-9 h-9 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center transition-all cursor-pointer shrink-0"
+              className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer shrink-0"
               title={isHindi ? 'वापस' : 'Back'}
+              aria-label={isHindi ? 'वापस' : 'Back'}
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white">
+            <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white">
               {isHindi ? 'सेटिंग्स' : 'Settings'}
             </h1>
           </div>
 
+          {/* Account Summary Strip */}
+          {currentUser && (
+            <button
+              type="button"
+              onClick={() => handleSelectTab('profile')}
+              className="w-full mt-2.5 mb-1 px-2.5 py-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+            >
+              <UserAvatar
+                uid={currentUser.uid}
+                fallbackPhotoURL={photoURL}
+                fallbackDisplayName={displayName || username || 'User'}
+                size="sm"
+                className="w-8 h-8 min-w-[32px] min-h-[32px] shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                  {displayName || username || (isHindi ? 'चैनल' : 'Account')}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  @{username || 'user'}
+                </p>
+              </div>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            </button>
+          )}
+
           {/* Categorized Menu Groups */}
-          <div className="space-y-5">
+          <nav className="mt-2 space-y-4" aria-label={isHindi ? 'सेटिंग्स मेनू' : 'Settings navigation'}>
             {menuGroups.map((group, gIdx) => (
-              <div key={gIdx} className="space-y-1">
-                <span className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-400 px-3 pb-1">
+              <div key={gIdx} className="space-y-0.5">
+                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-2.5 pb-1">
                   {group.category}
                 </span>
 
@@ -1104,34 +1116,37 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
 
                     return (
                       <button
+                        type="button"
                         key={item.id}
                         onClick={() => handleSelectTab(item)}
-                        className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm transition-all cursor-pointer group ${item.mobileOnly ? 'md:hidden' : ''} ${
+                        className={`w-full min-h-[38px] flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer ${item.mobileOnly ? 'md:hidden' : ''} ${
                           isActive
-                            ? 'bg-blue-50 dark:bg-blue-950/60 text-[#2563EB] dark:text-blue-400 font-bold'
+                            ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#065fd4] dark:text-blue-400 font-semibold'
                             : item.isDanger
-                            ? 'text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-semibold'
-                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60 font-semibold'
+                            ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-medium'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 font-medium'
                         }`}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <Icon className={`w-4 h-4 shrink-0 stroke-[2.2] ${
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Icon className={`w-4 h-4 shrink-0 ${
                             isActive
-                              ? 'text-[#2563EB] dark:text-blue-400'
+                              ? 'text-[#065fd4] dark:text-blue-400'
                               : item.isDanger
-                              ? 'text-rose-600'
-                              : 'text-slate-400 dark:text-slate-400'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-slate-400 dark:text-slate-500'
                           }`} />
                           <span className="truncate">{item.label}</span>
                         </div>
 
                         {item.badge && (
-                          <span className={`px-2 py-0.5 rounded-lg text-[11px] font-bold font-mono shrink-0 ml-2 ${
+                          <span className={`text-[11px] font-medium tabular-nums shrink-0 ml-2 ${
                             item.badgeType === 'amber'
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                              ? 'text-amber-600 dark:text-amber-400'
                               : item.badgeType === 'rose'
-                              ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                              : 'bg-blue-50 text-[#2563EB] dark:bg-blue-950/70 dark:text-blue-300'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : isActive
+                              ? 'text-[#065fd4] dark:text-blue-400'
+                              : 'text-slate-400 dark:text-slate-500'
                           }`}>
                             {item.badge}
                           </span>
@@ -1142,23 +1157,23 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                 </div>
               </div>
             ))}
-          </div>
+          </nav>
 
-        </div>
+        </aside>
 
         {/* ======================================================== */}
-        {/* RIGHT CARD: ACTIVE TAB CONTENT                          */}
-        {/* Visible on desktop, or on mobile when mobileView==='content'*/}
+        {/* RIGHT PANEL: ACTIVE TAB CONTENT                          */}
         {/* ======================================================== */}
-        <div className={`flex-1 w-full bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 sm:p-8 md:p-10 shadow-xs min-h-[560px] ${
+        <main className={`flex-1 w-full bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-7 min-h-[540px] ${
           mobileView === 'menu' ? 'hidden lg:block' : 'block'
         }`}>
           
           {/* MOBILE ONLY: Back to Settings button */}
-          <div className="lg:hidden mb-5 pb-4 border-b border-slate-100 dark:border-slate-800">
+          <div className="lg:hidden mb-4 pb-3 border-b border-slate-200 dark:border-slate-800">
             <button
+              type="button"
               onClick={() => setMobileView('menu')}
-              className="flex items-center gap-2 text-xs font-bold text-[#2563EB] hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#065fd4] dark:text-blue-400 hover:underline cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>{isHindi ? 'सेटिंग्स पर वापस जाएं' : 'Back to Settings'}</span>
@@ -1166,85 +1181,109 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           </div>
 
           {/* ====================================================== */}
-          {/* TAB 1: GENERAL SETTINGS (Exact matching user screenshot) */}
+          {/* TAB: APPEARANCE                                        */}
           {/* ====================================================== */}
           {activeTab === 'appearance' && (
-            <div className="space-y-5">
-              <div>
-                <h2 className="text-2xl font-black text-slate-900 dark:text-white">{isHindi ? 'दिखावट (थीम)' : 'Appearance'}</h2>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                  {isHindi ? 'इस डिवाइस पर SocialIndia के लिए थीम चुनें।' : 'Choose the theme for SocialIndia on this device.'}
+            <div className="space-y-6">
+              <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
+                <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+                  {isHindi ? 'दिखावट (थीम)' : 'Appearance'}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  {isHindi ? 'इस डिवाइस पर SocialIndia के लिए थीम चुनें।' : 'Choose how SocialIndia looks on this device.'}
                 </p>
               </div>
               <div className="grid gap-3 sm:grid-cols-3">
                 {([
-                  ['light', isHindi ? 'लाइट थीम' : 'Light'],
-                  ['dark', isHindi ? 'डार्क थीम' : 'Dark'],
-                  ['system', isHindi ? 'डिवाइस की सेटिंग इस्तेमाल करें' : 'Use device setting'],
-                ] as const).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setTheme(value)}
-                    aria-pressed={theme === value}
-                    className={`rounded-2xl border p-4 text-left text-sm font-bold transition-colors ${
-                      theme === value
-                        ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
-                        : 'border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+                  ['light', isHindi ? 'लाइट थीम' : 'Light', isHindi ? 'साफ़ उजला इंटरफ़ेस' : 'Clean bright workspace'],
+                  ['dark', isHindi ? 'डार्क थीम' : 'Dark', isHindi ? 'कम रोशनी के लिए आरामदायक' : 'Low-light dark surface'],
+                  ['system', isHindi ? 'डिवाइस की सेटिंग' : 'System', isHindi ? 'डिवाइस थीम के अनुसार' : 'Matches your device'],
+                ] as const).map(([value, label, desc]) => {
+                  const selected = theme === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setTheme(value)}
+                      aria-pressed={selected}
+                      className={`rounded-xl border p-4 text-left transition-colors cursor-pointer flex items-start justify-between gap-2 ${
+                        selected
+                          ? 'border-[#065fd4] bg-blue-50/70 dark:bg-blue-950/30 text-slate-900 dark:text-white'
+                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <div>
+                        <p className="text-sm font-semibold">{label}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{desc}</p>
+                      </div>
+                      <span className={`w-4 h-4 mt-0.5 rounded-full border flex items-center justify-center shrink-0 ${
+                        selected
+                          ? 'border-[#065fd4] bg-[#065fd4] text-white'
+                          : 'border-slate-300 dark:border-slate-600'
+                      }`}>
+                        {selected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
 
+          {/* ====================================================== */}
+          {/* TAB: GENERAL SETTINGS                                  */}
+          {/* ====================================================== */}
           {activeTab === 'general' && (
             <div className="space-y-6">
               
               {/* Header with Title, Subtitle, and Save Button */}
-              <div className="flex items-start justify-between gap-4 pb-6 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
                 <div>
-                  <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                    {isHindi ? 'सामान्य सेटिंग्स' : 'General Settings'}
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                    {isHindi ? 'सामान्य सेटिंग्स' : 'General'}
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    {isHindi ? 'अपने खाते की बुनियादी जानकारी प्रबंधित करें।' : 'Manage your basic account details.'}
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {isHindi ? 'अपने खाते की बुनियादी जानकारी प्रबंधित करें।' : 'Manage your basic account details and preferences.'}
                   </p>
                 </div>
 
                 <button
+                  type="button"
                   onClick={handleSaveGeneral}
                   disabled={savingStatus === 'saving'}
-                  className="px-7 py-2.5 bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-50 text-white font-bold text-xs sm:text-sm rounded-full shadow-sm transition-all cursor-pointer flex items-center gap-1.5 shrink-0 active:scale-95"
+                  className="px-4 py-2 bg-[#065fd4] hover:bg-[#0552b5] disabled:opacity-50 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 whitespace-nowrap"
                 >
                   {savingStatus === 'saving' ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <Check className="w-4 h-4 stroke-[3]" />
+                    <Check className="w-3.5 h-3.5" />
                   )}
-                  <span>{isHindi ? 'सहेजें' : 'Save'}</span>
+                  <span>{isHindi ? 'सहेजें' : 'Save changes'}</span>
                 </button>
               </div>
 
               {saveMsg && (
-                <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 text-[#2563EB] text-xs font-bold rounded-xl">
-                  {saveMsg}
+                <div className={`px-3.5 py-2.5 border text-xs font-medium rounded-lg flex items-center gap-2 ${
+                  savingStatus === 'error'
+                    ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                    : 'bg-blue-50 dark:bg-blue-950/30 border-blue-200 dark:border-blue-800 text-[#065fd4] dark:text-blue-300'
+                }`}>
+                  {savingStatus === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+                  <span>{saveMsg}</span>
                 </div>
               )}
 
-              {/* Form Fields: Grid 2 Columns */}
-              <div className="space-y-6 pt-1">
+              {/* Form Fields: 2-Column Grid */}
+              <div className="space-y-5">
                 
                 {/* Row 1: Email Address + Quick link to Channel Profile */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300 tracking-wider mb-2">
-                      {isHindi ? 'ई-मेल पता' : 'E-mail Address'}
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                      {isHindi ? 'ई-मेल पता' : 'Email address'}
                     </label>
                     <div className="relative flex items-center">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-4 pointer-events-none" />
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
                       <input
                         type="email"
                         value={email || currentUser?.email || ''}
@@ -1252,11 +1291,11 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                         disabled
                         aria-readonly="true"
                         placeholder={isHindi ? 'कोई ईमेल जुड़ा नहीं है' : 'No email linked'}
-                        className="w-full h-12 pl-11 pr-11 bg-slate-100 dark:bg-[#0F172A]/60 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs sm:text-sm font-semibold text-slate-500 dark:text-slate-400 cursor-not-allowed select-none"
+                        className="w-full h-10 pl-9 pr-9 bg-slate-50 dark:bg-[#0b0d10] border border-slate-200 dark:border-slate-700/80 rounded-lg text-sm text-slate-500 dark:text-slate-400 cursor-not-allowed select-none"
                       />
-                      <Lock className="w-4 h-4 text-slate-400 absolute right-4 pointer-events-none" />
+                      <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-3 pointer-events-none" />
                     </div>
-                    <p className="text-[11px] text-slate-400 mt-1.5 font-medium">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                       {isHindi
                         ? 'सेटिंग्स से ई-मेल पता बदला नहीं जा सकता।'
                         : 'Email address cannot be changed from Settings.'}
@@ -1264,74 +1303,73 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300 tracking-wider mb-2">
-                      {isHindi ? 'चैनल पहचान' : 'Channel Identity'}
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                      {isHindi ? 'चैनल पहचान' : 'Channel identity'}
                     </label>
                     <button
                       type="button"
                       onClick={() => setActiveTab('profile')}
-                      className="w-full h-12 px-4 bg-slate-50 dark:bg-[#0F172A] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                      className="w-full h-10 px-3 bg-white dark:bg-[#0f1115] hover:bg-slate-50 dark:hover:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-lg flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
                         <UserAvatar
                           uid={currentUser?.uid}
                           fallbackPhotoURL={photoURL}
                           fallbackDisplayName={displayName || username || 'User'}
                           size="xs"
                         />
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                            {displayName || username || (isHindi ? 'चैनल प्रोफ़ाइल' : 'Channel Profile')}
-                          </p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                            @{username || 'user'}
-                          </p>
-                        </div>
+                        <span className="text-xs font-medium text-slate-900 dark:text-white truncate">
+                          {displayName || username || (isHindi ? 'चैनल प्रोफ़ाइल' : 'Channel Profile')}
+                        </span>
+                        <span className="text-xs text-slate-400 truncate">
+                          @{username || 'user'}
+                        </span>
                       </div>
-                      <span className="text-xs font-bold text-[#2563EB] dark:text-blue-400 shrink-0 flex items-center gap-1">
+                      <span className="text-xs font-semibold text-[#065fd4] dark:text-blue-400 shrink-0 flex items-center gap-0.5">
                         <span>{isHindi ? 'संपादित करें' : 'Edit'}</span>
                         <ChevronRight className="w-3.5 h-3.5" />
                       </span>
                     </button>
-                    <p className="text-[11px] text-slate-400 mt-1.5 font-medium">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
                       {isHindi
                         ? 'अवतार, बैनर, नाम और @हैंडल प्रोफ़ाइल टैब में बदलें।'
-                        : 'Edit avatar, banner, name & @handle in Profile.'}
+                        : 'Edit avatar, banner, display name & @handle in Profile.'}
                     </p>
                   </div>
                 </div>
 
                 {/* Row 2: Gender & Country */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300 tracking-wider mb-2">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                       {isHindi ? 'लिंग' : 'Gender'}
                     </label>
                     <div className="relative flex items-center">
-                      <User className="w-4 h-4 text-slate-400 absolute left-4 pointer-events-none" />
+                      <User className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
                       <select
                         value={gender}
                         onChange={(e) => setGender(e.target.value)}
-                        className="w-full h-12 pl-11 pr-10 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-2xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563EB] appearance-none"
+                        className="w-full h-10 pl-9 pr-9 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#065fd4] appearance-none cursor-pointer"
                       >
                         <option value="Male">{isHindi ? 'पुरुष' : 'Male'}</option>
                         <option value="Female">{isHindi ? 'महिला' : 'Female'}</option>
                         <option value="Other">{isHindi ? 'अन्य' : 'Other'}</option>
+                        <option value="Prefer not to say">{isHindi ? 'नहीं बताना चाहते' : 'Prefer not to say'}</option>
                       </select>
-                      <ChevronDown className="w-4 h-4 text-slate-400 absolute right-4 pointer-events-none" />
+                      <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 pointer-events-none" />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300 tracking-wider mb-2">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
                       {isHindi ? 'देश' : 'Country'}
                     </label>
                     <div className="relative flex items-center">
-                      <Globe className="w-4 h-4 text-slate-400 absolute left-4 pointer-events-none" />
+                      <Globe className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
                       <select
                         value={country}
                         onChange={(e) => setCountry(e.target.value)}
-                        className="w-full h-12 pl-11 pr-10 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-2xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563EB] appearance-none"
+                        className="w-full h-10 pl-9 pr-9 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#065fd4] appearance-none cursor-pointer"
                       >
                         <option value="Not selected">{isHindi ? 'चयनित नहीं' : 'Not selected'}</option>
                         <option value="India">India 🇮🇳</option>
@@ -1359,23 +1397,23 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                         <option value="Italy">Italy 🇮🇹</option>
                         <option value="Spain">Spain 🇪🇸</option>
                       </select>
-                      <ChevronDown className="w-4 h-4 text-slate-400 absolute right-4 pointer-events-none" />
+                      <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 pointer-events-none" />
                     </div>
                   </div>
                 </div>
 
                 {/* Row 3: Age */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300 tracking-wider mb-2">
-                      {isHindi ? 'आयु' : 'Age'}
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                      {isHindi ? 'आयु वर्ग' : 'Age group'}
                     </label>
                     <div className="relative flex items-center">
-                      <Clock className="w-4 h-4 text-slate-400 absolute left-4 pointer-events-none" />
+                      <Clock className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
                       <select
                         value={age}
                         onChange={(e) => setAge(e.target.value)}
-                        className="w-full h-12 pl-11 pr-10 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-2xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-[#2563EB] appearance-none"
+                        className="w-full h-10 pl-9 pr-9 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-[#065fd4] appearance-none cursor-pointer tabular-nums"
                       >
                         <option value="Not selected">{isHindi ? 'चयनित नहीं' : 'Not selected'}</option>
                         <option value="13-17">13 - 17</option>
@@ -1384,54 +1422,46 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                         <option value="35-44">35 - 44</option>
                         <option value="45+">45+</option>
                       </select>
-                      <ChevronDown className="w-4 h-4 text-slate-400 absolute right-4 pointer-events-none" />
+                      <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 pointer-events-none" />
                     </div>
                   </div>
                 </div>
 
-                <div className="border-t border-slate-100 dark:border-slate-800 pt-5">
-                  <span className="block text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300 tracking-wider mb-1">
-                    {isHindi ? 'न्यूज़लेटर' : 'Newsletter'}
-                  </span>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-                    {isHindi
-                      ? 'Team SocialIndia की ओर से नोटिफिकेशन में टिप्स और अपडेट प्राप्त करें।'
-                      : 'Get helpful tips and updates from Team SocialIndia in your notifications.'}
-                  </p>
+                {/* Newsletter Toggle */}
+                <div className="border-t border-slate-200 dark:border-slate-800 pt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {isHindi ? 'न्यूज़लेटर और अपडेट्स' : 'Newsletter & updates'}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {isHindi
+                        ? 'Team SocialIndia की ओर से नोटिफिकेशन में टिप्स और अपडेट प्राप्त करें।'
+                        : 'Receive helpful creator tips and product updates in your notifications.'}
+                    </p>
+                  </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0f1115] p-0.5 shrink-0 self-start sm:self-auto">
                     <button
                       type="button"
                       onClick={() => handleToggleNewsletter('active')}
-                      className={`px-5 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 cursor-pointer transition-all ${
+                      className={`px-3.5 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
                         newsletter === 'active'
-                          ? 'border-[#2563EB] text-[#2563EB] bg-blue-50/50 dark:bg-blue-950/30 dark:text-blue-400'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                          ? 'bg-white dark:bg-slate-800 text-[#065fd4] dark:text-blue-400 shadow-2xs border border-slate-200/70 dark:border-slate-700'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                       }`}
                     >
-                      <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                        newsletter === 'active' ? 'border-[#2563EB]' : 'border-slate-300'
-                      }`}>
-                        {newsletter === 'active' && <div className="w-2 h-2 rounded-full bg-[#2563EB]" />}
-                      </div>
-                      <span>{isHindi ? 'सक्रिय' : 'Active'}</span>
+                      {isHindi ? 'सक्रिय' : 'Active'}
                     </button>
-
                     <button
                       type="button"
                       onClick={() => handleToggleNewsletter('inactive')}
-                      className={`px-5 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 cursor-pointer transition-all ${
+                      className={`px-3.5 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
                         newsletter === 'inactive'
-                          ? 'border-[#2563EB] text-[#2563EB] bg-blue-50/50 dark:bg-blue-950/30 dark:text-blue-400'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs border border-slate-200/70 dark:border-slate-700'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                       }`}
                     >
-                      <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                        newsletter === 'inactive' ? 'border-[#2563EB]' : 'border-slate-300'
-                      }`}>
-                        {newsletter === 'inactive' && <div className="w-2 h-2 rounded-full bg-[#2563EB]" />}
-                      </div>
-                      <span>{isHindi ? 'निष्क्रिय' : 'Inactive'}</span>
+                      {isHindi ? 'निष्क्रिय' : 'Inactive'}
                     </button>
                   </div>
                 </div>
@@ -1442,40 +1472,45 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           )}
 
           {/* ====================================================== */}
-          {/* TAB 2: UNIFIED YOUTUBE-STYLE CHANNEL PROFILE           */}
+          {/* TAB: CHANNEL PROFILE                                   */}
           {/* Banner, Picture, Name, Handle (@username), Bio, Links  */}
           {/* ====================================================== */}
           {(activeTab === 'profile' || activeTab === 'avatar_cover') && (
-            <form onSubmit={handleSaveProfile} className="max-w-xl mx-auto space-y-6">
-              {/* Top Instagram-style Header */}
-              <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200/80 dark:border-slate-800">
-                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                  {isHindi ? 'प्रोफ़ाइल संपादित करें' : 'Edit profile'}
-                </h2>
+            <form onSubmit={handleSaveProfile} className="space-y-6">
+              {/* Header */}
+              <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div>
+                  <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+                    {isHindi ? 'प्रोफ़ाइल संपादित करें' : 'Edit profile'}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {isHindi ? 'अपने चैनल की तस्वीर, बैनर, नाम और @हैंडल अपडेट करें।' : 'Customize how your channel appears across videos, clips, and comments.'}
+                  </p>
+                </div>
 
                 <div className="flex items-center gap-2 shrink-0">
                   {username && (
                     <button
                       type="button"
                       onClick={() => navigate('creator', username)}
-                      className="min-h-[40px] px-3 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer flex items-center gap-1.5"
+                      className="px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                     >
-                      <span>{isHindi ? 'प्रोफ़ाइल देखें' : 'View profile'}</span>
+                      <span>{isHindi ? 'चैनल देखें' : 'View channel'}</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </button>
                   )}
                   <button
                     type="submit"
                     disabled={savingStatus === 'saving' || handleStatus === 'taken' || handleStatus === 'invalid' || handleStatus === 'checking'}
-                    className="hidden sm:inline-flex min-h-[40px] px-5 bg-[#0095f6] hover:bg-[#1877f2] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-xl transition-colors cursor-pointer items-center gap-1.5"
+                    className="hidden sm:inline-flex px-4 py-2 bg-[#065fd4] hover:bg-[#0552b5] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer items-center gap-1.5 whitespace-nowrap"
                   >
                     {savingStatus === 'saving' ? (
                       <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         <span>{isHindi ? 'सहेजा जा रहा है...' : 'Saving...'}</span>
                       </>
                     ) : (
-                      <span>{isHindi ? 'सहेजें' : 'Save'}</span>
+                      <span>{isHindi ? 'बदलाव सहेजें' : 'Save changes'}</span>
                     )}
                   </button>
                 </div>
@@ -1483,9 +1518,9 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
 
               {saveMsg && (
                 <div
-                  className={`px-4 py-3 text-xs sm:text-sm font-medium rounded-xl border flex items-center gap-2 ${
+                  className={`px-3.5 py-2.5 text-xs font-medium rounded-lg border flex items-center gap-2 ${
                     savingStatus === 'error'
-                      ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400'
+                      ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
                       : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
                   }`}
                 >
@@ -1498,24 +1533,26 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                 </div>
               )}
 
-              {/* Instagram-style Centered Photo & Quick Cover Strip */}
-              <div className="rounded-2xl bg-slate-50/90 dark:bg-[#0f172a]/70 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
-                {/* Subtle Cover Banner Preview Strip */}
-                <div className="relative h-24 sm:h-28 w-full bg-slate-200/70 dark:bg-slate-800/80 overflow-hidden">
+              {/* Cover Banner & Avatar Editor */}
+              <div className="rounded-xl bg-slate-50/60 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div className="relative h-28 sm:h-32 w-full bg-slate-200/70 dark:bg-slate-800/80 overflow-hidden">
                   {bannerURL ? (
                     <img
                       src={bannerURL}
-                      alt={isHindi ? 'कवर फ़ोटो' : 'Cover photo'}
+                      alt={isHindi ? 'कवर फ़ोटो' : 'Channel cover banner'}
+                      referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <div className="w-full h-full bg-gradient-to-r from-slate-200 via-slate-100 to-slate-200 dark:from-slate-800 dark:via-slate-900 dark:to-slate-800" />
+                    <div className="w-full h-full bg-slate-100 dark:bg-slate-800/70 flex items-center justify-center text-xs text-slate-400">
+                      {isHindi ? 'कोई कवर बैनर नहीं जोड़ा गया' : 'No channel banner'}
+                    </div>
                   )}
                   <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => bannerInputRef.current?.click()}
-                      className="min-h-[34px] px-3 rounded-lg bg-black/60 hover:bg-black/75 text-white text-xs font-medium backdrop-blur-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-900/75 hover:bg-slate-900 text-white text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5"
                     >
                       <ImageIcon className="w-3.5 h-3.5" />
                       <span>{bannerURL ? (isHindi ? 'कवर बदलें' : 'Edit cover') : (isHindi ? 'कवर जोड़ें' : 'Add cover')}</span>
@@ -1531,7 +1568,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                             await refreshProfile();
                           }
                         }}
-                        className="min-h-[34px] px-2.5 rounded-lg bg-black/60 hover:bg-rose-600 text-white text-xs font-medium backdrop-blur-xs transition-colors cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-900/75 hover:bg-rose-600 text-white text-xs font-medium transition-colors cursor-pointer"
                         title={isHindi ? 'कवर हटाएं' : 'Remove cover'}
                       >
                         {isHindi ? 'हटाएं' : 'Remove'}
@@ -1540,125 +1577,134 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                   </div>
                 </div>
 
-                {/* Centered Avatar Overlap + Blue Text CTA */}
-                <div className="px-5 pb-5 -mt-11 flex flex-col items-center text-center">
-                  <button
-                    type="button"
-                    onClick={() => avatarInputRef.current?.click()}
-                    className="relative group rounded-full p-1 bg-white dark:bg-[#1E293B] shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0095f6]"
-                    aria-label={isHindi ? 'प्रोफ़ाइल फ़ोटो बदलें' : 'Change profile photo'}
-                  >
-                    <UserAvatar
-                      uid={currentUser?.uid}
-                      fallbackPhotoURL={photoURL}
-                      fallbackDisplayName={displayName || username || 'User'}
-                      size="xl"
-                      className="w-20 h-20 min-w-[80px] min-h-[80px] text-2xl"
-                    />
-                  </button>
-
-                  <div className="mt-2.5 flex items-center gap-3">
+                {/* Avatar Row */}
+                <div className="px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5">
                     <button
                       type="button"
                       onClick={() => avatarInputRef.current?.click()}
-                      className="text-sm font-semibold text-[#0095f6] hover:text-[#1877f2] dark:text-[#3ea6ff] cursor-pointer py-1"
+                      className="relative group rounded-full ring-2 ring-white dark:ring-[#14161a] cursor-pointer focus-visible:outline-none focus-visible:ring-[#065fd4] shrink-0"
+                      aria-label={isHindi ? 'प्रोफ़ाइल फ़ोटो बदलें' : 'Change profile photo'}
                     >
-                      {isHindi ? 'फ़ोटो या अवतार बदलें' : 'Edit picture or avatar'}
+                      <UserAvatar
+                        uid={currentUser?.uid}
+                        fallbackPhotoURL={photoURL}
+                        fallbackDisplayName={displayName || username || 'User'}
+                        size="lg"
+                        className="w-16 h-16 min-w-[64px] min-h-[64px] text-xl"
+                      />
+                    </button>
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                        {displayName || username || (isHindi ? 'प्रोफ़ाइल फ़ोटो' : 'Profile picture')}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {isHindi ? 'JPG या PNG, कम से कम 200x200 px अनुशंसित' : 'JPG or PNG, square aspect ratio recommended'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => avatarInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#14161a] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-[#065fd4] dark:text-blue-400 cursor-pointer transition-colors"
+                    >
+                      {isHindi ? 'फ़ोटो बदलें' : 'Change photo'}
                     </button>
                     {photoURL && (
-                      <>
-                        <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setPhotoURL('');
-                            if (currentUser) {
-                              updateUserProfileState({ photoURL: '' });
-                              updateUserAvatarCache(currentUser.uid, '', displayName || username);
-                              await userService.updateProfile(currentUser.uid, { photoURL: '' });
-                              videoService.syncCreatorProfileToVideos(currentUser.uid, { photoURL: '' }).catch(console.warn);
-                              await refreshProfile();
-                            }
-                          }}
-                          className="text-xs font-medium text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 cursor-pointer py-1"
-                        >
-                          {isHindi ? 'हटाएं' : 'Remove'}
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setPhotoURL('');
+                          if (currentUser) {
+                            updateUserProfileState({ photoURL: '' });
+                            updateUserAvatarCache(currentUser.uid, '', displayName || username);
+                            await userService.updateProfile(currentUser.uid, { photoURL: '' });
+                            videoService.syncCreatorProfileToVideos(currentUser.uid, { photoURL: '' }).catch(console.warn);
+                            await refreshProfile();
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-rose-300 dark:hover:border-rose-800 text-xs font-medium text-slate-600 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 cursor-pointer transition-colors"
+                      >
+                        {isHindi ? 'हटाएं' : 'Remove'}
+                      </button>
                     )}
                   </div>
                 </div>
               </div>
 
-              {/* Clean Instagram-style Stacked Fields */}
-              <div className="space-y-4">
-                <div>
-                  <label htmlFor="edit-profile-name" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
-                    {isHindi ? 'नाम' : 'Name'}
-                  </label>
-                  <input
-                    id="edit-profile-name"
-                    type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder={isHindi ? 'आपका नाम' : 'Your name'}
-                    className="w-full h-12 px-4 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700/90 rounded-xl text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:border-[#0095f6] transition-colors"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="edit-profile-username" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
-                    {isHindi ? 'यूज़रनेम' : 'Username'}
-                  </label>
-                  <div className="relative flex items-center">
-                    <span className="absolute left-4 text-sm font-semibold text-slate-400 select-none">@</span>
+              {/* Stacked Fields */}
+              <div className="space-y-4 max-w-2xl">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="edit-profile-name" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                      {isHindi ? 'चैनल का नाम' : 'Display name'}
+                    </label>
                     <input
-                      id="edit-profile-username"
+                      id="edit-profile-name"
                       type="text"
-                      value={username}
-                      maxLength={20}
-                      onChange={(e) => setUsername(e.target.value.replace(/^@+/, '').toLowerCase())}
-                      placeholder="username"
-                      className={`w-full h-12 pl-8 pr-10 bg-white dark:bg-[#0F172A] border rounded-xl text-sm font-medium text-slate-900 dark:text-white focus:outline-none transition-colors ${
-                        handleStatus === 'taken' || handleStatus === 'invalid'
-                          ? 'border-rose-500 focus:border-rose-500'
-                          : handleStatus === 'available'
-                          ? 'border-emerald-500 focus:border-emerald-500'
-                          : 'border-slate-200 dark:border-slate-700/90 focus:border-[#0095f6]'
-                      }`}
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder={isHindi ? 'आपका नाम' : 'Your name'}
+                      className="w-full h-10 px-3 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4] transition-colors"
                     />
-                    <div className="absolute right-3.5 flex items-center pointer-events-none">
-                      {handleStatus === 'checking' && <Loader2 className="w-4 h-4 text-slate-400 animate-spin" />}
-                      {handleStatus === 'available' && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
-                      {(handleStatus === 'taken' || handleStatus === 'invalid') && (
-                        <AlertCircle className="w-4 h-4 text-rose-500" />
-                      )}
-                    </div>
                   </div>
-                  {(handleStatus === 'checking' || handleStatus === 'available' || handleStatus === 'taken' || handleStatus === 'invalid') && (
-                    <p
-                      className={`mt-1.5 text-xs font-medium ${
-                        handleStatus === 'available'
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : handleStatus === 'checking'
-                          ? 'text-slate-500 dark:text-slate-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {handleStatus === 'checking'
-                        ? (isHindi ? 'जांचा जा रहा है...' : 'Checking availability...')
-                        : handleStatus === 'available'
-                        ? (isHindi ? `@${username.replace(/^@+/, '').trim().toLowerCase()} उपलब्ध है` : `@${username.replace(/^@+/, '').trim().toLowerCase()} is available`)
-                        : handleStatus === 'taken'
-                        ? (isHindi ? 'यह यूज़रनेम पहले से उपयोग में है।' : 'This username is already taken.')
-                        : (isHindi ? 'केवल 3–20 छोटे अक्षर (a-z), नंबर या _ उपयोग करें।' : 'Use 3–20 lowercase letters, numbers, or underscores.')}
-                    </p>
-                  )}
+
+                  <div>
+                    <label htmlFor="edit-profile-username" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                      {isHindi ? 'हैंडल (Username)' : 'Handle'}
+                    </label>
+                    <div className="relative flex items-center">
+                      <span className="absolute left-3 text-sm font-medium text-slate-400 select-none">@</span>
+                      <input
+                        id="edit-profile-username"
+                        type="text"
+                        value={username}
+                        maxLength={20}
+                        onChange={(e) => setUsername(e.target.value.replace(/^@+/, '').toLowerCase())}
+                        placeholder="username"
+                        className={`w-full h-10 pl-7 pr-9 bg-white dark:bg-[#0f1115] border rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none transition-colors ${
+                          handleStatus === 'taken' || handleStatus === 'invalid'
+                            ? 'border-rose-500 focus:border-rose-500'
+                            : handleStatus === 'available'
+                            ? 'border-emerald-500 focus:border-emerald-500'
+                            : 'border-slate-200 dark:border-slate-700 focus:border-[#065fd4]'
+                        }`}
+                      />
+                      <div className="absolute right-3 flex items-center pointer-events-none">
+                        {handleStatus === 'checking' && <Loader2 className="w-4 h-4 text-slate-400 animate-spin" />}
+                        {handleStatus === 'available' && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+                        {(handleStatus === 'taken' || handleStatus === 'invalid') && (
+                          <AlertCircle className="w-4 h-4 text-rose-500" />
+                        )}
+                      </div>
+                    </div>
+                    {(handleStatus === 'checking' || handleStatus === 'available' || handleStatus === 'taken' || handleStatus === 'invalid') && (
+                      <p
+                        className={`mt-1 text-xs font-medium ${
+                          handleStatus === 'available'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : handleStatus === 'checking'
+                            ? 'text-slate-500 dark:text-slate-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {handleStatus === 'checking'
+                          ? (isHindi ? 'जांचा जा रहा है...' : 'Checking availability...')
+                          : handleStatus === 'available'
+                          ? (isHindi ? `@${username.replace(/^@+/, '').trim().toLowerCase()} उपलब्ध है` : `@${username.replace(/^@+/, '').trim().toLowerCase()} is available`)
+                          : handleStatus === 'taken'
+                          ? (isHindi ? 'यह यूज़रनेम पहले से उपयोग में है।' : 'This handle is already taken.')
+                          : (isHindi ? 'केवल 3–20 छोटे अक्षर (a-z), नंबर या _ उपयोग करें।' : 'Use 3–20 lowercase letters, numbers, or underscores.')}
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label htmlFor="edit-profile-bio" className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    <label htmlFor="edit-profile-bio" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                       {isHindi ? 'बायो (Bio)' : 'Bio'}
                     </label>
                     <span className={`text-[11px] font-medium tabular-nums ${bio.length > 150 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400'}`}>
@@ -1670,44 +1716,48 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                     rows={3}
                     value={bio}
                     onChange={(e) => setBio(e.target.value)}
-                    placeholder={isHindi ? 'अपने बारे में कुछ लिखें...' : 'Write a short bio...'}
-                    className="w-full px-4 py-3 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700/90 rounded-xl text-sm font-normal text-slate-900 dark:text-white focus:outline-none focus:border-[#0095f6] transition-colors resize-none"
+                    placeholder={isHindi ? 'अपने बारे में कुछ लिखें...' : 'Tell viewers about your channel...'}
+                    className="w-full px-3 py-2.5 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4] transition-colors resize-none"
                   />
                 </div>
 
-                <div>
-                  <label htmlFor="edit-profile-link" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
-                    {isHindi ? 'लिंक' : 'Link'}
-                  </label>
-                  <div className="relative flex items-center">
-                    <Globe className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
-                    <input
-                      id="edit-profile-link"
-                      type="text"
-                      value={website}
-                      onChange={(e) => setWebsite(e.target.value)}
-                      placeholder={isHindi ? 'वेबसाइट या सोशल लिंक जोड़ें' : 'Add website or link'}
-                      className="w-full h-12 pl-10 pr-4 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700/90 rounded-xl text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:border-[#0095f6] transition-colors"
-                    />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="edit-profile-link" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                      {isHindi ? 'वेबसाइट / लिंक' : 'Website or link'}
+                    </label>
+                    <div className="relative flex items-center">
+                      <Globe className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
+                      <input
+                        id="edit-profile-link"
+                        type="text"
+                        value={website}
+                        onChange={(e) => setWebsite(e.target.value)}
+                        placeholder={isHindi ? 'https://yourwebsite.com' : 'https://yourwebsite.com'}
+                        className="w-full h-10 pl-9 pr-3 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4] transition-colors"
+                      />
+                    </div>
                   </div>
-                </div>
 
-                {/* Personal Information (Gender) */}
-                <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800">
-                  <label htmlFor="edit-profile-gender" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
-                    {isHindi ? 'लिंग (Gender)' : 'Gender'}
-                  </label>
-                  <select
-                    id="edit-profile-gender"
-                    value={gender}
-                    onChange={(e) => setGender(e.target.value)}
-                    className="w-full h-12 px-4 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700/90 rounded-xl text-sm font-medium text-slate-900 dark:text-white focus:outline-none focus:border-[#0095f6] transition-colors cursor-pointer"
-                  >
-                    <option value="Male">{isHindi ? 'पुरुष (Male)' : 'Male'}</option>
-                    <option value="Female">{isHindi ? 'महिला (Female)' : 'Female'}</option>
-                    <option value="Custom">{isHindi ? 'अन्य (Custom)' : 'Custom'}</option>
-                    <option value="Prefer not to say">{isHindi ? 'नहीं बताना चाहते' : 'Prefer not to say'}</option>
-                  </select>
+                  <div>
+                    <label htmlFor="edit-profile-gender" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                      {isHindi ? 'लिंग (Gender)' : 'Gender'}
+                    </label>
+                    <div className="relative flex items-center">
+                      <select
+                        id="edit-profile-gender"
+                        value={gender}
+                        onChange={(e) => setGender(e.target.value)}
+                        className="w-full h-10 px-3 pr-9 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4] transition-colors appearance-none cursor-pointer"
+                      >
+                        <option value="Male">{isHindi ? 'पुरुष (Male)' : 'Male'}</option>
+                        <option value="Female">{isHindi ? 'महिला (Female)' : 'Female'}</option>
+                        <option value="Custom">{isHindi ? 'अन्य (Custom)' : 'Custom'}</option>
+                        <option value="Prefer not to say">{isHindi ? 'नहीं बताना चाहते' : 'Prefer not to say'}</option>
+                      </select>
+                      <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 pointer-events-none" />
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1716,7 +1766,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                 <button
                   type="submit"
                   disabled={savingStatus === 'saving' || handleStatus === 'taken' || handleStatus === 'invalid' || handleStatus === 'checking'}
-                  className="w-full min-h-[48px] px-5 bg-[#0095f6] hover:bg-[#1877f2] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full min-h-[44px] px-4 bg-[#065fd4] hover:bg-[#0552b5] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-2"
                 >
                   {savingStatus === 'saving' ? (
                     <>
@@ -1732,36 +1782,36 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           )}
 
           {/* ====================================================== */}
-          {/* TAB 4: PRIVACY                                         */}
+          {/* TAB: PRIVACY                                           */}
           {/* ====================================================== */}
           {activeTab === 'privacy' && (
             <div className="space-y-6">
-              <div className="pb-6 border-b border-slate-100 dark:border-slate-800">
-                <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                  {isHindi ? 'गोपनीयता सेटिंग्स' : 'Privacy Settings'}
+              <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                  {isHindi ? 'गोपनीयता सेटिंग्स' : 'Privacy'}
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                  {isHindi ? 'नियंत्रित करें कि आपकी गतिविधि कौन देख सकता है।' : 'Control who sees your activity.'}
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {isHindi ? 'नियंत्रित करें कि आपकी गतिविधि और वीडियो पर दर्शक कैसे जुड़ सकते हैं।' : 'Control how viewers interact with your uploads and activity.'}
                 </p>
               </div>
 
-              <div className="space-y-4 divide-y divide-slate-100 dark:divide-slate-800">
-                <label className="flex items-center justify-between gap-4 pt-4 first:pt-0 cursor-pointer">
+              <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl px-4">
+                <label className="flex items-center justify-between gap-4 py-4 cursor-pointer">
                   <div>
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                      {isHindi ? 'वीडियो पर कमेंट की अनुमति दें' : 'Allow Comments on Videos'}
+                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {isHindi ? 'वीडियो पर कमेंट की अनुमति दें' : 'Allow comments on videos'}
                     </h4>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
                       {isHindi
                         ? 'दर्शक आपके अपलोड पर कमेंट कर सकते हैं (बंद करने पर आपके नए अपलोड का कमेंट सेक्शन बंद रहेगा)'
-                        : 'Viewers can comment on your uploads (turning this off disables comments by default on your new uploads)'}
+                        : 'Allow viewers to comment on your uploads by default. Turning this off disables comments on future uploads.'}
                     </p>
                   </div>
                   <input
                     type="checkbox"
                     checked={allowComments}
                     onChange={(e) => void handleToggleAllowComments(e.target.checked)}
-                    className="w-5 h-5 accent-[#2563EB] shrink-0 cursor-pointer"
+                    className="w-4 h-4 accent-[#065fd4] shrink-0 cursor-pointer rounded"
                   />
                 </label>
               </div>
@@ -1769,131 +1819,136 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           )}
 
           {/* ====================================================== */}
-          {/* TAB 5: PASSWORD                                        */}
+          {/* TAB: PASSWORD                                          */}
           {/* ====================================================== */}
           {activeTab === 'password' && (
             <div className="space-y-6">
-              <div className="pb-6 border-b border-slate-100 dark:border-slate-800">
-                <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                  {isHindi ? 'पासवर्ड बदलें' : 'Change Password'}
+              <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                  {isHindi ? 'पासवर्ड बदलें' : 'Password'}
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                  {isHindi ? 'मज़बूत पासवर्ड के साथ अपने खाते को सुरक्षित रखें।' : 'Keep your account secure with a strong password.'}
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {isHindi ? 'मज़बूत पासवर्ड के साथ अपने खाते को सुरक्षित रखें।' : 'Keep your account secure with a strong password of at least 8 characters.'}
                 </p>
               </div>
 
               {passwordStatusMsg && (
-                <div className="p-3 bg-blue-50 text-[#2563EB] text-xs font-bold rounded-xl">
+                <div className="px-3.5 py-2.5 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-[#065fd4] dark:text-blue-300 text-xs font-medium rounded-lg">
                   {passwordStatusMsg}
                 </div>
               )}
 
               <form onSubmit={handlePasswordUpdate} className="space-y-4 max-w-md">
                 <div>
-                  <label className="block text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300 mb-1.5">
-                    {isHindi ? 'वर्तमान पासवर्ड' : 'Current Password'}
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    {isHindi ? 'वर्तमान पासवर्ड' : 'Current password'}
                   </label>
                   <input
                     type="password"
                     value={currentPass}
                     onChange={(e) => setCurrentPass(e.target.value)}
-                    className="w-full h-11 px-4 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                    placeholder="••••••••"
+                    className="w-full h-10 px-3 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300 mb-1.5">
-                    {isHindi ? 'नया पासवर्ड' : 'New Password'}
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    {isHindi ? 'नया पासवर्ड' : 'New password'}
                   </label>
                   <input
                     type="password"
                     value={newPass}
                     onChange={(e) => setNewPass(e.target.value)}
-                    className="w-full h-11 px-4 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                    placeholder="••••••••"
+                    className="w-full h-10 px-3 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-extrabold uppercase text-slate-700 dark:text-slate-300 mb-1.5">
-                    {isHindi ? 'पासवर्ड की पुष्टि करें' : 'Confirm Password'}
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                    {isHindi ? 'पासवर्ड की पुष्टि करें' : 'Confirm new password'}
                   </label>
                   <input
                     type="password"
                     value={confirmPass}
                     onChange={(e) => setConfirmPass(e.target.value)}
-                    className="w-full h-11 px-4 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                    placeholder="••••••••"
+                    className="w-full h-10 px-3 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4]"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-[#2563EB] text-white text-xs font-bold rounded-full"
+                  className="px-4 py-2 bg-[#065fd4] hover:bg-[#0552b5] text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
                 >
-                  {isHindi ? 'पासवर्ड अपडेट करें' : 'Update Password'}
+                  {isHindi ? 'पासवर्ड अपडेट करें' : 'Update password'}
                 </button>
               </form>
             </div>
           )}
 
           {/* ====================================================== */}
-          {/* TAB 6: WALLET & PAYOUTS                                */}
+          {/* TAB: WALLET & PAYOUTS                                  */}
           {/* ====================================================== */}
           {(activeTab === 'wallet' || activeTab === 'balance') && (
             <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-slate-100 dark:border-slate-800 gap-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 gap-4">
                 <div>
-                  <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-                    <Wallet className="w-6 h-6 text-[#2563EB]" />
-                    <span>{isHindi ? 'वॉलेट' : 'Wallet'}</span>
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                    {isHindi ? 'वॉलेट और भुगतान' : 'Wallet & payouts'}
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     {isHindi 
-                      ? 'अपने एकीकृत वॉलेट बैलेंस का प्रबंधन करें, पॉइंट्स कन्वर्ट करें व UPI विथड्रॉल करें।' 
-                      : 'Manage your unified wallet balance, convert points, and withdraw funds to UPI.'}
+                      ? 'अपने वॉलेट बैलेंस का प्रबंधन करें, पॉइंट्स कन्वर्ट करें व UPI विथड्रॉल करें।' 
+                      : 'Manage your balance, convert reward points, and request UPI withdrawals.'}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-bold text-slate-500">
-                    {isHindi ? 'उपलब्ध बैलेंस:' : 'Available:'}{' '}
-                    <strong className="text-emerald-600 font-mono font-black text-base sm:text-lg">
+                <div className="flex items-center gap-3 shrink-0">
+                  <div className="text-right">
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                      {isHindi ? 'उपलब्ध बैलेंस' : 'Available balance'}
+                    </span>
+                    <span className="text-base font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                       ₹{displayWallet.toFixed(2)}
-                    </strong>
-                  </span>
+                    </span>
+                  </div>
                   <button
+                    type="button"
                     onClick={() => {
                       setWithdrawAmount(Math.max(500, displayWallet));
                       setWithdrawModalOpen(true);
                     }}
-                    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl shadow-xs cursor-pointer transition-all active:scale-95 flex items-center gap-1.5"
+                    className="px-3.5 py-2 bg-[#065fd4] hover:bg-[#0552b5] text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <CreditCard className="w-3.5 h-3.5" />
-                    <span>{isHindi ? 'पैसे निकालें' : 'Withdraw Funds'}</span>
+                    <span>{isHindi ? 'पैसे निकालें' : 'Withdraw'}</span>
                   </button>
                 </div>
               </div>
 
-              {/* 2. Interactive Convert Points to Wallet Card */}
-              <div className="p-6 bg-slate-50/80 dark:bg-[#161f30]/60 border border-slate-200/90 dark:border-slate-800 rounded-3xl space-y-4 shadow-2xs">
+              {/* Convert Points to Wallet */}
+              <div className="p-5 bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl space-y-4">
                 <div className="flex items-center justify-between gap-4 flex-wrap">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
-                      <Award className="w-5 h-5 stroke-[2.5]" />
+                    <div className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200/70 dark:border-amber-900/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                      <Award className="w-4 h-4" />
                     </div>
                     <div>
-                      <h4 className="text-sm font-black text-slate-900 dark:text-white">
-                        {isHindi ? 'पॉइंट्स को वॉलेट बैलेंस में बदलें' : 'Convert Points to Wallet Balance'}
-                      </h4>
-                      <p className="text-xs text-slate-500">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                        {isHindi ? 'पॉइंट्स को वॉलेट बैलेंस में बदलें' : 'Convert points to wallet balance'}
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
                         {isHindi 
-                          ? `आपके पास वर्तमान में ${points} रिवॉर्ड पॉइंट्स हैं। अपने पॉइंट्स को सीधे वॉलेट बैलेंस में बदलें।` 
-                          : `You currently have ${points} reward points. Convert your points directly to wallet balance.`}
+                          ? `आपके पास वर्तमान में ${points} रिवॉर्ड पॉइंट्स हैं।` 
+                          : `You currently have ${points} reward points ready to convert.`}
                       </p>
                     </div>
                   </div>
 
-                  <span className="px-3 py-1 bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 rounded-full text-xs font-black font-mono">
-                    ★ {points} {isHindi ? 'पॉइंट्स' : 'Points'}
+                  <span className="text-xs font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
+                    {points} {isHindi ? 'पॉइंट्स' : 'pts'}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-2 flex items-center gap-2">
                     <div className="relative flex-1">
                       <input
@@ -1903,24 +1958,24 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                         max={points}
                         value={convertPointsInput}
                         onChange={(e) => setConvertPointsInput(Math.max(0, Number(e.target.value)))}
-                        placeholder="e.g. 100"
-                        className="w-full h-11 px-4 bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white"
+                        placeholder="100"
+                        className="w-full h-10 pl-3 pr-10 bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-[#065fd4]"
                       />
-                      <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">
                         pts
                       </span>
                     </div>
 
                     <button
+                      type="button"
                       onClick={handleConvertPoints}
                       disabled={isConverting || points < 10 || convertPointsInput <= 0}
-                      className="h-11 px-5 bg-[#2563EB] hover:bg-blue-700 disabled:opacity-50 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl cursor-pointer shadow-xs transition-all active:scale-95 shrink-0"
+                      className="h-10 px-4 bg-[#065fd4] hover:bg-[#0552b5] disabled:opacity-50 text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors shrink-0 whitespace-nowrap"
                     >
-                      {isConverting ? <Loader2 className="w-4 h-4 animate-spin" /> : (isHindi ? 'वॉलेट में जोड़ें' : 'Convert to Wallet')}
+                      {isConverting ? <Loader2 className="w-4 h-4 animate-spin" /> : (isHindi ? 'वॉलेट में जोड़ें' : 'Convert')}
                     </button>
                   </div>
 
-                  {/* Quick Preset Buttons */}
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {[100, 250, 500].map(amt => (
                       <button
@@ -1928,122 +1983,122 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                         type="button"
                         onClick={() => setConvertPointsInput(amt)}
                         disabled={points < amt}
-                        className="px-2.5 py-1.5 bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 disabled:opacity-40 rounded-lg text-[11px] font-bold text-slate-700 dark:text-slate-300 hover:border-blue-500 cursor-pointer"
+                        className="px-2.5 py-1.5 bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-700 disabled:opacity-40 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 hover:border-[#065fd4] cursor-pointer tabular-nums"
                       >
-                        {amt} pts
+                        {amt}
                       </button>
                     ))}
                     <button
                       type="button"
                       onClick={() => setConvertPointsInput(points)}
                       disabled={points <= 0}
-                      className="px-2.5 py-1.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 disabled:opacity-40 rounded-lg text-[11px] font-bold cursor-pointer"
+                      className="px-2.5 py-1.5 bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-700 text-[#065fd4] dark:text-blue-400 disabled:opacity-40 rounded-lg text-xs font-medium hover:border-[#065fd4] cursor-pointer"
                     >
-                      {isHindi ? 'सभी' : 'All'}
+                      {isHindi ? 'सभी' : 'Max'}
                     </button>
                   </div>
                 </div>
 
                 {pointsConvertMsg && (
-                  <p className="text-xs font-bold text-[#2563EB] dark:text-blue-400 animate-in fade-in">
+                  <p className="text-xs font-medium text-[#065fd4] dark:text-blue-400">
                     {pointsConvertMsg}
                   </p>
                 )}
               </div>
 
-              {/* 3. Where You Can Use Your Wallet Balance */}
+              {/* Where You Can Use Your Wallet Balance */}
               <div className="space-y-3">
-                <h4 className="text-xs font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 px-1">
-                  {isHindi ? 'वॉलेट बैलेंस का उपयोग कहाँ कर सकते हैं' : 'Where You Can Use Your Wallet Balance'}
-                </h4>
+                <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  {isHindi ? 'वॉलेट बैलेंस का उपयोग' : 'Ways to use your wallet'}
+                </h3>
                 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {/* Pro Card */}
-                  <div 
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <button
+                    type="button"
                     onClick={() => navigate('gopro')}
-                    className="p-5 bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 rounded-2xl shadow-2xs space-y-2 cursor-pointer transition-all group"
+                    className="p-4 text-left bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 hover:border-[#065fd4] rounded-xl space-y-2 cursor-pointer transition-colors group"
                   >
-                    <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-[#2563EB] flex items-center justify-center font-bold">
-                      <Sparkles className="w-4 h-4" />
+                    <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-[#065fd4] dark:text-blue-400 flex items-center justify-center">
+                      <Award className="w-4 h-4" />
                     </div>
-                    <h5 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider group-hover:text-[#2563EB] transition-colors">
+                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white group-hover:text-[#065fd4] dark:group-hover:text-blue-400 transition-colors">
                       SocialIndia Pro
-                    </h5>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {isHindi ? 'वॉलेट से प्रो सदस्यता लें - 4K स्ट्रीमिंग, ब्लू टिक व बूस्टेड रीच।' : 'Upgrade to Pro with wallet - 4K streaming, verification badge, and boosted reach.'}
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      {isHindi ? 'वॉलेट से प्रो सदस्यता लें - 4K स्ट्रीमिंग व ब्लू टिक।' : 'Upgrade to Pro for 4K streaming, badge & priority reach.'}
                     </p>
-                  </div>
+                  </button>
 
-                  {/* Paid Videos Card */}
-                  <div 
+                  <button
+                    type="button"
                     onClick={() => navigate('home')}
-                    className="p-5 bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-800 hover:border-emerald-500 rounded-2xl shadow-2xs space-y-2 cursor-pointer transition-all group"
+                    className="p-4 text-left bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 hover:border-emerald-500 rounded-xl space-y-2 cursor-pointer transition-colors group"
                   >
-                    <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center font-bold">
+                    <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
                       <Film className="w-4 h-4" />
                     </div>
-                    <h5 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider group-hover:text-emerald-600 transition-colors">
-                      {isHindi ? 'पेड वीडियो खरीदें' : 'Unlock Paid Videos'}
-                    </h5>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {isHindi ? 'प्रीमियम कोर्स और स्पेशल वीडियो सीधे वॉलेट से अनलॉक करें।' : 'Unlock exclusive creator masterclasses and premium content with wallet funds.'}
+                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                      {isHindi ? 'पेड वीडियो खरीदें' : 'Unlock paid videos'}
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      {isHindi ? 'प्रीमियम कोर्स और स्पेशल वीडियो सीधे वॉलेट से अनलॉक करें।' : 'Unlock creator masterclasses and exclusive videos.'}
                     </p>
-                  </div>
+                  </button>
 
-                  {/* UPI Withdrawal Card */}
-                  <div 
+                  <button
+                    type="button"
                     onClick={() => {
                       setWithdrawAmount(Math.max(500, displayWallet));
                       setWithdrawModalOpen(true);
                     }}
-                    className="p-5 bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-800 hover:border-indigo-500 rounded-2xl shadow-2xs space-y-2 cursor-pointer transition-all group"
+                    className="p-4 text-left bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 hover:border-[#065fd4] rounded-xl space-y-2 cursor-pointer transition-colors group"
                   >
-                    <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 flex items-center justify-center font-bold">
+                    <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center">
                       <CreditCard className="w-4 h-4" />
                     </div>
-                    <h5 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider group-hover:text-indigo-600 transition-colors">
-                      {isHindi ? 'UPI बैंक विथड्रॉल' : 'UPI Withdrawal'}
-                    </h5>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {isHindi ? 'Paytm, PhonePe, GPay आदि में सीधे अपने खाते में पैसे ट्रांसफर करें।' : 'Withdraw funds straight to your UPI ID (PhonePe, Google Pay, Paytm, etc.).'}
+                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white group-hover:text-[#065fd4] dark:group-hover:text-blue-400 transition-colors">
+                      {isHindi ? 'UPI बैंक विथड्रॉल' : 'UPI withdrawal'}
+                    </h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      {isHindi ? 'PhonePe, GPay, Paytm आदि में सीधे पैसे ट्रांसफर करें।' : 'Withdraw funds directly to your verified UPI ID.'}
                     </p>
-                  </div>
+                  </button>
                 </div>
               </div>
 
-              {/* 4. Previous Withdrawal Requests Table */}
-              <div className="p-6 bg-slate-50/70 dark:bg-[#161f30]/60 border border-slate-200/80 dark:border-slate-800 rounded-3xl space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200">
-                    {isHindi ? 'हालिया विथड्रॉल अनुरोध' : 'Recent Withdrawal Requests'}
+              {/* Recent Withdrawal Requests */}
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="px-4 py-3 bg-slate-50/70 dark:bg-[#0f1115] border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                  <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    {isHindi ? 'हालिया विथड्रॉल अनुरोध' : 'Recent withdrawal requests'}
                   </h4>
-                  <span className="text-[11px] text-slate-400 font-bold">
-                    {myWithdrawals.length} {isHindi ? 'अनुरोध' : 'request(s)'}
+                  <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    {myWithdrawals.length} {isHindi ? 'अनुरोध' : 'total'}
                   </span>
                 </div>
 
                 {myWithdrawals.length === 0 ? (
-                  <p className="text-xs text-slate-400 italic py-3">
+                  <div className="px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
                     {isHindi ? 'कोई पुराना विथड्रॉल अनुरोध नहीं मिला।' : 'No withdrawal requests submitted yet.'}
-                  </p>
+                  </div>
                 ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  <div className="divide-y divide-slate-200 dark:divide-slate-800">
                     {myWithdrawals.slice(0, 5).map((w) => (
-                      <div key={w.id} className="py-2.5 flex items-center justify-between text-xs">
-                        <div>
-                          <span className="font-bold font-mono text-slate-900 dark:text-white">
+                      <div key={w.id} className="px-4 py-3 flex items-center justify-between gap-3 text-xs">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
                             ₹{w.amount.toFixed(2)}
                           </span>
-                          <span className="text-slate-400 text-[10px] ml-2 font-mono">
-                            → {w.upiId}
+                          <span className="text-slate-500 dark:text-slate-400 font-mono truncate">
+                            {w.upiId}
                           </span>
                         </div>
-                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                        <span className={`text-xs font-medium capitalize shrink-0 ${
                           w.status === 'completed' 
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            ? 'text-emerald-600 dark:text-emerald-400'
                             : w.status === 'rejected'
-                            ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-amber-600 dark:text-amber-400'
                         }`}>
                           {w.status === 'completed' ? (isHindi ? 'सफल' : 'Completed') : w.status}
                         </span>
@@ -2056,44 +2111,44 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           )}
 
           {/* ====================================================== */}
-          {/* TAB 7: POINTS                                          */}
+          {/* TAB: POINTS                                            */}
           {/* ====================================================== */}
           {activeTab === 'points' && (
             <div className="space-y-6">
-              <div className="pb-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4 flex-wrap">
+              <div className="pb-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 flex-wrap">
                 <div>
-                  <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-                    <Award className="w-6 h-6 text-amber-500" />
-                    <span>{isHindi ? 'रिवॉर्ड पॉइंट्स' : 'Reward Points'}</span>
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                    {isHindi ? 'रिवॉर्ड पॉइंट्स' : 'Reward points'}
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                    {isHindi ? 'वीडियो देखने और अपलोड करने पर पॉइंट्स कमाएं और उन्हें वॉलेट में बदलें।' : 'Earn points by watching and publishing videos. Convert them into real Wallet balance.'}
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {isHindi ? 'वीडियो देखने और अपलोड करने पर पॉइंट्स कमाएं और उन्हें वॉलेट में बदलें।' : 'Earn points from activity and convert them into wallet balance.'}
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => handleSelectTab('wallet')}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl cursor-pointer shadow-xs"
+                  className="px-3.5 py-2 bg-[#065fd4] hover:bg-[#0552b5] text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors whitespace-nowrap"
                 >
-                  {isHindi ? 'वॉलेट देखें' : 'Go to Wallet'}
+                  {isHindi ? 'वॉलेट देखें' : 'Open wallet'}
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div className="p-6 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-3xl space-y-2">
-                  <span className="text-xs font-extrabold uppercase text-slate-500">
-                    {isHindi ? 'वर्तमान पॉइंट्स बैलेंस' : 'Current Points Balance'}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-5 bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl space-y-1.5">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    {isHindi ? 'वर्तमान पॉइंट्स बैलेंस' : 'Current points balance'}
                   </span>
-                  <h1 className="text-4xl font-black text-slate-900 dark:text-white font-mono">
-                    {points} <span className="text-lg text-slate-400 font-sans">pts</span>
-                  </h1>
-                  <p className="text-xs text-slate-500 font-bold">
-                    {isHindi ? 'पॉइंट्स को वॉलेट बैलेंस में आसानी से बदलें' : 'Convert points easily into wallet balance'}
+                  <div className="text-3xl font-bold text-slate-900 dark:text-white tabular-nums tracking-tight">
+                    {points} <span className="text-sm font-medium text-slate-400">pts</span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {isHindi ? 'पॉइंट्स को वॉलेट बैलेंस में आसानी से बदलें' : 'Redeemable directly to your wallet'}
                   </p>
                 </div>
 
-                <div className="p-6 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-3xl space-y-3">
-                  <span className="text-xs font-extrabold uppercase text-slate-500">
-                    {isHindi ? 'वॉलेट में बदलें' : 'Convert Points to Wallet'}
+                <div className="p-5 bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
+                    {isHindi ? 'वॉलेट में बदलें' : 'Convert points to wallet'}
                   </span>
                   <div className="flex items-center gap-2">
                     <input
@@ -2103,45 +2158,48 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                       max={points}
                       value={convertPointsInput}
                       onChange={(e) => setConvertPointsInput(Math.max(0, Number(e.target.value)))}
-                      className="w-full h-10 px-3 bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white"
+                      className="w-full h-10 px-3 bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-[#065fd4]"
                       placeholder="100"
                     />
                     <button
+                      type="button"
                       onClick={handleConvertPoints}
                       disabled={isConverting || points < 10 || convertPointsInput <= 0}
-                      className="h-10 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer shrink-0"
+                      className="h-10 px-4 bg-[#065fd4] hover:bg-[#0552b5] disabled:opacity-50 text-white text-xs font-semibold rounded-lg cursor-pointer shrink-0 transition-colors"
                     >
                       {isConverting ? <Loader2 className="w-4 h-4 animate-spin" /> : (isHindi ? 'कन्वर्ट करें' : 'Convert')}
                     </button>
                   </div>
                   {pointsConvertMsg && (
-                    <p className="text-xs font-bold text-[#2563EB] dark:text-blue-400">
+                    <p className="text-xs font-medium text-[#065fd4] dark:text-blue-400">
                       {pointsConvertMsg}
                     </p>
                   )}
                 </div>
               </div>
 
-              <div className="p-6 bg-slate-50/70 dark:bg-[#161f30]/60 border border-slate-200/80 dark:border-slate-800 rounded-3xl space-y-3">
-                <h4 className="text-xs font-black uppercase tracking-wider text-slate-400">
-                  {isHindi ? 'पॉइंट्स कैसे कमाएं' : 'How to Earn Points'}
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200/60 dark:border-slate-800 flex items-center justify-between">
-                    <span className="font-semibold">{isHindi ? 'नया वीडियो प्रकाशित करें' : 'Publish a New Video'}</span>
-                    <strong className="text-emerald-600 font-mono">+20 pts</strong>
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="px-4 py-3 bg-slate-50/70 dark:bg-[#0f1115] border-b border-slate-200 dark:border-slate-800">
+                  <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    {isHindi ? 'पॉइंट्स कैसे कमाएं' : 'How to earn points'}
+                  </h4>
+                </div>
+                <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                  <div className="px-4 py-3 flex items-center justify-between">
+                    <span className="font-medium text-slate-700 dark:text-slate-300">{isHindi ? 'नया वीडियो प्रकाशित करें' : 'Publish a new video'}</span>
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">+20 pts</span>
                   </div>
-                  <div className="p-3 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200/60 dark:border-slate-800 flex items-center justify-between">
-                    <span className="font-semibold">{isHindi ? 'वीडियो देखें' : 'Watch Videos'}</span>
-                    <strong className="text-emerald-600 font-mono">+2 pts</strong>
+                  <div className="px-4 py-3 flex items-center justify-between">
+                    <span className="font-medium text-slate-700 dark:text-slate-300">{isHindi ? 'वीडियो देखें' : 'Watch videos'}</span>
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">+2 pts</span>
                   </div>
-                  <div className="p-3 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200/60 dark:border-slate-800 flex items-center justify-between">
-                    <span className="font-semibold">{isHindi ? 'वीडियो लाइक करें' : 'Like a Video'}</span>
-                    <strong className="text-emerald-600 font-mono">+1 pt</strong>
+                  <div className="px-4 py-3 flex items-center justify-between">
+                    <span className="font-medium text-slate-700 dark:text-slate-300">{isHindi ? 'वीडियो लाइक करें' : 'Like a video'}</span>
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">+1 pt</span>
                   </div>
-                  <div className="p-3 bg-white dark:bg-[#1E293B] rounded-xl border border-slate-200/60 dark:border-slate-800 flex items-center justify-between">
-                    <span className="font-semibold">{isHindi ? 'टिप्पणी लिखें' : 'Write a Comment'}</span>
-                    <strong className="text-emerald-600 font-mono">+1 pt</strong>
+                  <div className="px-4 py-3 flex items-center justify-between">
+                    <span className="font-medium text-slate-700 dark:text-slate-300">{isHindi ? 'टिप्पणी लिखें' : 'Write a comment'}</span>
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">+1 pt</span>
                   </div>
                 </div>
               </div>
@@ -2149,165 +2207,144 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           )}
 
           {/* ====================================================== */}
-          {/* TAB 8: MONETIZATION                                    */}
+          {/* TAB: MONETIZATION                                      */}
           {/* ====================================================== */}
           {activeTab === 'monetization' && (
             <div className="space-y-6">
               
-              {/* 1. HEADER CARD */}
-              <div className="bg-slate-50/70 dark:bg-[#161f30]/60 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-4 sm:gap-5">
-                  <div className="w-14 h-14 rounded-full bg-[#2563EB] text-white flex items-center justify-center font-black text-2xl shadow-md shadow-blue-500/25 shrink-0">
-                    ₹
-                  </div>
-                  <div>
-                    <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                      {isHindi ? 'मोनेटाइजेशन' : 'Monetization'}
-                    </h2>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                      {isHindi ? 'सोशलइंडिया पर अपनी पात्रता और क्रिएटर कमाई को ट्रैक करें।' : 'Track your eligibility and creator earnings on SocialIndia.'}
-                    </p>
-                  </div>
+              {/* Section Header */}
+              <div className="pb-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                    {isHindi ? 'मोनेटाइजेशन' : 'Monetization'}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {isHindi ? 'सोशलइंडिया पर अपनी पात्रता और क्रिएटर कमाई को ट्रैक करें।' : 'Track your Partner Program eligibility and monetization status.'}
+                  </p>
                 </div>
 
-                {/* Status Badge Pill */}
+                {/* Semantic Status Label */}
                 <div className="shrink-0 self-start sm:self-auto">
                   {isChannelMonetized ? (
-                    <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-black border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shadow-xs">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <span>{isHindi ? 'मोनेटाइजेशन चालू है ✓' : 'Monetization Enabled ✓'}</span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isHindi ? 'सक्रिय' : 'Active'}</span>
+                    </span>
                   ) : monetizationStatusType === 'Eligible' ? (
-                    <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                       <span>{isHindi ? 'पात्र' : 'Eligible'}</span>
-                    </div>
+                    </span>
                   ) : monetizationStatusType === 'Almost There' ? (
-                    <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-950/50 text-[#2563EB] dark:text-blue-300">
-                      <Sparkles className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0" />
-                      <span>{isHindi ? 'लगभग पूर्ण' : 'Almost There'}</span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-50 dark:bg-blue-950/50 text-[#065fd4] dark:text-blue-300 border border-blue-200 dark:border-blue-800/70">
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isHindi ? 'लगभग पूर्ण' : 'Almost there'}</span>
+                    </span>
                   ) : (
-                    <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold border border-blue-100 dark:border-blue-900/50 bg-[#eff6ff] dark:bg-blue-950/50 text-[#2563EB] dark:text-blue-300">
-                      <Clock className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0" />
-                      <span>{isHindi ? 'प्रगति पर' : 'In Progress'}</span>
-                    </div>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isHindi ? 'प्रगति पर' : 'In progress'}</span>
+                    </span>
                   )}
                 </div>
               </div>
 
-              {/* MONETIZATION CONTENT */}
               {isChannelMonetized ? (
                 /* MONETIZED CREATOR ACTIVE DASHBOARD */
                 <div className="space-y-6">
-                  {/* Status Banner */}
-                  <div className="p-6 rounded-3xl bg-gradient-to-br from-emerald-50 via-teal-50/50 to-blue-50/30 dark:from-emerald-950/40 dark:via-teal-950/30 dark:to-slate-900 border border-emerald-200 dark:border-emerald-800/60 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
-                    <div className="space-y-2">
-                      <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-black text-sm uppercase tracking-wider">
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                        <span>{isHindi ? 'मोनेटाइजेशन सक्रिय है' : 'Monetization Active'}</span>
+                  <div className="p-5 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-semibold text-xs">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{isHindi ? 'मोनेटाइजेशन सक्रिय है' : 'Partner Program active'}</span>
                       </div>
-                      <h3 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+                      <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
                         {isHindi 
-                          ? 'बधाई हो! आपका चैनल मोनेटाइज है' 
-                          : 'Congratulations! Your Channel is Monetized'}
+                          ? 'आपका चैनल मोनेटाइज है' 
+                          : 'Your channel is monetized'}
                       </h3>
-                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-medium max-w-2xl leading-relaxed">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
                         {isHindi
-                          ? 'आपका चैनल सोशलइंडिया पार्टनर प्रोग्राम में पूरी तरह से सक्रिय है। आपके वीडियो पर विज्ञापन चालू हैं और आप क्रिएटर स्टूडियो से सीधे अपनी कमाई और पेड वीडियो को प्रबंधित कर सकते हैं।'
-                          : 'Your channel is approved and active in the SocialIndia Partner Program. Ads are enabled on your content and you can monetize premium videos and track earnings in Creator Studio.'}
+                          ? 'आपका चैनल सोशलइंडिया पार्टनर प्रोग्राम में सक्रिय है। आप क्रिएटर स्टूडियो से अपनी कमाई और पेड वीडियो को प्रबंधित कर सकते हैं।'
+                          : 'Ads are enabled on your content. Manage paid videos, revenue analytics, and payouts in Creator Studio.'}
                       </p>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row md:flex-col gap-2.5 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
+                        type="button"
                         onClick={() => navigate('studio')}
-                        className="px-5 py-3 bg-[#2563EB] hover:bg-[#1d4ed8] text-white font-extrabold text-xs uppercase tracking-wider rounded-xl shadow-md cursor-pointer transition-all active:scale-95 flex items-center justify-center gap-2"
+                        className="px-3.5 py-2 bg-[#065fd4] hover:bg-[#0552b5] text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap"
                       >
-                        <Sparkles className="w-4 h-4" />
-                        <span>{isHindi ? 'क्रिएटर स्टूडियो / कमाई' : 'Go to Studio & Earnings'}</span>
+                        <DollarSign className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'क्रिएटर स्टूडियो' : 'Open Studio'}</span>
                       </button>
                       <button
+                        type="button"
                         onClick={() => navigate('upload')}
-                        className="px-5 py-2.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl shadow-xs cursor-pointer transition-all active:scale-95 flex items-center justify-center gap-2"
+                        className="px-3.5 py-2 bg-white dark:bg-[#14161a] hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-lg cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap"
                       >
-                        <Upload className="w-4 h-4 text-[#2563EB]" />
-                        <span>{isHindi ? 'नया वीडियो अपलोड करें' : 'Upload Video'}</span>
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'अपलोड' : 'Upload'}</span>
                       </button>
                     </div>
                   </div>
 
-                  {/* Active Features & Benefits Grid */}
-                  <div className="bg-slate-50/70 dark:bg-[#161f30]/60 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-7 shadow-2xs space-y-5">
-                    <div>
-                      <h3 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">
-                        {isHindi ? 'सक्रिय पार्टनर सुविधाएं' : 'Active Partner Features'}
-                      </h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium">
-                        {isHindi 
-                          ? 'आपके चैनल पर निम्नलिखित मोनेटाइजेशन विकल्प सक्रिय हैं:' 
-                          : 'The following monetization tools are fully enabled for your channel:'}
-                      </p>
-                    </div>
+                  {/* Active Partner Features */}
+                  <div className="space-y-3">
+                    <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      {isHindi ? 'सक्रिय पार्टनर सुविधाएं' : 'Enabled monetization features'}
+                    </h3>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {/* 1. Ad Revenue */}
-                      <div className="bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4.5 space-y-2 shadow-2xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1.5">
                         <div className="flex items-center justify-between">
-                          <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-[#2563EB] dark:text-blue-400 flex items-center justify-center font-bold text-lg">
-                            ₹
-                          </div>
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                          <span className="text-sm font-bold text-[#065fd4] dark:text-blue-400">₹</span>
+                          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                             {isHindi ? 'सक्रिय' : 'Active'}
                           </span>
                         </div>
-                        <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                          {isHindi ? 'वीडियो विज्ञापन राजस्व' : 'Video Ad Revenue'}
+                        <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                          {isHindi ? 'वीडियो विज्ञापन राजस्व' : 'Video ad revenue'}
                         </h4>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                           {isHindi 
                             ? 'आपके प्रकाशित वीडियो पर विज्ञापनों से स्वतः राजस्व प्राप्त होता है।' 
-                            : 'Automatically earn revenue share from in-stream ads on your videos.'}
+                            : 'Earn revenue share from in-stream ads on your videos.'}
                         </p>
                       </div>
 
-                      {/* 2. Paid Videos */}
-                      <div className="bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4.5 space-y-2 shadow-2xs">
+                      <div className="bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1.5">
                         <div className="flex items-center justify-between">
-                          <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                            <Film className="w-5 h-5 stroke-[2.2]" />
-                          </div>
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                          <Film className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                             {isHindi ? 'सक्रिय' : 'Active'}
                           </span>
                         </div>
-                        <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                          {isHindi ? 'पेड व प्रीमियम वीडियो' : 'Paid & Exclusive Videos'}
+                        <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                          {isHindi ? 'पेड व प्रीमियम वीडियो' : 'Paid & exclusive videos'}
                         </h4>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                           {isHindi 
-                            ? 'विशेष कंटेंट के लिए दर्शकों से प्रति-वीडियो शुल्क (Pay-per-view) सेट करें।' 
-                            : 'Set custom pay-per-view prices for exclusive creator content.'}
+                            ? 'विशेष कंटेंट के लिए प्रति-वीडियो शुल्क (Pay-per-view) सेट करें।' 
+                            : 'Set custom pay-per-view prices for exclusive content.'}
                         </p>
                       </div>
 
-                      {/* 3. Fast Payouts */}
-                      <div className="bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4.5 space-y-2 shadow-2xs">
+                      <div className="bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1.5">
                         <div className="flex items-center justify-between">
-                          <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                            <Wallet className="w-5 h-5 stroke-[2.2]" />
-                          </div>
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                          <Wallet className="w-4 h-4 text-slate-600 dark:text-slate-300" />
+                          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                             {isHindi ? 'सक्रिय' : 'Active'}
                           </span>
                         </div>
-                        <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                          {isHindi ? 'UPI व बैंक निकासी' : 'UPI & Bank Payouts'}
+                        <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                          {isHindi ? 'UPI व बैंक निकासी' : 'UPI & bank payouts'}
                         </h4>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                           {isHindi 
-                            ? 'कमाई को क्रिएटर स्टूडियो से सीधे अपने बैंक खाते या UPI आईडी में ट्रांसफर करें।' 
-                            : 'Withdraw verified earnings directly to your UPI ID or bank account.'}
+                            ? 'कमाई को सीधे अपने बैंक खाते या UPI आईडी में ट्रांसफर करें।' 
+                            : 'Withdraw verified earnings directly to your UPI ID.'}
                         </p>
                       </div>
                     </div>
@@ -2315,309 +2352,243 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                 </div>
               ) : (
                 /* UNMONETIZED: ELIGIBILITY PROGRESS AND REQUIREMENTS */
-                <>
-                  {/* 2. ELIGIBILITY PROGRESS CARD */}
-                  <div className="bg-slate-50/70 dark:bg-[#161f30]/60 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-7 shadow-2xs space-y-6">
-                    
-                    {/* Title and Requirements Banner */}
-                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
-                      <div>
-                        <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">
-                          {isHindi ? 'पार्टनर प्रोग्राम पात्रता' : 'Partner Program Eligibility'}
-                        </h3>
-                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-2 font-medium">
-                          {isHindi ? 'सोशलइंडिया पार्टनर प्रोग्राम के लिए पात्रता आवश्यकताएं:' : 'To become eligible for the SocialIndia Partner Program, you need:'}
-                        </p>
-                        <div className="space-y-2 mt-3">
-                          <div className="flex items-center gap-2.5 text-xs font-bold text-slate-800 dark:text-slate-200">
-                            <span className="w-2 h-2 rounded-full bg-[#2563EB] shrink-0" />
-                            <span>500 {isHindi ? 'फ़ॉलोअर्स' : 'Followers'}</span>
-                          </div>
-                          <div className="flex items-center gap-2.5 text-xs font-bold text-slate-800 dark:text-slate-200">
-                            <span className="w-2 h-2 rounded-full bg-[#2563EB] shrink-0" />
-                            <span>1,000 {isHindi ? 'व्यूज (कम से कम एक वीडियो पर)' : 'Views on at least one video'}</span>
-                          </div>
-                        </div>
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Subscribers Progress */}
+                    <div className="bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                          {isHindi ? 'फ़ॉलोअर्स' : 'Followers'}
+                        </span>
+                        <User className="w-4 h-4 text-slate-400" />
+                      </div>
+                      <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums tracking-tight">
+                        {currentSubscribers} <span className="text-sm font-medium text-slate-400">/ 500</span>
                       </div>
 
-                      {/* Info Callout Box */}
-                      <div className="lg:max-w-md bg-[#eff6ff]/80 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/50 rounded-2xl p-4 flex items-start gap-3">
-                        <div className="w-5 h-5 rounded-full bg-blue-100 dark:bg-blue-900/60 text-[#2563EB] dark:text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
-                          <Info className="w-3.5 h-3.5" />
-                        </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-300 font-medium leading-relaxed">
-                          {isHindi 
-                            ? 'व्यूज की गणना आपके सबसे अधिक देखे गए एक वीडियो के आधार पर की जाती है।' 
-                            : 'Your video-view requirement is based on your single highest-viewed video, not your total channel views.'}
-                        </p>
+                      <progress
+                        value={Math.min(500, currentSubscribers)}
+                        max={500}
+                        aria-label={isHindi ? 'फ़ॉलोअर्स प्रगति' : 'Followers progress'}
+                        className="w-full h-2 rounded-full overflow-hidden block [&::-webkit-progress-bar]:bg-slate-200 dark:[&::-webkit-progress-bar]:bg-slate-800 [&::-webkit-progress-value]:bg-[#065fd4] [&::-moz-progress-bar]:bg-[#065fd4]"
+                      />
+
+                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        {subscriberRequirementMet ? (
+                          <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> {isHindi ? '500+ फ़ॉलोअर्स पूरे हुए' : '500+ followers reached'}
+                          </span>
+                        ) : (
+                          <span>{500 - currentSubscribers} {isHindi ? 'फ़ॉलोअर्स शेष' : 'more followers needed'}</span>
+                        )}
                       </div>
                     </div>
 
-                    {/* Two Requirements Progress Sub-Cards */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-                      
-                      {/* Subscribers Sub-Card */}
-                      <div className="bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xs">
-                        <div className="flex items-center gap-3.5">
-                          <div className="w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-950/60 text-[#2563EB] dark:text-blue-400 flex items-center justify-center shrink-0">
-                            <User className="w-5 h-5 stroke-[2.2]" />
-                          </div>
-                          <div>
-                            <div className="text-xs font-bold text-slate-500 dark:text-slate-400">{isHindi ? 'फ़ॉलोअर्स' : 'Followers'}</div>
-                            <div className="text-2xl font-black text-slate-900 dark:text-white tracking-tight mt-0.5">
-                              {currentSubscribers} <span className="text-base font-bold text-slate-400">/ 500</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                          <div 
-                            className="h-full bg-[#2563EB] rounded-full transition-all duration-500"
-                            style={{ width: `${Math.min(100, Math.round((currentSubscribers / 500) * 100))}%` }}
-                          />
-                        </div>
-
-                        <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                          {subscriberRequirementMet ? (
-                            <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1.5">
-                              <CheckCircle2 className="w-4 h-4" /> {isHindi ? '500+ फ़ॉलोअर्स पूरे हुए' : '500+ followers reached'}
-                            </span>
-                          ) : (
-                            <span>{500 - currentSubscribers} {isHindi ? 'फ़ॉलोअर्स शेष' : 'more followers needed'}</span>
-                          )}
-                        </div>
+                    {/* Highest Video Views Progress */}
+                    <div className="bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                          {isHindi ? 'शीर्ष वीडियो व्यूज' : 'Highest video views'}
+                        </span>
+                        <Film className="w-4 h-4 text-slate-400" />
+                      </div>
+                      <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums tracking-tight">
+                        {highestVideoViews} <span className="text-sm font-medium text-slate-400">/ 1,000</span>
                       </div>
 
-                      {/* Highest Video Views Sub-Card */}
-                      <div className="bg-white dark:bg-[#1E293B] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xs">
-                        <div className="flex items-center gap-3.5">
-                          <div className="w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-950/60 text-[#2563EB] dark:text-blue-400 flex items-center justify-center shrink-0">
-                            <Film className="w-5 h-5 stroke-[2.2]" />
-                          </div>
-                          <div>
-                            <div className="text-xs font-bold text-slate-500 dark:text-slate-400">{isHindi ? 'शीर्ष वीडियो व्यूज' : 'Highest Video Views'}</div>
-                            <div className="text-2xl font-black text-slate-900 dark:text-white tracking-tight mt-0.5">
-                              {highestVideoViews} <span className="text-base font-bold text-slate-400">/ 1,000</span>
-                            </div>
-                          </div>
-                        </div>
+                      <progress
+                        value={Math.min(1000, highestVideoViews)}
+                        max={1000}
+                        aria-label={isHindi ? 'वीडियो व्यूज प्रगति' : 'Video views progress'}
+                        className="w-full h-2 rounded-full overflow-hidden block [&::-webkit-progress-bar]:bg-slate-200 dark:[&::-webkit-progress-bar]:bg-slate-800 [&::-webkit-progress-value]:bg-[#065fd4] [&::-moz-progress-bar]:bg-[#065fd4]"
+                      />
 
-                        <div className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                          <div 
-                            className="h-full bg-[#2563EB] rounded-full transition-all duration-500"
-                            style={{ width: `${Math.min(100, Math.round((highestVideoViews / 1000) * 100))}%` }}
-                          />
-                        </div>
-
-                        <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                          {videoRequirementMet ? (
-                            <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1.5">
-                              <CheckCircle2 className="w-4 h-4" /> {isHindi ? '1,000+ व्यूज पूरे हुए' : '1,000+ views reached'}
-                            </span>
-                          ) : (
-                            <span>{1000 - highestVideoViews} {isHindi ? 'व्यूज शेष' : 'more views needed'}</span>
-                          )}
-                        </div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        {videoRequirementMet ? (
+                          <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> {isHindi ? '1,000+ व्यूज पूरे हुए' : '1,000+ views reached'}
+                          </span>
+                        ) : (
+                          <span>{1000 - highestVideoViews} {isHindi ? 'व्यूज शेष' : 'more views needed'}</span>
+                        )}
                       </div>
-
                     </div>
-
-                    {/* Action Banner for Eligible / In Progress */}
-                    {isEligibleForMonetization ? (
-                      <div className="p-5 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50/70 dark:from-blue-950/50 dark:to-indigo-950/40 border border-blue-200 dark:border-blue-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2 text-sm font-extrabold text-[#2563EB] dark:text-blue-400">
-                            <Sparkles className="w-4 h-4" />
-                            <span>{isHindi ? 'आप सोशलइंडिया पार्टनर प्रोग्राम के लिए पात्र हैं' : "You're eligible for the SocialIndia Partner Program"}</span>
-                          </div>
-                          <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
-                            {isHindi ? 'आवश्यकताएं पूरी हो चुकी हैं! आवेदन करने के लिए आगे बढ़ें।' : 'Both requirements are complete! Continue below to enable channel monetization.'}
-                          </p>
-                        </div>
-
-                        <button
-                          onClick={handleRequestMonetization}
-                          disabled={isRequestingMonetization}
-                          className="px-6 py-2.5 bg-[#2563EB] hover:bg-blue-700 disabled:opacity-50 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl cursor-pointer shadow-md flex items-center gap-2 shrink-0 transition-all active:scale-98"
-                        >
-                          {isRequestingMonetization ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Sparkles className="w-4 h-4" />
-                          )}
-                          <span>{isHindi ? 'आवेदन करें' : 'Continue to Apply'}</span>
-                        </button>
-                      </div>
-                    ) : (
-                      (subscriberRequirementMet || videoRequirementMet) && (
-                        <div className="p-4 rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-900/50 flex items-center gap-3">
-                          <Clock className="w-4 h-4 text-[#2563EB] dark:text-blue-400 shrink-0" />
-                          <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            {subscriberRequirementMet
-                              ? (isHindi ? "फ़ॉलोअर्स आवश्यकता पूरी हो चुकी है। एक वीडियो पर 1,000 व्यूज प्राप्त करें।" : "You have reached the follower requirement. Get 1,000 views on one video to become eligible.")
-                              : (isHindi ? "वीडियो व्यूज आवश्यकता पूरी हो चुकी है। 500 फ़ॉलोअर्स तक पहुंचें।" : "Your video has reached 1,000 views. Reach 500 followers to become eligible.")}
-                          </p>
-                        </div>
-                      )
-                    )}
-
-                    {monetizationMsg && (
-                      <div className="p-3.5 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 text-[#2563EB] dark:text-blue-300 text-xs font-bold rounded-xl">
-                        {monetizationMsg}
-                      </div>
-                    )}
                   </div>
 
-                  {/* 4. REQUIREMENTS EXPLANATION CARD */}
-                  <div className="bg-slate-50/70 dark:bg-[#161f30]/60 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-7 shadow-2xs space-y-3">
-                    <h4 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                      <HelpCircle className="w-5 h-5 text-[#2563EB]" />
+                  {/* Action Banner for Eligible / Partial Progress */}
+                  {isEligibleForMonetization ? (
+                    <div className="p-4 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5 text-sm font-semibold text-[#065fd4] dark:text-blue-400">
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>{isHindi ? 'आप सोशलइंडिया पार्टनर प्रोग्राम के लिए पात्र हैं' : "You're eligible for the Partner Program"}</span>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                          {isHindi ? 'दोनों आवश्यकताएं पूरी हो चुकी हैं। मोनेटाइजेशन चालू करने के लिए आवेदन करें।' : 'Both milestones are complete. Submit below to enable monetization.'}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleRequestMonetization}
+                        disabled={isRequestingMonetization}
+                        className="px-4 py-2 bg-[#065fd4] hover:bg-[#0552b5] disabled:opacity-50 text-white font-semibold text-xs rounded-lg cursor-pointer flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap"
+                      >
+                        {isRequestingMonetization && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>{isHindi ? 'आवेदन करें' : 'Enable monetization'}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    (subscriberRequirementMet || videoRequirementMet) && (
+                      <div className="p-3.5 rounded-xl bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/50 flex items-center gap-2.5">
+                        <Clock className="w-4 h-4 text-[#065fd4] dark:text-blue-400 shrink-0" />
+                        <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                          {subscriberRequirementMet
+                            ? (isHindi ? "फ़ॉलोअर्स आवश्यकता पूरी हो चुकी है। एक वीडियो पर 1,000 व्यूज प्राप्त करें।" : "Follower requirement met. Reach 1,000 views on one video to become eligible.")
+                            : (isHindi ? "वीडियो व्यूज आवश्यकता पूरी हो चुकी है। 500 फ़ॉलोअर्स तक पहुंचें।" : "Video views requirement met. Reach 500 followers to become eligible.")}
+                        </p>
+                      </div>
+                    )
+                  )}
+
+                  {monetizationMsg && (
+                    <div className="p-3 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-[#065fd4] dark:text-blue-300 text-xs font-medium rounded-lg">
+                      {monetizationMsg}
+                    </div>
+                  )}
+
+                  {/* How Eligibility Works */}
+                  <div className="p-4 border border-slate-200 dark:border-slate-800 rounded-xl space-y-2 text-xs text-slate-600 dark:text-slate-300">
+                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                      <Info className="w-4 h-4 text-[#065fd4]" />
                       <span>{isHindi ? 'पात्रता कैसे काम करती है' : 'How eligibility works'}</span>
                     </h4>
-                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-medium leading-relaxed">
-                      {isHindi ? 'सोशलइंडिया मोनेटाइजेशन के पात्र बनने के लिए आपको चाहिए:' : 'To become eligible for SocialIndia monetization, you need:'}
-                    </p>
-                    <div className="space-y-1.5 pl-3">
-                      <div className="flex items-center gap-2.5 text-xs font-bold text-slate-800 dark:text-slate-200">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB]" />
-                        <span>500 {isHindi ? 'फ़ॉलोअर्स' : 'followers'}</span>
-                      </div>
-                      <div className="flex items-center gap-2.5 text-xs font-bold text-slate-800 dark:text-slate-200">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#2563EB]" />
-                        <span>1,000 {isHindi ? 'व्यूज (कम से कम एक वीडियो पर)' : 'views on at least one video'}</span>
-                      </div>
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-relaxed pt-1">
-                      {isHindi 
-                        ? 'व्यूज की गणना आपके सबसे अधिक देखे गए एक वीडियो के आधार पर की जाती है, कुल चैनल व्यूज पर नहीं।' 
-                        : 'Your video-view requirement is based on your single highest-viewed video, not your total channel views.'}
+                    <p>
+                      {isHindi
+                        ? 'मोनेटाइजेशन के लिए 500 फ़ॉलोअर्स और कम से कम एक वीडियो पर 1,000 व्यूज आवश्यक हैं। व्यूज की गणना आपके सबसे अधिक देखे गए एक वीडियो के आधार पर होती है।'
+                        : 'Monetization requires 500 followers and 1,000 views on a single published video (based on your highest-viewed video, not cumulative channel views).'}
                     </p>
                   </div>
-                </>
+                </div>
               )}
 
             </div>
           )}
 
           {/* ====================================================== */}
-          {/* OTHER TABS: VERIFICATION, INFO, DELETE                 */}
+          {/* TAB: VERIFICATION                                      */}
           {/* ====================================================== */}
           {activeTab === 'verification' && (
             <div className="space-y-6">
               {/* If user already has Blue Tick / is verified */}
               {isUserAlreadyVerified ? (
-                <div className="bg-white dark:bg-[#121215] border border-blue-200 dark:border-blue-900/50 rounded-3xl p-6 sm:p-10 text-center space-y-5 shadow-xs">
-                  <div className="w-16 h-16 rounded-full bg-blue-50 dark:bg-blue-950/60 text-[#2563EB] dark:text-blue-400 mx-auto flex items-center justify-center shadow-inner">
-                    <CheckCircle2 className="w-10 h-10 fill-[#2563EB] text-white" />
+                <div className="bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl p-6 sm:p-8 text-center space-y-4">
+                  <div className="w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-950/50 text-[#065fd4] dark:text-blue-400 mx-auto flex items-center justify-center">
+                    <CheckCircle2 className="w-7 h-7 fill-[#065fd4] text-white" />
                   </div>
                   <div className="space-y-1.5">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 text-xs font-black uppercase tracking-wider">
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                      <span>{isHindi ? 'खाता सत्यापित है' : 'Account Verified'}</span>
-                    </div>
-                    <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center justify-center gap-2">
+                    <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                      {isHindi ? 'खाता सत्यापित है' : 'Verified account'}
+                    </p>
+                    <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white flex items-center justify-center gap-1.5">
                       <span>{currentUserProfile?.displayName || currentUserProfile?.username}</span>
-                      <CheckCircle2 className="w-5 h-5 fill-[#2563EB] text-white shrink-0" />
+                      <CheckCircle2 className="w-4 h-4 fill-[#065fd4] text-white shrink-0" />
                     </h2>
-                    <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
                       {isHindi 
                         ? 'आपका खाता सोशलइण्डिया एडमिन द्वारा आधिकारिक रूप से सत्यापित है। आपके चैनल को आधिकारिक ब्लू टिक बैज प्राप्त हो चुका है।' 
-                        : 'Your channel has been officially verified by the SocialIndia administrative team. The official Blue Tick badge is active on your profile, videos, and comments.'}
+                        : 'Your channel is verified by the SocialIndia team. The official badge is visible on your profile, videos, and comments.'}
                     </p>
                   </div>
-                  <div className="pt-2">
+                  <div className="pt-1">
                     <button
                       type="button"
                       onClick={() => setActiveTab('general')}
-                      className="px-6 py-2.5 bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-bold rounded-xl cursor-pointer shadow-sm transition-all active:scale-95"
+                      className="px-4 py-2 bg-[#065fd4] hover:bg-[#0552b5] text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
                     >
-                      {isHindi ? 'सामान्य सेटिंग्स पर जाएं' : 'Return to General Settings'}
+                      {isHindi ? 'सामान्य सेटिंग्स पर जाएं' : 'Back to General'}
                     </button>
                   </div>
                 </div>
               ) : loadingVerification ? (
                 /* Loading State */
-                <div className="py-12 flex flex-col items-center justify-center space-y-3">
-                  <Loader2 className="w-8 h-8 text-[#2563EB] animate-spin" />
-                  <p className="text-xs text-slate-400 font-semibold">{isHindi ? 'सत्यापन स्थिति जांची जा रही है...' : 'Checking verification status...'}</p>
+                <div className="py-12 flex flex-col items-center justify-center space-y-2.5">
+                  <Loader2 className="w-6 h-6 text-[#065fd4] animate-spin" />
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{isHindi ? 'सत्यापन स्थिति जांची जा रही है...' : 'Checking verification status...'}</p>
                 </div>
               ) : userVerificationRequest?.status === 'pending' && !isEditingVerification ? (
                 /* Status: Under Review */
-                <div className="space-y-6 animate-in fade-in duration-200">
-                  <div className="pb-6 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div className="space-y-6">
+                  <div className="pb-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div>
-                      <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-                        <ShieldCheck className="w-6 h-6 text-amber-500" />
-                        <span>{isHindi ? 'सत्यापन अनुरोध समीक्षाधीन है' : 'Verification Under Review'}</span>
+                      <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                        {isHindi ? 'सत्यापन अनुरोध समीक्षाधीन है' : 'Verification under review'}
                       </h2>
-                      <p className="text-xs text-slate-500 mt-1">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                         {isHindi 
                           ? 'आपका सत्यापन अनुरोध सोशलइण्डिया एडमिन टीम के पास समीक्षाधीन है।' 
-                          : 'Your verification request is currently submitted and under review by the SocialIndia admin team.'}
+                          : 'Your verification request has been submitted to the SocialIndia review team.'}
                       </p>
                     </div>
-                    <span className="px-3.5 py-1.5 rounded-full bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-black text-xs flex items-center gap-2 self-start sm:self-center shadow-xs">
-                      <Clock className="w-4 h-4 animate-spin" />
-                      <span>{isHindi ? 'लंबित समीक्षा' : 'Status: Under Review'}</span>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-700 dark:text-amber-300 font-semibold text-xs self-start sm:self-auto shrink-0">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>{isHindi ? 'समीक्षाधीन' : 'In review'}</span>
                     </span>
                   </div>
 
                   {/* Informational alert banner */}
-                  <div className="p-4 sm:p-5 bg-amber-50/80 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 rounded-2xl flex items-start gap-3.5">
-                    <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                    <div className="text-xs text-amber-900 dark:text-amber-300 space-y-1">
-                      <p className="font-black text-sm">
-                        {isHindi ? 'अनुरोध सफलतापूर्वक जमा हो गया है' : 'Request Submitted Successfully'}
+                  <div className="p-4 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 rounded-xl flex items-start gap-3">
+                    <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                      <p className="font-semibold">
+                        {isHindi ? 'अनुरोध सफलतापूर्वक जमा हो गया है' : 'Request submitted'}
                       </p>
-                      <p className="text-amber-800/90 dark:text-amber-400/90 leading-relaxed">
+                      <p className="text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
                         {isHindi 
                           ? 'सोशलइण्डिया एडमिन टीम पहचान पत्रों व चैनल प्रामाणिकता की समीक्षा 24–48 घंटों में करती है। एडमिन द्वारा स्वीकृति मिलने पर ब्लू टिक बैज आपके चैनल पर स्वतः दिखने लगेगा।' 
-                          : 'SocialIndia administrators review government documents and public authenticity within 24 to 48 hours. Once approved by the admin team, the official Blue Tick badge will automatically be displayed on your profile.'}
+                          : 'Reviews typically complete within 24 to 48 hours. Once approved, the verified badge will appear automatically on your profile.'}
                       </p>
                     </div>
                   </div>
 
                   {/* Submitted Application Snapshot */}
-                  <div className="bg-white dark:bg-[#121215] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-7 space-y-5 shadow-xs">
-                    <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
-                      <h3 className="text-xs font-black uppercase tracking-wider text-slate-500 flex items-center gap-2">
-                        <ShieldCheck className="w-4 h-4 text-[#2563EB]" />
-                        <span>{isHindi ? 'जमा किए गए आवेदन का विवरण' : 'Submitted Application Details'}</span>
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                    <div className="px-4 py-3 bg-slate-50/70 dark:bg-[#0f1115] border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        {isHindi ? 'जमा किए गए आवेदन का विवरण' : 'Submitted application details'}
                       </h3>
-                      <span className="text-[11px] font-bold text-slate-400">
-                        {isHindi ? 'जमा तिथि:' : 'Submitted on:'} {new Date(userVerificationRequest.submittedAt).toLocaleDateString()}
+                      <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        {isHindi ? 'जमा तिथि:' : 'Submitted:'} {new Date(userVerificationRequest.submittedAt).toLocaleDateString()}
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                    <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                       <div>
-                        <p className="text-[11px] font-bold text-slate-400">{isHindi ? 'पूरा कानूनी नाम' : 'Full Legal Name'}</p>
-                        <p className="font-bold text-slate-900 dark:text-white mt-1 text-sm">{userVerificationRequest.fullName}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{isHindi ? 'पूरा कानूनी नाम' : 'Full legal name'}</p>
+                        <p className="font-semibold text-slate-900 dark:text-white mt-0.5 text-sm">{userVerificationRequest.fullName}</p>
                       </div>
 
                       <div>
-                        <p className="text-[11px] font-bold text-slate-400">{isHindi ? 'चैनल / सार्वजनिक नाम' : 'Channel / Public Name'}</p>
-                        <p className="font-bold text-slate-900 dark:text-white mt-1 text-sm">{userVerificationRequest.channelName}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{isHindi ? 'चैनल / सार्वजनिक नाम' : 'Channel / public name'}</p>
+                        <p className="font-semibold text-slate-900 dark:text-white mt-0.5 text-sm">{userVerificationRequest.channelName}</p>
                       </div>
 
                       <div>
-                        <p className="text-[11px] font-bold text-slate-400">{isHindi ? 'श्रेणी' : 'Category'}</p>
-                        <span className="inline-block mt-1 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-[#2563EB] dark:text-blue-400 font-bold text-xs">
-                          {userVerificationRequest.category}
-                        </span>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{isHindi ? 'श्रेणी' : 'Category'}</p>
+                        <p className="font-medium text-[#065fd4] dark:text-blue-400 mt-0.5">{userVerificationRequest.category}</p>
                       </div>
 
                       <div>
-                        <p className="text-[11px] font-bold text-slate-400">{isHindi ? 'पहचान पत्र प्रमाण' : 'ID Document Proof'}</p>
-                        <p className="font-bold text-slate-900 dark:text-white mt-1">
-                          {userVerificationRequest.documentType} – <span className="font-mono text-slate-600 dark:text-slate-300">{userVerificationRequest.documentNumberOrLink}</span>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{isHindi ? 'पहचान पत्र प्रमाण' : 'ID document proof'}</p>
+                        <p className="font-medium text-slate-900 dark:text-white mt-0.5">
+                          {userVerificationRequest.documentType} — <span className="font-mono text-slate-600 dark:text-slate-300">{userVerificationRequest.documentNumberOrLink}</span>
                         </p>
                       </div>
 
                       {userVerificationRequest.socialLinks && (
                         <div className="sm:col-span-2">
-                          <p className="text-[11px] font-bold text-slate-400">{isHindi ? 'सोशल / संदर्भ लिंक' : 'Social / Reference Links'}</p>
-                          <p className="font-medium text-[#2563EB] dark:text-blue-400 mt-1 break-all bg-slate-50 dark:bg-slate-900 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">{isHindi ? 'सोशल / संदर्भ लिंक' : 'Reference links'}</p>
+                          <p className="font-medium text-[#065fd4] dark:text-blue-400 mt-0.5 break-all">
                             {userVerificationRequest.socialLinks}
                           </p>
                         </div>
@@ -2625,88 +2596,81 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
 
                       {userVerificationRequest.contactPhone && (
                         <div>
-                          <p className="text-[11px] font-bold text-slate-400">{isHindi ? 'संपर्क फोन / व्हाट्सएप' : 'Contact Phone / WhatsApp'}</p>
-                          <p className="font-bold text-slate-900 dark:text-white mt-1">{userVerificationRequest.contactPhone}</p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">{isHindi ? 'संपर्क फोन / व्हाट्सएप' : 'Contact phone'}</p>
+                          <p className="font-medium text-slate-900 dark:text-white mt-0.5 tabular-nums">{userVerificationRequest.contactPhone}</p>
                         </div>
                       )}
 
                       <div className="sm:col-span-2">
-                        <p className="text-[11px] font-bold text-slate-400">{isHindi ? 'सत्यापन का कारण' : 'Reason / Pitch for Verification'}</p>
-                        <div className="mt-1 bg-slate-50 dark:bg-[#18181c] p-3.5 rounded-xl border border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-medium leading-relaxed">
-                          "{userVerificationRequest.reason}"
-                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{isHindi ? 'सत्यापन का कारण' : 'Verification pitch'}</p>
+                        <p className="mt-1 bg-slate-50 dark:bg-[#0f1115] p-3 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 leading-relaxed">
+                          {userVerificationRequest.reason}
+                        </p>
                       </div>
                     </div>
                   </div>
                 </div>
               ) : (
-                /* Verification Application Form (for users who have not submitted, or were rejected and are re-applying) */
-                <div className="space-y-6 animate-in fade-in duration-200">
-                  <div className="pb-6 border-b border-slate-100 dark:border-slate-800">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-900 text-[#2563EB] dark:text-blue-400 text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3 fill-[#2563EB] text-white" />
-                        Blue Tick Badge
-                      </span>
-                    </div>
-                    <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                      {isHindi ? 'आधिकारिक चैनल सत्यापन हेतु आवेदन करें' : 'Apply for Official Channel Verification'}
+                /* Verification Application Form */
+                <div className="space-y-6">
+                  <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
+                    <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                      {isHindi ? 'आधिकारिक चैनल सत्यापन हेतु आवेदन करें' : 'Channel verification'}
                     </h2>
-                    <p className="text-xs text-slate-500 mt-1">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       {isHindi 
                         ? 'अपनी पहचान व चैनल की प्रामाणिकता सिद्ध करने के लिए विवरण दर्ज करें। एडमिन समीक्षा के बाद ब्लू टिक प्रदान किया जाएगा।' 
-                        : 'Submit your legal identity, category, and social presence details. The SocialIndia admin team reviews all applications to issue official Blue Tick badges.'}
+                        : 'Submit your identity and channel details to apply for an official verified badge.'}
                     </p>
                   </div>
 
                   {/* If previous request was rejected */}
                   {userVerificationRequest?.status === 'rejected' && (
-                    <div className="p-4 sm:p-5 bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50 rounded-2xl flex items-start gap-3.5">
-                      <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                      <div className="text-xs text-rose-900 dark:text-rose-300 space-y-1">
-                        <p className="font-black text-sm">
-                          {isHindi ? 'पिछला सत्यापन अनुरोध अस्वीकृत हुआ था' : 'Previous Application Was Not Approved'}
+                    <div className="p-4 bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50 rounded-xl flex items-start gap-3">
+                      <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                      <div className="text-xs text-rose-900 dark:text-rose-200 space-y-1">
+                        <p className="font-semibold">
+                          {isHindi ? 'पिछला सत्यापन अनुरोध अस्वीकृत हुआ था' : 'Previous application was not approved'}
                         </p>
-                        <p className="text-rose-800/90 dark:text-rose-400/90">
-                          {isHindi ? 'एडमिन का कारण: ' : 'Admin Reason: '}
-                          <span className="font-bold">"{userVerificationRequest.rejectionReason || 'Details provided did not meet criteria.'}"</span>
+                        <p className="text-rose-800/90 dark:text-rose-300/90">
+                          {isHindi ? 'कारण: ' : 'Reason: '}
+                          <span className="font-medium">"{userVerificationRequest.rejectionReason || 'Details provided did not meet criteria.'}"</span>
                         </p>
-                        <p className="text-[11px] text-rose-700/80 dark:text-rose-400/80 pt-1">
-                          {isHindi ? 'कृपया नीचे सही पहचान विवरण व दस्तावेज़ लिंक प्रदान कर पुनः आवेदन करें।' : 'Please correct your details or provide a valid government ID link below and re-submit.'}
+                        <p className="text-[11px] text-rose-700/80 dark:text-rose-400/80">
+                          {isHindi ? 'कृपया नीचे सही पहचान विवरण व दस्तावेज़ लिंक प्रदान कर पुनः आवेदन करें।' : 'Update your details below and re-submit for review.'}
                         </p>
                       </div>
                     </div>
                   )}
 
-                  {/* Verification Benefits Cards */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                    <div className="p-4 bg-slate-50 dark:bg-[#121215] border border-slate-200 dark:border-slate-800 rounded-2xl space-y-1">
-                      <CheckCircle2 className="w-5 h-5 text-[#2563EB]" />
-                      <h4 className="text-xs font-black text-slate-900 dark:text-white">{isHindi ? 'आधिकारिक ब्लू टिक' : 'Official Blue Tick'}</h4>
-                      <p className="text-[11px] text-slate-500">{isHindi ? 'आपके नाम के साथ सोशलइण्डिया पर आधिकारिक बैज।' : 'Distinctive verified checkmark on your videos and profile.'}</p>
+                  {/* Benefits Summary */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="p-3.5 bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl space-y-1">
+                      <CheckCircle2 className="w-4 h-4 text-[#065fd4]" />
+                      <h4 className="text-xs font-semibold text-slate-900 dark:text-white">{isHindi ? 'आधिकारिक ब्लू टिक' : 'Official badge'}</h4>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{isHindi ? 'आपके नाम के साथ सोशलइण्डिया पर आधिकारिक बैज।' : 'Verified checkmark on your channel and videos.'}</p>
                     </div>
 
-                    <div className="p-4 bg-slate-50 dark:bg-[#121215] border border-slate-200 dark:border-slate-800 rounded-2xl space-y-1">
-                      <Shield className="w-5 h-5 text-emerald-500" />
-                      <h4 className="text-xs font-black text-slate-900 dark:text-white">{isHindi ? 'नकली खातों से सुरक्षा' : 'Impersonation Shield'}</h4>
-                      <p className="text-[11px] text-slate-500">{isHindi ? 'दर्शकों को असली और प्रामाणिक क्रिएटर की पहचान।' : 'Protects your brand identity and audience authenticity.'}</p>
+                    <div className="p-3.5 bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl space-y-1">
+                      <Shield className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      <h4 className="text-xs font-semibold text-slate-900 dark:text-white">{isHindi ? 'नकली खातों से सुरक्षा' : 'Impersonation shield'}</h4>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{isHindi ? 'दर्शकों को असली और प्रामाणिक क्रिएटर की पहचान।' : 'Helps viewers confirm your authentic channel.'}</p>
                     </div>
 
-                    <div className="p-4 bg-slate-50 dark:bg-[#121215] border border-slate-200 dark:border-slate-800 rounded-2xl space-y-1">
-                      <Award className="w-5 h-5 text-amber-500" />
-                      <h4 className="text-xs font-black text-slate-900 dark:text-white">{isHindi ? 'उच्च रैंकिंग व सर्च प्रायोरिटी' : 'Higher Discoverability'}</h4>
-                      <p className="text-[11px] text-slate-500">{isHindi ? 'सर्च और कम्युनिटी में सत्यापित चैनलों को प्राथमिकता।' : 'Verified creators receive priority search and trending visibility.'}</p>
+                    <div className="p-3.5 bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl space-y-1">
+                      <Award className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                      <h4 className="text-xs font-semibold text-slate-900 dark:text-white">{isHindi ? 'सर्च प्राथमिकता' : 'Higher discoverability'}</h4>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{isHindi ? 'सर्च और कम्युनिटी में सत्यापित चैनलों को प्राथमिकता।' : 'Improved trust across search and community.'}</p>
                     </div>
                   </div>
 
                   {/* Application Form */}
-                  <form onSubmit={handleVerificationSubmit} className="bg-white dark:bg-[#121215] border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 space-y-6 shadow-xs">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <form onSubmit={handleVerificationSubmit} className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       
-                      {/* Full Legal Name */}
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
-                          <span>{isHindi ? 'पूरा कानूनी नाम (दस्तावेज़ के अनुसार) *' : 'Full Legal Name (as per Govt ID) *'}</span>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                          {isHindi ? 'पूरा कानूनी नाम (दस्तावेज़ के अनुसार) *' : 'Full legal name (as per Govt ID) *'}
                         </label>
                         <input
                           type="text"
@@ -2714,130 +2678,130 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                           value={vFullName}
                           onChange={(e) => setVFullName(e.target.value)}
                           placeholder={isHindi ? 'उदा. राजेश कुमार शर्मा' : 'e.g. Rajesh Kumar Sharma'}
-                          className="w-full px-4 py-3 bg-slate-50 dark:bg-[#18181c] border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#2563EB]"
+                          className="w-full h-10 px-3 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4]"
                         />
                       </div>
 
-                      {/* Channel / Public Name */}
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                          {isHindi ? 'चैनल / सार्वजनिक नाम *' : 'Channel / Public Display Name *'}
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                          {isHindi ? 'चैनल / सार्वजनिक नाम *' : 'Channel / public display name *'}
                         </label>
                         <input
                           type="text"
                           required
                           value={vChannelName}
                           onChange={(e) => setVChannelName(e.target.value)}
-                          placeholder={isHindi ? 'उदा. भारत टेक या चैनल नाम' : 'e.g. Bharat Tech or your brand'}
-                          className="w-full px-4 py-3 bg-slate-50 dark:bg-[#18181c] border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#2563EB]"
+                          placeholder={isHindi ? 'उदा. भारत टेक या चैनल नाम' : 'e.g. Bharat Tech'}
+                          className="w-full h-10 px-3 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4]"
                         />
                       </div>
 
-                      {/* Category */}
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                          {isHindi ? 'चैनल / खाता श्रेणी *' : 'Account Category *'}
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                          {isHindi ? 'चैनल / खाता श्रेणी *' : 'Account category *'}
                         </label>
-                        <select
-                          value={vCategory}
-                          onChange={(e) => setVCategory(e.target.value)}
-                          className="w-full px-4 py-3 bg-slate-50 dark:bg-[#18181c] border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#2563EB] cursor-pointer"
-                        >
-                          <option value="Content Creator">Content Creator / Digital Influencer</option>
-                          <option value="Public Figure / Artist">Public Figure / Celebrity / Artist</option>
-                          <option value="Business / Brand">Business / Brand / Organization</option>
-                          <option value="News, Media & Journalist">News, Media & Journalist</option>
-                          <option value="Education / Non-Profit">Education / NGO / Non-Profit</option>
-                          <option value="Government & Official">Government & Official Entity</option>
-                          <option value="Other">Other</option>
-                        </select>
+                        <div className="relative flex items-center">
+                          <select
+                            value={vCategory}
+                            onChange={(e) => setVCategory(e.target.value)}
+                            className="w-full h-10 px-3 pr-9 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4] appearance-none cursor-pointer"
+                          >
+                            <option value="Content Creator">Content Creator / Digital Influencer</option>
+                            <option value="Public Figure / Artist">Public Figure / Celebrity / Artist</option>
+                            <option value="Business / Brand">Business / Brand / Organization</option>
+                            <option value="News, Media & Journalist">News, Media & Journalist</option>
+                            <option value="Education / Non-Profit">Education / NGO / Non-Profit</option>
+                            <option value="Government & Official">Government & Official Entity</option>
+                            <option value="Other">Other</option>
+                          </select>
+                          <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 pointer-events-none" />
+                        </div>
                       </div>
 
-                      {/* Document Type */}
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                          {isHindi ? 'पहचान दस्तावेज़ प्रकार *' : 'Identity Document Type *'}
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                          {isHindi ? 'पहचान दस्तावेज़ प्रकार *' : 'Identity document type *'}
                         </label>
-                        <select
-                          value={vDocumentType}
-                          onChange={(e) => setVDocumentType(e.target.value)}
-                          className="w-full px-4 py-3 bg-slate-50 dark:bg-[#18181c] border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#2563EB] cursor-pointer"
-                        >
-                          <option value="Aadhaar Card (Govt of India)">Aadhaar Card (Govt of India)</option>
-                          <option value="Passport">Passport</option>
-                          <option value="Voter ID Card">Voter ID Card</option>
-                          <option value="PAN Card">PAN Card</option>
-                          <option value="Driving License">Driving License</option>
-                          <option value="Business Registration / GST Certificate">Business Registration / GST Certificate</option>
-                          <option value="Press ID / Press Card">Press ID / Press Card</option>
-                          <option value="Other Official ID">Other Official ID</option>
-                        </select>
+                        <div className="relative flex items-center">
+                          <select
+                            value={vDocumentType}
+                            onChange={(e) => setVDocumentType(e.target.value)}
+                            className="w-full h-10 px-3 pr-9 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4] appearance-none cursor-pointer"
+                          >
+                            <option value="Aadhaar Card (Govt of India)">Aadhaar Card (Govt of India)</option>
+                            <option value="Passport">Passport</option>
+                            <option value="Voter ID Card">Voter ID Card</option>
+                            <option value="PAN Card">PAN Card</option>
+                            <option value="Driving License">Driving License</option>
+                            <option value="Business Registration / GST Certificate">Business Registration / GST Certificate</option>
+                            <option value="Press ID / Press Card">Press ID / Press Card</option>
+                            <option value="Other Official ID">Other Official ID</option>
+                          </select>
+                          <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 pointer-events-none" />
+                        </div>
                       </div>
 
-                      {/* Document ID Number or File / Drive link */}
-                      <div className="sm:col-span-2 space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
-                          <span>{isHindi ? 'दस्तावेज़ संख्या अथवा दस्तावेज़ फोटो / गूगल ड्राइव लिंक *' : 'Document ID Number OR Document Photo / Google Drive Link *'}</span>
-                          <span className="text-[10px] text-slate-400 font-normal">Confidential (Admin only)</span>
-                        </label>
+                      <div className="sm:col-span-2">
+                        <div className="flex items-center justify-between mb-1.5">
+                          <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                            {isHindi ? 'दस्तावेज़ संख्या अथवा दस्तावेज़ फोटो / गूगल ड्राइव लिंक *' : 'Document ID number or proof link *'}
+                          </label>
+                          <span className="text-[11px] text-slate-400">Confidential</span>
+                        </div>
                         <input
                           type="text"
                           required
                           value={vDocumentNumberOrLink}
                           onChange={(e) => setVDocumentNumberOrLink(e.target.value)}
-                          placeholder={isHindi ? 'उदा. XXXX-XXXX-1234 या दस्तावेज़ फोटो की गूगल ड्राइव / इमेज लिंक' : 'e.g. XXXX-XXXX-4567 or https://drive.google.com/file/...'}
-                          className="w-full px-4 py-3 bg-slate-50 dark:bg-[#18181c] border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#2563EB]"
+                          placeholder={isHindi ? 'उदा. XXXX-XXXX-1234 या गूगल ड्राइव / इमेज लिंक' : 'e.g. XXXX-XXXX-4567 or https://drive.google.com/file/...'}
+                          className="w-full h-10 px-3 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4]"
                         />
-                        <p className="text-[11px] text-slate-400">
-                          {isHindi ? 'आप दस्तावेज़ संख्या दर्ज कर सकते हैं या किसी सार्वजनिक/ड्राइव इमेज लिंक को पेस्ट कर सकते हैं जिससे एडमिन त्वरित सत्यापन कर सके।' : 'Provide your document ID number or paste a link to an uploaded image/document for rapid admin review.'}
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                          {isHindi ? 'दस्तावेज़ संख्या दर्ज करें या एडमिन समीक्षा के लिए इमेज/ड्राइव लिंक पेस्ट करें।' : 'Provide your document ID number or paste a link to a verification image/document.'}
                         </p>
                       </div>
 
-                      {/* Social & Reference Links */}
-                      <div className="sm:col-span-2 space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                          {isHindi ? 'वेबसाइट व संदर्भ लिंक (Website / Public Link)' : 'Social Media & Reference Links'}
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                          {isHindi ? 'वेबसाइट व संदर्भ लिंक' : 'Social media & reference links'}
                         </label>
                         <input
                           type="text"
                           value={vSocialLinks}
                           onChange={(e) => setVSocialLinks(e.target.value)}
                           placeholder={isHindi ? 'उदा. https://yourwebsite.com या पब्लिक प्रोफ़ाइल लिंक' : 'e.g. https://yourwebsite.com, public profile URL'}
-                          className="w-full px-4 py-3 bg-slate-50 dark:bg-[#18181c] border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#2563EB]"
+                          className="w-full h-10 px-3 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4]"
                         />
                       </div>
 
-                      {/* Contact Phone */}
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                          {isHindi ? 'संपर्क फोन / व्हाट्सएप नंबर' : 'Contact Phone / WhatsApp'}
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                          {isHindi ? 'संपर्क फोन / व्हाट्सएप नंबर' : 'Contact phone / WhatsApp'}
                         </label>
                         <input
                           type="tel"
                           value={vContactPhone}
                           onChange={(e) => setVContactPhone(e.target.value)}
                           placeholder={isHindi ? 'उदा. +91 98765 43210' : 'e.g. +91 98765 43210 (optional)'}
-                          className="w-full px-4 py-3 bg-slate-50 dark:bg-[#18181c] border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#2563EB]"
+                          className="w-full h-10 px-3 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4] tabular-nums"
                         />
                       </div>
 
-                      {/* Contact Email (Readonly) */}
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                          {isHindi ? 'पंजीकृत ईमेल' : 'Registered Email Address'}
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                          {isHindi ? 'पंजीकृत ईमेल' : 'Registered email'}
                         </label>
                         <input
                           type="text"
                           disabled
                           value={currentUser?.email || ''}
-                          className="w-full px-4 py-3 bg-slate-100 dark:bg-[#141417] border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-500 cursor-not-allowed"
+                          className="w-full h-10 px-3 bg-slate-50 dark:bg-[#0b0d10] border border-slate-200 dark:border-slate-700/80 rounded-lg text-sm text-slate-500 cursor-not-allowed"
                         />
                       </div>
 
-                      {/* Reason / Pitch */}
-                      <div className="sm:col-span-2 space-y-1.5">
-                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                          {isHindi ? 'सत्यापन का कारण व चैनल का विवरण *' : 'Reason & Pitch for Verification *'}
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                          {isHindi ? 'सत्यापन का कारण व चैनल का विवरण *' : 'Reason for verification *'}
                         </label>
                         <textarea
                           rows={4}
@@ -2845,35 +2809,33 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                           value={vReason}
                           onChange={(e) => setVReason(e.target.value)}
                           placeholder={isHindi 
-                            ? 'बताएं कि आपके चैनल को सोशलइण्डिया पर आधिकारिक सत्यापन बैज क्यों दिया जाना चाहिए (आपकी ऑडियंस, उपलब्धियां, प्रामाणिकता)...' 
-                            : 'Explain why your channel or brand should receive official verification on SocialIndia (audience size, achievements, public standing, content quality)...'}
-                          className="w-full px-4 py-3 bg-slate-50 dark:bg-[#18181c] border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-[#2563EB] resize-y"
+                            ? 'बताएं कि आपके चैनल को सोशलइण्डिया पर आधिकारिक सत्यापन बैज क्यों दिया जाना चाहिए...' 
+                            : 'Explain why your channel or brand should be verified (audience, public standing, achievements)...'}
+                          className="w-full px-3 py-2.5 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4] resize-y"
                         />
                       </div>
                     </div>
 
-                    {/* Form Validation Error */}
                     {vFormError && (
-                      <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 flex items-center gap-2">
+                      <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 rounded-lg text-xs font-medium text-rose-700 dark:text-rose-300 flex items-center gap-2">
                         <AlertCircle className="w-4 h-4 shrink-0" />
                         <span>{vFormError}</span>
                       </div>
                     )}
 
-                    {/* Submit Actions */}
-                    <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-slate-100 dark:border-slate-800">
-                      <p className="text-[11px] text-slate-400">
+                    <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         {isHindi 
                           ? 'आवेदन जमा करने पर सोशलइण्डिया एडमिन पैनल में विवरण दिखाई देगा।' 
-                          : 'Upon submission, your application will appear in the Admin Panel for review.'}
+                          : 'Applications are reviewed directly by the SocialIndia team.'}
                       </p>
 
-                      <div className="flex items-center gap-3 w-full sm:w-auto">
+                      <div className="flex items-center gap-2.5 w-full sm:w-auto">
                         {userVerificationRequest?.status === 'rejected' && isEditingVerification && (
                           <button
                             type="button"
                             onClick={() => setIsEditingVerification(false)}
-                            className="px-5 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold rounded-xl cursor-pointer"
+                            className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold rounded-lg cursor-pointer"
                           >
                             {isHindi ? 'रद्द करें' : 'Cancel'}
                           </button>
@@ -2882,17 +2844,17 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                         <button
                           type="submit"
                           disabled={submittingVerification}
-                          className="w-full sm:w-auto px-7 py-3 bg-[#2563EB] hover:bg-[#1d4ed8] text-white font-extrabold text-xs rounded-xl shadow-md shadow-blue-500/25 flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="w-full sm:w-auto px-5 py-2.5 bg-[#065fd4] hover:bg-[#0552b5] text-white font-semibold text-xs rounded-lg flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
                         >
                           {submittingVerification ? (
                             <>
                               <Loader2 className="w-4 h-4 animate-spin" />
-                              <span>{isHindi ? 'जमा हो रहा है...' : 'Submitting Request...'}</span>
+                              <span>{isHindi ? 'जमा हो रहा है...' : 'Submitting...'}</span>
                             </>
                           ) : (
                             <>
-                              <ShieldCheck className="w-4 h-4 stroke-[2.5]" />
-                              <span>{isHindi ? 'सत्यापन अनुरोध भेजें' : 'Submit Verification Request'}</span>
+                              <ShieldCheck className="w-4 h-4" />
+                              <span>{isHindi ? 'सत्यापन अनुरोध भेजें' : 'Submit application'}</span>
                             </>
                           )}
                         </button>
@@ -2904,40 +2866,98 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
             </div>
           )}
 
+          {/* ====================================================== */}
+          {/* TAB: MY INFORMATION                                    */}
+          {/* ====================================================== */}
           {activeTab === 'my_info' && (
             <div className="space-y-6">
-              <div className="pb-6 border-b border-slate-100 dark:border-slate-800">
-                <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                  {isHindi ? 'मेरी जानकारी' : 'My Information'}
-                </h2>
+              <div className="pb-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4 flex-wrap">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                    {isHindi ? 'मेरी जानकारी' : 'My information'}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {isHindi ? 'अपने खाते के डेटा का सारांश देखें और बैकअप डाउनलोड करें।' : 'Review your stored account record and download a JSON export.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(currentUserProfile, null, 2));
+                    const dl = document.createElement('a');
+                    dl.setAttribute("href", dataStr);
+                    dl.setAttribute("download", `account_backup.json`);
+                    dl.click();
+                  }}
+                  className="px-4 py-2 bg-[#065fd4] hover:bg-[#0552b5] text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{isHindi ? 'डेटा डाउनलोड करें (.json)' : 'Export JSON'}</span>
+                </button>
               </div>
-              <button
-                onClick={() => {
-                  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(currentUserProfile, null, 2));
-                  const dl = document.createElement('a');
-                  dl.setAttribute("href", dataStr);
-                  dl.setAttribute("download", `account_backup.json`);
-                  dl.click();
-                }}
-                className="px-6 py-2.5 bg-[#2563EB] text-white text-xs font-bold rounded-full cursor-pointer"
-              >
-                {isHindi ? 'डेटा डाउनलोड करें (.json)' : 'Download Data (.json)'}
-              </button>
+
+              <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                <div className="px-4 py-3 flex items-center justify-between gap-4">
+                  <span className="text-slate-500 dark:text-slate-400">{isHindi ? 'नाम' : 'Display name'}</span>
+                  <span className="font-medium text-slate-900 dark:text-white text-right">{displayName || '—'}</span>
+                </div>
+                <div className="px-4 py-3 flex items-center justify-between gap-4">
+                  <span className="text-slate-500 dark:text-slate-400">{isHindi ? 'हैंडल' : 'Handle'}</span>
+                  <span className="font-medium text-slate-900 dark:text-white text-right">@{username || '—'}</span>
+                </div>
+                <div className="px-4 py-3 flex items-center justify-between gap-4">
+                  <span className="text-slate-500 dark:text-slate-400">{isHindi ? 'ई-मेल' : 'Email'}</span>
+                  <span className="font-medium text-slate-900 dark:text-white text-right">{email || currentUser?.email || '—'}</span>
+                </div>
+                <div className="px-4 py-3 flex items-center justify-between gap-4">
+                  <span className="text-slate-500 dark:text-slate-400">{isHindi ? 'देश' : 'Country'}</span>
+                  <span className="font-medium text-slate-900 dark:text-white text-right">{country}</span>
+                </div>
+                <div className="px-4 py-3 flex items-center justify-between gap-4">
+                  <span className="text-slate-500 dark:text-slate-400">{isHindi ? 'वॉलेट बैलेंस' : 'Wallet balance'}</span>
+                  <span className="font-semibold text-slate-900 dark:text-white tabular-nums text-right">₹{displayWallet.toFixed(2)}</span>
+                </div>
+              </div>
             </div>
           )}
 
+          {/* ====================================================== */}
+          {/* TAB: DELETE ACCOUNT                                    */}
+          {/* ====================================================== */}
           {activeTab === 'delete_account' && (
             <div className="space-y-6">
-              <div className="pb-6 border-b border-slate-100 dark:border-slate-800">
-                <h2 className="text-2xl font-black text-rose-600 tracking-tight">
+              <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
+                <h2 className="text-lg font-bold text-rose-600 dark:text-rose-400 tracking-tight">
                   {isHindi ? 'खाता हटाएं' : 'Delete account'}
                 </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {isHindi ? 'खाता स्थायी रूप से हटाने से पहले आवश्यक जानकारी पढ़ें।' : 'Important details before requesting permanent account removal.'}
+                </p>
               </div>
-              <p className="text-xs text-rose-600 font-semibold">
-                {isHindi
-                  ? 'चेतावनी: अपना खाता हटाने से आपका सारा चैनल डेटा, वीडियो और पॉइंट्स स्थायी रूप से हट जाएंगे।'
-                  : 'Warning: Deleting your account will permanently delete all your channel data, videos, and points.'}
-              </p>
+              <div className="p-4 rounded-xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50 flex items-start gap-3">
+                <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div className="space-y-2 text-xs text-rose-800 dark:text-rose-200 leading-relaxed">
+                  <p className="font-semibold">
+                    {isHindi
+                      ? 'चेतावनी: अपना खाता हटाने से आपका सारा चैनल डेटा, वीडियो और पॉइंट्स स्थायी रूप से हट जाएंगे।'
+                      : 'Warning: Deleting your account will permanently delete all your channel data, videos, and points.'}
+                  </p>
+                  <p className="text-rose-700/90 dark:text-rose-300/90">
+                    {isHindi
+                      ? 'खाता हटाने के अनुरोध या सहायता के लिए कृपया सपोर्ट या ग्रीवांस केंद्र से संपर्क करें।'
+                      : 'To submit a verified account deletion request, please contact Support via Feedback or Help & FAQ.'}
+                  </p>
+                  <div className="pt-1 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => navigate('feedback')}
+                      className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs cursor-pointer transition-colors"
+                    >
+                      {isHindi ? 'अनुरोध भेजें' : 'Contact support'}
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -2954,132 +2974,144 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
               isUpdateAvailable(installedAppInfo.versionCode, releaseInfo, true);
 
             return (
-              <div className="max-w-xl mx-auto py-8 sm:py-12 flex flex-col items-center text-center space-y-6">
-                {/* Clean App Icon */}
-                <div className="relative">
-                  <img
-                    src="/icon-192.png"
-                    alt="SocialIndia App"
-                    className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl shadow-xl border-2 border-slate-200 dark:border-slate-700 bg-white object-cover"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = '/apple-touch-icon.png';
-                    }}
-                  />
-                  <span className="absolute -bottom-2 -right-2 px-2.5 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black tracking-wider shadow-sm">
-                    v{latestVersionName}
-                  </span>
-                </div>
-
-                {/* Title & Description */}
-                <div className="space-y-2">
-                  <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+              <div className="space-y-6">
+                <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
                     {installedAppInfo.isAndroidApk
                       ? isHindi
                         ? 'SocialIndia ऐप अपडेट'
-                        : 'SocialIndia App Updates'
+                        : 'App updates'
                       : isHindi
                         ? 'सोशलइंडिया ऐप डाउनलोड करें'
-                        : 'Download SocialIndia App'}
+                        : 'Download Android app'}
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-semibold max-w-md mx-auto leading-relaxed">
-                    {installedAppInfo.isAndroidApk
-                      ? isHindi
-                        ? `आपका इंस्टॉल वर्शन: v${installedAppInfo.versionName} (Build ${installedAppInfo.versionCode}) • लेटेस्ट: v${latestVersionName} (Build ${latestVersionCode})`
-                        : `Installed: v${installedAppInfo.versionName} (Build ${installedAppInfo.versionCode}) • Latest: v${latestVersionName} (Build ${latestVersionCode})`
-                      : isHindi
-                        ? 'यहाँ से आप सोशलइंडिया का आधिकारिक रिलीज़ एपीके (Release APK) डाउनलोड कर सकते हैं।'
-                        : 'Download the official SocialIndia Release APK for your Android phone.'}
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {isHindi
+                      ? 'Android के लिए आधिकारिक SocialIndia Release APK प्राप्त करें।'
+                      : 'Get the official SocialIndia Android Release APK.'}
                   </p>
                 </div>
 
-                {releaseInfo?.releaseNotes && (
-                  <div className="w-full max-w-sm rounded-2xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.08] px-4 py-3 text-left text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    <p className="font-bold text-[10px] uppercase tracking-wider text-slate-400 mb-1">
-                      {isHindi ? `नए फीचर्स (v${latestVersionName})` : `What's new in v${latestVersionName}`}
-                    </p>
-                    <p>{releaseInfo.releaseNotes}</p>
+                <div className="max-w-lg mx-auto py-4 sm:py-6 flex flex-col items-center text-center space-y-5">
+                  <div className="relative">
+                    <img
+                      src="/icon-192.png"
+                      alt="SocialIndia App"
+                      className="w-20 h-20 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white object-cover"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = '/apple-touch-icon.png';
+                      }}
+                    />
                   </div>
-                )}
 
-                {/* Release APK Direct Download / In-App Update Button */}
-                <div className="w-full max-w-sm pt-2 space-y-3">
-                  {installedAppInfo.isAndroidApk ? (
-                    <>
-                      {hasUpdate ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            window.dispatchEvent(new CustomEvent(OPEN_AND_START_APP_UPDATE_EVENT))
-                          }
-                          className="w-full py-4 px-6 bg-[#065fd4] hover:bg-[#0552b5] text-white font-black text-sm sm:text-base rounded-2xl shadow-xl shadow-blue-500/25 flex items-center justify-center gap-3 cursor-pointer active:scale-95 transition-all text-center"
-                        >
-                          <Download className="w-5 h-5 stroke-[2.5]" />
-                          <span>
-                            {isHindi
-                              ? `ऐप अपडेट करें (v${latestVersionName})`
-                              : `Update App to v${latestVersionName}`}
-                          </span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => window.dispatchEvent(new CustomEvent(CHECK_APP_UPDATE_EVENT))}
-                          className="w-full py-4 px-6 bg-[#2563EB] hover:bg-blue-700 text-white font-black text-sm sm:text-base rounded-2xl shadow-xl shadow-blue-500/25 flex items-center justify-center gap-3 cursor-pointer active:scale-95 transition-all text-center"
-                        >
-                          <RefreshCw className="w-5 h-5 stroke-[2.5]" />
-                          <span>{isHindi ? 'नया अपडेट चेक करें' : 'Check for Updates'}</span>
-                        </button>
-                      )}
-
-                      {installedAppInfo.hasNativeUpdater ? (
-                        <button
-                          type="button"
-                          onClick={() => triggerApkInstall(resolvedApkUrl, latestVersionName)}
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>
-                            {isHindi ? 'ऐप में फिर से डाउनलोड करें' : 'Download APK inside app'}
-                          </span>
-                        </button>
-                      ) : (
-                        <a
-                          href={resolvedApkUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span>
-                            {isHindi
-                              ? 'सीधा APK डाउनलोड लिंक खोलें'
-                              : 'Download Release APK directly'}
-                          </span>
-                        </a>
-                      )}
-                    </>
-                  ) : (
-                    <a
-                      href={resolvedApkUrl}
-                      download={`SocialIndia-v${latestVersionName}.apk`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full py-4 px-6 bg-[#2563EB] hover:bg-blue-700 text-white font-black text-sm sm:text-base rounded-2xl shadow-xl shadow-blue-500/25 flex items-center justify-center gap-3 cursor-pointer active:scale-95 transition-all text-center"
-                    >
-                      <Download className="w-5 h-5 stroke-[2.5]" />
-                      <span>
-                        {isHindi
-                          ? `रिलीज़ एपीके डाउनलोड करें (v${latestVersionName})`
-                          : `Download Release APK (v${latestVersionName})`}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-center gap-2">
+                      <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                        SocialIndia for Android
+                      </h3>
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold tabular-nums">
+                        v{latestVersionName}
                       </span>
-                    </a>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 max-w-md mx-auto leading-relaxed tabular-nums">
+                      {installedAppInfo.isAndroidApk
+                        ? isHindi
+                          ? `आपका इंस्टॉल वर्शन: v${installedAppInfo.versionName} (Build ${installedAppInfo.versionCode}) • लेटेस्ट: v${latestVersionName} (Build ${latestVersionCode})`
+                          : `Installed: v${installedAppInfo.versionName} (Build ${installedAppInfo.versionCode}) • Latest: v${latestVersionName} (Build ${latestVersionCode})`
+                        : isHindi
+                          ? 'यहाँ से आप सोशलइंडिया का आधिकारिक रिलीज़ एपीके (Release APK) डाउनलोड कर सकते हैं।'
+                          : 'Download and install the official Android APK package directly on your device.'}
+                    </p>
+                  </div>
+
+                  {releaseInfo?.releaseNotes && (
+                    <div className="w-full rounded-xl bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 px-4 py-3 text-left text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      <p className="font-semibold text-slate-800 dark:text-slate-200 mb-1 tabular-nums">
+                        {isHindi ? `नए फीचर्स (v${latestVersionName})` : `What's new in v${latestVersionName}`}
+                      </p>
+                      <p>{releaseInfo.releaseNotes}</p>
+                    </div>
                   )}
 
-                  <p className="text-[11px] text-slate-400 font-medium">
-                    {isHindi
-                      ? `आधिकारिक वर्शन v${latestVersionName} • Android 7.0+ के लिए`
-                      : `Official Release v${latestVersionName} • Android 7.0+`}
-                  </p>
+                  <div className="w-full max-w-sm space-y-2.5">
+                    {installedAppInfo.isAndroidApk ? (
+                      <>
+                        {hasUpdate ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              window.dispatchEvent(new CustomEvent(OPEN_AND_START_APP_UPDATE_EVENT))
+                            }
+                            className="w-full py-3 px-5 bg-[#065fd4] hover:bg-[#0552b5] text-white font-semibold text-sm rounded-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                          >
+                            <Download className="w-4 h-4" />
+                            <span>
+                              {isHindi
+                                ? `ऐप अपडेट करें (v${latestVersionName})`
+                                : `Update to v${latestVersionName}`}
+                            </span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => window.dispatchEvent(new CustomEvent(CHECK_APP_UPDATE_EVENT))}
+                            className="w-full py-3 px-5 bg-[#065fd4] hover:bg-[#0552b5] text-white font-semibold text-sm rounded-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                          >
+                            <RefreshCw className="w-4 h-4" />
+                            <span>{isHindi ? 'नया अपडेट चेक करें' : 'Check for updates'}</span>
+                          </button>
+                        )}
+
+                        {installedAppInfo.hasNativeUpdater ? (
+                          <button
+                            type="button"
+                            onClick={() => triggerApkInstall(resolvedApkUrl, latestVersionName)}
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#065fd4] dark:text-blue-400 hover:underline cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>
+                              {isHindi ? 'ऐप में फिर से डाउनलोड करें' : 'Download APK inside app'}
+                            </span>
+                          </button>
+                        ) : (
+                          <a
+                            href={resolvedApkUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#065fd4] dark:text-blue-400 hover:underline"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>
+                              {isHindi
+                                ? 'सीधा APK डाउनलोड लिंक खोलें'
+                                : 'Download Release APK directly'}
+                            </span>
+                          </a>
+                        )}
+                      </>
+                    ) : (
+                      <a
+                        href={resolvedApkUrl}
+                        download={`SocialIndia-v${latestVersionName}.apk`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full py-3 px-5 bg-[#065fd4] hover:bg-[#0552b5] text-white font-semibold text-sm rounded-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Download className="w-4 h-4" />
+                        <span>
+                          {isHindi
+                            ? `रिलीज़ एपीके डाउनलोड करें (v${latestVersionName})`
+                            : `Download Release APK (v${latestVersionName})`}
+                        </span>
+                      </a>
+                    )}
+
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      {isHindi
+                        ? `आधिकारिक वर्शन v${latestVersionName} • Android 7.0+ के लिए`
+                        : `Official Release v${latestVersionName} • Android 7.0+`}
+                    </p>
+                  </div>
                 </div>
               </div>
             );
@@ -3090,21 +3122,13 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           {/* ====================================================== */}
           {activeTab === 'language' && (
             <div className="space-y-6">
-              <div className="flex items-start justify-between gap-4 pb-6 border-b border-slate-100 dark:border-slate-800">
-                <div>
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/40 rounded-full mb-2">
-                    <Globe className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                      {t('lang_badge_native', '100% Native Indian Translation')}
-                    </span>
-                  </div>
-                  <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                    {isHindi ? 'भाषा चयन (Language)' : 'Language Selection'}
-                  </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                    {t('lang_page_subtitle', 'Experience SocialIndia in your preferred native regional language.')}
-                  </p>
-                </div>
+              <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                  {isHindi ? 'भाषा चयन (Language)' : 'Language'}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {t('lang_page_subtitle', 'Experience SocialIndia in your preferred native regional language.')}
+                </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -3139,54 +3163,48 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                           addToast('Language switched to English!', 'success');
                         }
                       }}
-                      className={`text-left p-5 rounded-3xl border transition-all cursor-pointer select-none flex flex-col justify-between ${
+                      className={`text-left p-4 rounded-xl border transition-colors cursor-pointer select-none flex flex-col justify-between ${
                         isSelected
-                          ? 'bg-blue-50/70 dark:bg-blue-950/30 border-blue-500 dark:border-blue-500 shadow-md ring-2 ring-blue-500/20'
-                          : 'bg-slate-50 dark:bg-[#0F172A] border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-100/60'
+                          ? 'bg-blue-50/70 dark:bg-blue-950/30 border-[#065fd4]'
+                          : 'bg-slate-50/60 dark:bg-[#0f1115] border-slate-200 dark:border-slate-800 hover:bg-slate-100/70 dark:hover:bg-slate-800/40'
                       }`}
                     >
                       <div>
-                        <div className="flex items-start justify-between gap-3 mb-3">
-                          <div className="flex items-center gap-3">
-                            <span className="text-3xl">{lang.flag}</span>
+                        <div className="flex items-start justify-between gap-3 mb-2.5">
+                          <div className="flex items-center gap-2.5">
+                            <span className="text-2xl">{lang.flag}</span>
                             <div>
-                              <h3 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
+                              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                                 {lang.nativeName}
-                                {lang.code === 'hi' && (
-                                  <span className="text-[10px] bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded-full font-bold">
-                                    हिंदी संस्करण
-                                  </span>
-                                )}
                               </h3>
-                              <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold">
+                              <span className="text-xs text-slate-500 dark:text-slate-400">
                                 {lang.englishName}
                               </span>
                             </div>
                           </div>
 
                           <div
-                            className={`w-6 h-6 rounded-full flex items-center justify-center transition-colors shrink-0 ${
+                            className={`w-5 h-5 rounded-full flex items-center justify-center transition-colors shrink-0 ${
                               isSelected
-                                ? 'bg-blue-600 text-white'
-                                : 'border-2 border-slate-300 dark:border-slate-700'
+                                ? 'bg-[#065fd4] text-white'
+                                : 'border border-slate-300 dark:border-slate-600'
                             }`}
                           >
-                            {isSelected && <Check className="w-4 h-4 stroke-[3]" />}
+                            {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
                           </div>
                         </div>
 
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed font-medium">
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                           {lang.description}
                         </p>
                       </div>
 
-                      <div className="mt-4 pt-3 border-t border-slate-200/60 dark:border-slate-800/80 flex items-center justify-between">
-                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                          {isSelected ? (isHindi ? 'वर्तमान में सक्रिय' : 'Currently Active') : (isHindi ? 'चुनने के लिए क्लिक करें' : 'Click to select')}
+                      <div className="mt-4 pt-3 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {isSelected ? (isHindi ? 'वर्तमान में सक्रिय' : 'Currently active') : (isHindi ? 'चुनने के लिए क्लिक करें' : 'Click to select')}
                         </span>
                         {isSelected && (
-                          <span className="text-[11px] font-black uppercase text-blue-600 dark:text-blue-400 flex items-center gap-1">
-                            <Sparkles className="w-3.5 h-3.5" />
+                          <span className="font-semibold text-[#065fd4] dark:text-blue-400">
                             {isHindi ? 'सक्रिय' : 'Active'}
                           </span>
                         )}
@@ -3196,79 +3214,85 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                 })}
               </div>
 
-              <div className="bg-slate-50 dark:bg-[#0F172A] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3">
-                <p className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  {isHindi ? 'इंटरफ़ेस पूर्वावलोकन (Preview)' : 'Localization Preview'}
+              <div className="bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  {isHindi ? 'इंटरफ़ेस पूर्वावलोकन (Preview)' : 'Interface preview'}
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <div className="p-3 bg-white dark:bg-[#1E293B] border border-slate-200/80 dark:border-slate-800 rounded-xl">
-                    <span className="text-[10px] text-slate-400 font-bold block mb-0.5">{isHindi ? 'नेविगेशन' : 'Navigation'}</span>
-                    <span className="text-xs font-bold text-slate-900 dark:text-white">{t('nav_home')} • {t('nav_shorts')}</span>
+                  <div className="p-3 bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-lg">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block mb-0.5">{isHindi ? 'नेविगेशन' : 'Navigation'}</span>
+                    <span className="text-xs font-semibold text-slate-900 dark:text-white">{t('nav_home')} • {t('nav_shorts')}</span>
                   </div>
-                  <div className="p-3 bg-white dark:bg-[#1E293B] border border-slate-200/80 dark:border-slate-800 rounded-xl">
-                    <span className="text-[10px] text-slate-400 font-bold block mb-0.5">{isHindi ? 'वीडियो एक्शन' : 'Actions'}</span>
-                    <span className="text-xs font-bold text-slate-900 dark:text-white">{t('action_subscribe')}</span>
+                  <div className="p-3 bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-lg">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block mb-0.5">{isHindi ? 'वीडियो एक्शन' : 'Actions'}</span>
+                    <span className="text-xs font-semibold text-slate-900 dark:text-white">{t('action_subscribe')}</span>
                   </div>
-                  <div className="p-3 bg-white dark:bg-[#1E293B] border border-slate-200/80 dark:border-slate-800 rounded-xl">
-                    <span className="text-[10px] text-slate-400 font-bold block mb-0.5">{isHindi ? 'प्लेयर' : 'Player'}</span>
-                    <span className="text-xs font-bold text-slate-900 dark:text-white">{t('player_quality')} • {t('player_speed')}</span>
+                  <div className="p-3 bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-lg">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block mb-0.5">{isHindi ? 'प्लेयर' : 'Player'}</span>
+                    <span className="text-xs font-semibold text-slate-900 dark:text-white">{t('player_quality')} • {t('player_speed')}</span>
                   </div>
-                  <div className="p-3 bg-white dark:bg-[#1E293B] border border-slate-200/80 dark:border-slate-800 rounded-xl">
-                    <span className="text-[10px] text-slate-400 font-bold block mb-0.5">{isHindi ? 'खोज' : 'Search'}</span>
-                    <span className="text-xs font-bold text-slate-900 dark:text-white">{t('search_button')}</span>
+                  <div className="p-3 bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-lg">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block mb-0.5">{isHindi ? 'खोज' : 'Search'}</span>
+                    <span className="text-xs font-semibold text-slate-900 dark:text-white">{t('search_button')}</span>
                   </div>
                 </div>
               </div>
             </div>
           )}
 
-
-        </div>
+        </main>
 
       </div>
 
       {/* Withdraw Modal */}
       {withdrawModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 rounded-3xl p-6 max-w-sm w-full space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-base">{isHindi ? 'पैसे निकालें' : 'Withdraw Funds'}</h3>
-              <button onClick={() => setWithdrawModalOpen(false)} className="text-slate-400 font-bold cursor-pointer">✕</button>
+          <div className="bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl p-5 max-w-sm w-full space-y-4 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="font-bold text-base text-slate-900 dark:text-white">{isHindi ? 'पैसे निकालें' : 'Withdraw funds'}</h3>
+              <button
+                type="button"
+                onClick={() => setWithdrawModalOpen(false)}
+                aria-label={isHindi ? 'बंद करें' : 'Close'}
+                className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center cursor-pointer"
+              >
+                ✕
+              </button>
             </div>
-            <form onSubmit={handleWithdrawSubmit} className="space-y-3">
+            <form onSubmit={handleWithdrawSubmit} className="space-y-3.5">
               <div>
-                <label className="text-xs font-bold block mb-1">{isHindi ? 'राशि (₹)' : 'Amount (₹)'}</label>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-300 block mb-1.5">{isHindi ? 'राशि (₹)' : 'Amount (₹)'}</label>
                 <input
                   type="number"
                   min="500"
                   step="1"
                   value={withdrawAmount}
                   onChange={(e) => setWithdrawAmount(Number(e.target.value))}
-                  className="w-full h-10 px-3 border border-slate-200 rounded-xl text-xs font-bold"
+                  className="w-full h-10 px-3 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-[#065fd4]"
                 />
-                <p className="mt-1 text-[11px] text-slate-500">
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                   {isHindi ? 'न्यूनतम निकासी: ₹500' : 'Minimum withdrawal: ₹500'}
                 </p>
               </div>
               <div>
-                <label className="text-xs font-bold block mb-1">{isHindi ? 'UPI आईडी' : 'UPI ID'}</label>
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-300 block mb-1.5">{isHindi ? 'UPI आईडी' : 'UPI ID'}</label>
                 <input
                   type="text"
                   placeholder={isHindi ? 'उदा. user@paytm' : 'e.g. user@paytm'}
                   value={withdrawUpiId}
                   onChange={(e) => setWithdrawUpiId(e.target.value)}
-                  className="w-full h-10 px-3 border border-slate-200 rounded-xl text-xs font-bold"
+                  className="w-full h-10 px-3 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-white focus:outline-none focus:border-[#065fd4]"
                 />
               </div>
               {withdrawMsg && (
-                <p className="text-[11px] font-bold text-blue-600 dark:text-blue-400">{withdrawMsg}</p>
+                <p className="text-xs font-medium text-[#065fd4] dark:text-blue-400">{withdrawMsg}</p>
               )}
               <button
                 type="submit"
                 disabled={isSubmittingWithdraw}
-                className="w-full py-2.5 bg-emerald-600 text-white text-xs font-bold rounded-xl cursor-pointer"
+                className="w-full py-2.5 bg-[#065fd4] hover:bg-[#0552b5] disabled:opacity-50 text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
               >
-                {isHindi ? 'भुगतान की पुष्टि करें' : 'Confirm Payout'}
+                {isSubmittingWithdraw ? (isHindi ? 'प्रोसेस हो रहा है...' : 'Submitting...') : (isHindi ? 'भुगतान की पुष्टि करें' : 'Confirm payout')}
               </button>
             </form>
           </div>

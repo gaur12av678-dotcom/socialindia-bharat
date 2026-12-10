@@ -96,6 +96,7 @@ const teardownShortMediaElement = (el: HTMLMediaElement | null, unloadSrc: boole
 
 interface ShortVideoMediaHandle {
   unlockAudio: () => void;
+  stopImmediate: () => void;
 }
 
 // Inner player for Shorts that autoplays reliably, handles browser audio autoplay restrictions, and synchronizes playback
@@ -121,6 +122,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   const volumeRef = useRef(volume);
   const resolvedSoundAudioUrlRef = useRef<string | null>(null);
   const ytWatchdogRef = useRef<number | null>(null);
+  const playSessionIdRef = useRef(0);
   const onMediaReadyRef = useRef(onMediaReady);
   const onPlaybackStateChangeRef = useRef(onPlaybackStateChange);
   const onAutoMuteFallbackRef = useRef(onAutoMuteFallback);
@@ -209,6 +211,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   }, []);
 
   const stopShortMedia = useCallback((unloadSrc: boolean) => {
+    playSessionIdRef.current += 1;
     clearYtWatchdog();
     mountedMediaElsRef.current.forEach((el) => {
       teardownShortMediaElement(el, unloadSrc);
@@ -270,6 +273,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   const [isBuffering, setIsBuffering] = useState(false);
   const [forceRaw, setForceRaw] = useState(false);
   const [mediaError, setMediaError] = useState(false);
+  const [isWideMedia, setIsWideMedia] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const bufferingTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isFrameReadyRef = useRef(false);
@@ -307,12 +311,14 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   };
 
   useEffect(() => {
+    playSessionIdRef.current += 1;
     isFrameReadyRef.current = false;
     isBufferingRef.current = false;
     setIsFrameReady(false);
     setIsBuffering(false);
     setForceRaw(false);
     setMediaError(false);
+    setIsWideMedia(false);
     clearBufferingTimer();
     return () => clearBufferingTimer();
   }, [short.videoId, short.videoUrl]);
@@ -408,7 +414,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     }
     const audDur = Number.isFinite(aud.duration) && aud.duration > 0 ? aud.duration : 0;
     const targetTime = audDur > 0 ? (vTime % audDur) : Math.max(0, vTime);
-    const threshold = forceSnap ? 0.08 : 0.22;
+    const threshold = forceSnap ? 0.04 : 0.09;
     if (Number.isFinite(targetTime) && Math.abs(aud.currentTime - targetTime) > threshold) {
       try {
         aud.currentTime = targetTime;
@@ -421,6 +427,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     if (!aud || !resolvedSoundAudioUrlRef.current || !isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
       return;
     }
+    const session = playSessionIdRef.current;
     const effVol = Math.max(0.05, volumeRef.current > 0 ? volumeRef.current : 1);
     aud.muted = false;
     aud.defaultMuted = false;
@@ -429,18 +436,23 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     const p = aud.play();
     if (p !== undefined) {
       p.then(() => {
-        if (!isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
+        if (session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
           aud.pause();
         }
-      }).catch(() => {
-        if (!isMountedRef.current || !isPlayingRef.current) return;
-        // Browser blocked unmuted audio track: update UI icon truthfully instead of staying silent with Sound ON
-        onAutoMuteFallbackRef.current?.();
+      }).catch((err) => {
+        if (session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) return;
+        const errName = err instanceof DOMException ? err.name : '';
+        if (errName === 'NotAllowedError') {
+          onAutoMuteFallbackRef.current?.();
+        }
       });
     }
   }, [syncSoundToVideo]);
 
   React.useImperativeHandle(ref, () => ({
+    stopImmediate: () => {
+      stopShortMedia(true);
+    },
     unlockAudio: () => {
       syncMediaAudioProps(true);
       if (!isMountedRef.current || !isPlayingRef.current) return;
@@ -467,16 +479,18 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         } catch (_) {}
       }
     },
-  }), [parsedMedia.type, syncMediaAudioProps, syncSoundToVideo]);
+  }), [parsedMedia.type, stopShortMedia, syncMediaAudioProps, syncSoundToVideo]);
 
   // Sync volume and mute for direct video across state, resume, and clip changes
   useEffect(() => {
     syncMediaAudioProps();
     const video = videoRef.current;
     if (video && !isMuted && isPlaying && video.paused && parsedMedia.type === 'direct') {
-      video.play().catch(() => {
-        if (!isMountedRef.current || !isPlayingRef.current) return;
-        if (!resolvedSoundAudioUrlRef.current) {
+      const session = playSessionIdRef.current;
+      video.play().catch((err) => {
+        if (session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) return;
+        const errName = err instanceof DOMException ? err.name : '';
+        if (errName === 'NotAllowedError' && !resolvedSoundAudioUrlRef.current) {
           video.muted = true;
           video.defaultMuted = true;
           video.volume = 0;
@@ -493,13 +507,14 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     if (!video || parsedMedia.type !== 'direct') return;
 
     let cancelled = false;
+    const session = playSessionIdRef.current;
     if (isPlaying) {
       syncMediaAudioProps();
       const playPromise = video.play();
       if (playPromise !== undefined) {
         playPromise
           .then(() => {
-            if (cancelled || !isMountedRef.current || !isPlayingRef.current) {
+            if (cancelled || session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) {
               video.pause();
               return;
             }
@@ -507,7 +522,9 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
             markFrameReady();
           })
           .catch((err) => {
-            if (cancelled || !isMountedRef.current || !isPlayingRef.current) return;
+            if (cancelled || session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) return;
+            const errName = err instanceof DOMException ? err.name : '';
+            if (errName !== 'NotAllowedError') return;
             console.warn('Playback with audio restricted by browser policy, falling back to muted playback:', err);
             video.muted = true;
             video.defaultMuted = true;
@@ -515,7 +532,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
             onAutoMuteFallbackRef.current?.();
             video.play()
               .then(() => {
-                if (cancelled || !isMountedRef.current || !isPlayingRef.current) {
+                if (cancelled || session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) {
                   video.pause();
                   return;
                 }
@@ -542,6 +559,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     const audio = soundAudioRef.current;
     if (!audio || !resolvedSoundAudioUrl) return;
     let cancelled = false;
+    const session = playSessionIdRef.current;
     const directVideoReady = parsedMedia.type !== 'direct' || (
       Boolean(videoRef.current) &&
       !videoRef.current!.paused &&
@@ -552,12 +570,12 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
       syncMediaAudioProps();
       syncSoundToVideo(true);
       audio.play().then(() => {
-        if (cancelled || !isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
+        if (cancelled || session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
           audio.pause();
         }
       }).catch(e => {
-        console.warn('Autoplay sound audio pending interaction:', e);
-        if (!cancelled && isMountedRef.current && isPlayingRef.current && !isMutedRef.current) {
+        const errName = e instanceof DOMException ? e.name : '';
+        if (errName === 'NotAllowedError' && !cancelled && session === playSessionIdRef.current && isMountedRef.current && isPlayingRef.current && !isMutedRef.current) {
           onAutoMuteFallbackRef.current?.();
         }
       });
@@ -859,6 +877,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     markFrameReady();
     onMediaReadyRef.current();
     const video = videoRef.current;
+    const session = playSessionIdRef.current;
     if (video && isMountedRef.current && isPlayingRef.current) {
       syncMediaAudioProps();
       if (video.paused) {
@@ -866,21 +885,23 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         if (playPromise !== undefined) {
           playPromise
             .then(() => {
-              if (!isMountedRef.current || !isPlayingRef.current) {
+              if (session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) {
                 video.pause();
                 return;
               }
               syncMediaAudioProps();
               markFrameReady();
             })
-            .catch(() => {
-              if (!isMountedRef.current || !isPlayingRef.current) return;
+            .catch((err) => {
+              if (session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) return;
+              const errName = err instanceof DOMException ? err.name : '';
+              if (errName !== 'NotAllowedError') return;
               video.muted = true;
               video.defaultMuted = true;
               video.volume = 0;
               onAutoMuteFallbackRef.current?.();
               video.play().then(() => {
-                if (!isMountedRef.current || !isPlayingRef.current) {
+                if (session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) {
                   video.pause();
                   return;
                 }
@@ -899,7 +920,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         <img
           src={short.thumbnailUrl}
           alt={short.title}
-          className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none"
+          className="absolute inset-0 w-full h-full object-contain z-0 pointer-events-none"
         />
       )}
       {isBuffering && !mediaError && (
@@ -1022,7 +1043,11 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
             markBuffering(false);
             handleMediaReadyAndPlay();
           }}
-          onLoadedMetadata={() => {
+          onLoadedMetadata={(event) => {
+            const v = event.currentTarget;
+            if (v.videoWidth && v.videoHeight) {
+              setIsWideMedia(v.videoWidth / v.videoHeight > 0.68);
+            }
             syncMediaAudioProps();
             onMediaReadyRef.current();
           }}
@@ -1094,7 +1119,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
               syncSoundToVideo(false);
             }
           }}
-          className="relative z-10 w-full h-full object-cover transform-gpu"
+          className={`relative z-10 w-full h-full transform-gpu ${isWideMedia ? 'object-contain' : 'object-cover'}`}
         />
       ) : (
         <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center text-slate-400">
@@ -1193,21 +1218,30 @@ export const Shorts: React.FC = () => {
   }, []);
 
   const shortMediaRef = useRef<ShortVideoMediaHandle | null>(null);
+  const playerStageRef = useRef<HTMLDivElement | null>(null);
   const [shorts, setShorts] = useState<Video[]>(initialSeed.list);
   const [loading, setLoading] = useState<boolean>(() => initialSeed.list.length === 0);
   const [currentIndex, setCurrentIndex] = useState(initialSeed.idx);
   const [settledVideoId, setSettledVideoId] = useState<string>(() => initialSeed.list[initialSeed.idx]?.videoId || '');
   const [swipeDirection, setSwipeDirection] = useState<'up' | 'down' | null>(null);
   const [isMediaReady, setIsMediaReady] = useState(false);
+  const [userMuted, setUserMuted] = useState(false);
   const [autoMutedByPolicy, setAutoMutedByPolicy] = useState(false);
-  const handleMediaReady = useCallback(() => setIsMediaReady(true), []);
-  const handleAutoMuteFallback = useCallback(() => {
-    setIsMuted(true);
-    setAutoMutedByPolicy(true);
-  }, []);
   const [isPlaying, setIsPlaying] = useState(true);
   const [volume, setVolume] = useState(1);
-  const [isMuted, setIsMuted] = useState(false);
+  const effectiveMuted = userMuted || autoMutedByPolicy || volume === 0;
+  const handleMediaReady = useCallback(() => setIsMediaReady(true), []);
+  const handleAutoMuteFallback = useCallback(() => {
+    setAutoMutedByPolicy(true);
+  }, []);
+  const stopAllClipMediaImmediately = useCallback(() => {
+    shortMediaRef.current?.stopImmediate();
+    if (playerStageRef.current) {
+      playerStageRef.current.querySelectorAll('video, audio').forEach((el) => {
+        teardownShortMediaElement(el as HTMLMediaElement, true);
+      });
+    }
+  }, []);
   const [creator, setCreator] = useState<User | null>(null);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
 
@@ -1638,7 +1672,7 @@ export const Shorts: React.FC = () => {
   const isShortLocked = isShortPaid && !isShortOwner && !isShortAdmin && !isShortUnlocked;
   const viewerTotalBalance = (currentUserProfile?.walletBalance || 0) + (currentUserProfile?.bonusBalance || 0);
 
-  // Settle-debounce active media mounting so rapid scrolling skips intermediate clips cleanly
+  // Settle-debounce network analytics/comments fetch ONLY (media itself mounts immediately with 0ms delay)
   useEffect(() => {
     if (!activeShort?.videoId) return;
     if (mediaSettleTimerRef.current) {
@@ -1652,7 +1686,7 @@ export const Shorts: React.FC = () => {
     mediaSettleTimerRef.current = window.setTimeout(() => {
       setSettledVideoId(activeShort.videoId);
       mediaSettleTimerRef.current = null;
-    }, 150);
+    }, 120);
     return () => {
       if (mediaSettleTimerRef.current) {
         window.clearTimeout(mediaSettleTimerRef.current);
@@ -1660,6 +1694,27 @@ export const Shorts: React.FC = () => {
       }
     };
   }, [activeShort?.videoId]);
+
+  // If browser autoplay policy muted initial load before interaction, unlock audio on first tap/gesture
+  useEffect(() => {
+    if (userMuted || !autoMutedByPolicy) return;
+    const handleGestureUnlock = (event: Event) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[data-clips-mute-btn="true"]')
+      ) {
+        return;
+      }
+      setAutoMutedByPolicy(false);
+      shortMediaRef.current?.unlockAudio();
+    };
+    window.addEventListener('pointerdown', handleGestureUnlock, { capture: true, passive: true });
+    window.addEventListener('keydown', handleGestureUnlock, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleGestureUnlock, true);
+      window.removeEventListener('keydown', handleGestureUnlock, true);
+    };
+  }, [userMuted, autoMutedByPolicy]);
 
   // Synchronous UI hydration when switching clips (0ms UI update, zero network chatter during fast scroll)
   useEffect(() => {
@@ -1934,7 +1989,9 @@ export const Shorts: React.FC = () => {
         if (nextBatch.length > 0) {
           setShorts(prev => [...prev, ...nextBatch]);
           if (advance) {
+            stopAllClipMediaImmediately();
             userNavigatedRef.current = true;
+            if (!userMuted && autoMutedByPolicy) setAutoMutedByPolicy(false);
             if (swipeAnimTimerRef.current) window.clearTimeout(swipeAnimTimerRef.current);
             setSwipeDirection('up');
             setIsMediaReady(false);
@@ -1956,7 +2013,9 @@ export const Shorts: React.FC = () => {
 
   const handleNext = () => {
     if (currentIndex < shorts.length - 1) {
+      stopAllClipMediaImmediately();
       userNavigatedRef.current = true;
+      if (!userMuted && autoMutedByPolicy) setAutoMutedByPolicy(false);
       if (swipeAnimTimerRef.current) window.clearTimeout(swipeAnimTimerRef.current);
       setSwipeDirection('up');
       setIsMediaReady(false);
@@ -1973,7 +2032,9 @@ export const Shorts: React.FC = () => {
 
   const handlePrev = () => {
     if (currentIndex > 0) {
+      stopAllClipMediaImmediately();
       userNavigatedRef.current = true;
+      if (!userMuted && autoMutedByPolicy) setAutoMutedByPolicy(false);
       if (swipeAnimTimerRef.current) window.clearTimeout(swipeAnimTimerRef.current);
       setSwipeDirection('down');
       setIsMediaReady(false);
@@ -2517,6 +2578,7 @@ export const Shorts: React.FC = () => {
 
         {/* Vertical Clips Player Container (Full Screen Edge-to-Edge on Mobile) */}
         <div 
+          ref={playerStageRef}
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
@@ -2537,7 +2599,7 @@ export const Shorts: React.FC = () => {
             </span>
           </div>
           
-          {/* Media Player Component Wrapper with instant visual switch & settle-debounced playback */}
+          {/* Media Player Component Wrapper with instant 0ms switch */}
           <div className={`w-full h-full transition-transform duration-150 ease-out transform-gpu ${
             swipeDirection === 'up' 
               ? '-translate-y-2' 
@@ -2545,30 +2607,18 @@ export const Shorts: React.FC = () => {
               ? 'translate-y-2' 
               : 'translate-y-0'
           }`}>
-            {settledVideoId === activeShort.videoId ? (
-              <ShortVideoMedia 
-                ref={shortMediaRef}
-                key={activeShort.videoId} 
-                short={activeShort} 
-                isPlaying={isPlaying && !isShortLocked && !soundDetailsModalOpen}
-                volume={volume}
-                isMuted={isMuted}
-                onMediaReady={handleMediaReady}
-                onPlaybackStateChange={setIsPlaying}
-                onAutoMuteFallback={handleAutoMuteFallback}
-              />
-            ) : (
-              <div className="absolute inset-0 bg-black flex items-center justify-center">
-                {activeShort.thumbnailUrl && (
-                  <img
-                    src={activeShort.thumbnailUrl}
-                    alt={activeShort.title}
-                    className="w-full h-full object-cover"
-                  />
-                )}
-              </div>
-            )}
-            {settledVideoId === activeShort.videoId && isMediaReady && shorts[currentIndex + 1] && (typeof window === 'undefined' || window.innerWidth >= 768) && (() => {
+            <ShortVideoMedia 
+              ref={shortMediaRef}
+              key={activeShort.videoId} 
+              short={activeShort} 
+              isPlaying={isPlaying && !isShortLocked && !soundDetailsModalOpen}
+              volume={volume}
+              isMuted={effectiveMuted}
+              onMediaReady={handleMediaReady}
+              onPlaybackStateChange={setIsPlaying}
+              onAutoMuteFallback={handleAutoMuteFallback}
+            />
+            {isMediaReady && shorts[currentIndex + 1] && (() => {
               const nextParsed = parseVideoUrl(shorts[currentIndex + 1].videoUrl);
               if (nextParsed.type !== 'direct') return null;
               const nextSrc = getOptimizedVideoStreamUrl(nextParsed.embedUrl, {
@@ -2587,7 +2637,7 @@ export const Shorts: React.FC = () => {
                     return () => teardownShortMediaElement(el, true);
                   }}
                   src={nextSrc}
-                  preload="metadata"
+                  preload="auto"
                   muted
                   playsInline
                   onVolumeChange={(e) => {
@@ -2701,27 +2751,28 @@ export const Shorts: React.FC = () => {
             <div className="group/vol relative flex items-center">
               <button
                 type="button"
+                data-clips-mute-btn="true"
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (isMuted || volume === 0) {
-                    setIsMuted(false);
+                  if (effectiveMuted) {
+                    setUserMuted(false);
                     setAutoMutedByPolicy(false);
                     if (volume === 0) setVolume(1);
                     shortMediaRef.current?.unlockAudio();
                   } else {
-                    setIsMuted(true);
+                    setUserMuted(true);
                     setAutoMutedByPolicy(false);
                   }
                 }}
                 className={`w-8.5 h-8.5 rounded-full flex items-center justify-center text-white border transition-all cursor-pointer shadow-lg active:scale-90 ${
-                  isMuted || volume === 0
+                  effectiveMuted
                     ? 'bg-black/60 border-white/20 hover:bg-black/80'
                     : 'bg-black/60 border-blue-400/55 ring-2 ring-blue-400/25 hover:bg-black/80'
                 }`}
-                title={isMuted || volume === 0 ? 'Unmute Sound' : 'Mute Sound'}
-                aria-label={isMuted || volume === 0 ? 'Unmute sound' : 'Mute sound'}
+                title={effectiveMuted ? 'Unmute Sound' : 'Mute Sound'}
+                aria-label={effectiveMuted ? 'Unmute sound' : 'Mute sound'}
               >
-                {isMuted || volume === 0 ? (
+                {effectiveMuted ? (
                   <VolumeX className="w-4 h-4 text-white/90 transition-transform duration-150 scale-100" />
                 ) : (
                   <Volume2 className="w-4 h-4 text-blue-300 transition-transform duration-150 scale-105" />
@@ -2735,19 +2786,20 @@ export const Shorts: React.FC = () => {
                   min="0"
                   max="1"
                   step="0.05"
-                  value={isMuted ? 0 : volume}
+                  value={effectiveMuted ? 0 : volume}
+                  data-clips-mute-btn="true"
                   onChange={(e) => {
                     e.stopPropagation();
                     const val = parseFloat(e.target.value);
                     setVolume(val);
-                    setIsMuted(val === 0);
+                    setUserMuted(val === 0);
                     setAutoMutedByPolicy(false);
                     if (val > 0) {
                       shortMediaRef.current?.unlockAudio();
                     }
                   }}
                   className="w-20 h-1.5 accent-blue-500 cursor-pointer"
-                  title={`Volume: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
+                  title={`Volume: ${Math.round((effectiveMuted ? 0 : volume) * 100)}%`}
                 />
               </div>
             </div>
@@ -2848,12 +2900,13 @@ export const Shorts: React.FC = () => {
           </div>
 
           {/* TAP TO UNMUTE PROMPT (when browser autoplay policy forced muted playback) */}
-          {autoMutedByPolicy && isMuted && isPlaying && !isShortLocked && (
+          {autoMutedByPolicy && !userMuted && isPlaying && !isShortLocked && (
             <button
               type="button"
+              data-clips-mute-btn="true"
               onClick={(e) => {
                 e.stopPropagation();
-                setIsMuted(false);
+                setUserMuted(false);
                 setAutoMutedByPolicy(false);
                 if (volume === 0) setVolume(1);
                 shortMediaRef.current?.unlockAudio();
@@ -2869,11 +2922,11 @@ export const Shorts: React.FC = () => {
           <div 
             onClick={() => {
               if (isShortLocked) return;
-              if (!isPlaying && (isMuted && autoMutedByPolicy)) {
-                setIsMuted(false);
+              if (!userMuted && autoMutedByPolicy) {
                 setAutoMutedByPolicy(false);
                 if (volume === 0) setVolume(1);
                 shortMediaRef.current?.unlockAudio();
+                if (isPlaying) return;
               }
               setIsPlaying(!isPlaying);
             }}
@@ -3007,7 +3060,7 @@ export const Shorts: React.FC = () => {
 
               {/* Sound / Music Track Banner & Rotating Vinyl Disk */}
               {(() => {
-                const isSoundPlaying = isPlaying && !isMuted && volume > 0 && !isShortLocked && !soundDetailsModalOpen;
+                const isSoundPlaying = isPlaying && !effectiveMuted && volume > 0 && !isShortLocked && !soundDetailsModalOpen;
                 const soundLabel = activeShort.soundTitle
                   ? `${activeShort.soundTitle}${activeShort.soundArtist ? ` • ${activeShort.soundArtist}` : ''}`
                   : `Original Sound • ${activeShort.creatorDisplayName || activeShort.creatorUsername || 'Creator'}`;

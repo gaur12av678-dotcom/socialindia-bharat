@@ -216,9 +216,8 @@ export function hasBakeableClipEdits(opts: {
   const hasSpeed = Math.abs(opts.playbackSpeed - 1) > 0.05;
   const hasOverlays = opts.overlays.length > 0;
   const hasVolumeChange = opts.videoVolume < 98;
-  const hasContainFit = opts.fitMode === 'contain' && !opts.isSourcePortrait916;
   const hasMirror = Boolean(opts.mirrorHorizontally);
-  return isTrimmed || hasFilter || hasSpeed || hasOverlays || hasVolumeChange || hasContainFit || hasMirror;
+  return isTrimmed || hasFilter || hasSpeed || hasOverlays || hasVolumeChange || hasMirror;
 }
 
 /**

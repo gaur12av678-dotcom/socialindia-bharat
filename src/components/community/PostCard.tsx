@@ -14,20 +14,21 @@ import { formatLinkHost, normalizeLinkUrl } from '../../utils/linkUtils';
 import { isUserVerified } from '../../utils/userUtils';
 import { useTranslation } from '../../i18n';
 import { 
-  ThumbsUp, 
+  Heart,
   ThumbsDown, 
-  MessageSquare, 
+  MessageCircle, 
   Share2, 
-  MoreVertical, 
+  MoreHorizontal, 
   Trash2, 
-  CheckCircle2, 
   Send, 
   Check, 
   ExternalLink,
   Link2,
   Globe,
   X,
-  Loader2
+  Loader2,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 
 const authorProfileRefreshes = new Map<string, ReturnType<typeof userService.getUserProfile>>();
@@ -79,7 +80,13 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deletingPost, setDeletingPost] = useState(false);
-  const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
+
+  // Instagram-style image carousel & lightbox state
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const carouselTouchStartXRef = React.useRef<number | null>(null);
+  const carouselTouchStartYRef = React.useRef<number | null>(null);
+
   const menuContainerRef = React.useRef<HTMLDivElement>(null);
   const [authorIsVerified, setAuthorIsVerified] = useState(() => {
     const profile = currentUserProfile?.uid === post.authorId
@@ -182,6 +189,8 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
   }, [menuOpen]);
 
   useEffect(() => {
+    setActiveImageIndex(0);
+    setLightboxIndex(null);
     if (!reactionInFlightRef.current) {
       setLikesCount(Math.max(0, Number(post.likesCount) || 0));
       setDislikesCount(Math.max(0, Number(post.dislikesCount) || 0));
@@ -453,11 +462,41 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
     }
   };
 
+  const postImages = post.images && post.images.length > 0 ? post.images : [];
+  const safeImageIndex = postImages.length > 0 ? Math.min(activeImageIndex, postImages.length - 1) : 0;
+
+  const handleCarouselTouchStart = (e: React.TouchEvent) => {
+    carouselTouchStartXRef.current = e.touches[0]?.clientX ?? null;
+    carouselTouchStartYRef.current = e.touches[0]?.clientY ?? null;
+  };
+
+  const handleCarouselTouchEnd = (e: React.TouchEvent) => {
+    if (carouselTouchStartXRef.current === null || carouselTouchStartYRef.current === null || postImages.length <= 1) {
+      carouselTouchStartXRef.current = null;
+      carouselTouchStartYRef.current = null;
+      return;
+    }
+    const endX = e.changedTouches[0]?.clientX ?? carouselTouchStartXRef.current;
+    const endY = e.changedTouches[0]?.clientY ?? carouselTouchStartYRef.current;
+    const dx = endX - carouselTouchStartXRef.current;
+    const dy = endY - carouselTouchStartYRef.current;
+    carouselTouchStartXRef.current = null;
+    carouselTouchStartYRef.current = null;
+
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+      if (dx < 0 && safeImageIndex < postImages.length - 1) {
+        setActiveImageIndex(safeImageIndex + 1);
+      } else if (dx > 0 && safeImageIndex > 0) {
+        setActiveImageIndex(safeImageIndex - 1);
+      }
+    }
+  };
+
   return (
-    <article className={`bg-white dark:bg-[#121215] border border-slate-200/90 dark:border-slate-800/90 rounded-2xl p-4 sm:p-5 shadow-xs transition-all hover:border-slate-300 dark:hover:border-slate-700/80 ${className}`}>
+    <article className={`bg-white dark:bg-[#121215] border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 transition-colors ${className}`}>
       
       {/* 1. Header (Author Avatar, Channel Name, Verified Badge, Time, Menu) */}
-      <div className="flex items-start justify-between gap-3 relative mb-3">
+      <div className="flex items-center justify-between gap-3 relative mb-3">
         <div className="flex items-center gap-3 min-w-0">
           <UserAvatar
             uid={post.authorId}
@@ -465,14 +504,14 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
             fallbackDisplayName={post.authorDisplayName || post.authorUsername}
             size="md"
             onClick={() => navigate('creator', post.authorUsername)}
-            className="w-10 h-10 ring-1 ring-slate-200 dark:ring-slate-800 cursor-pointer hover:opacity-90"
+            className="w-10 h-10 ring-1 ring-slate-200 dark:ring-slate-800 cursor-pointer hover:opacity-90 shrink-0"
           />
 
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span 
                 onClick={() => navigate('creator', post.authorUsername)}
-                className="text-sm font-bold text-slate-900 dark:text-white hover:underline cursor-pointer truncate"
+                className="text-sm font-semibold text-slate-900 dark:text-white hover:underline cursor-pointer truncate"
               >
                 {post.authorDisplayName}
               </span>
@@ -511,20 +550,22 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
           </div>
         </div>
 
-        {/* Follow Button (for other users on Explore) & 3-dots Menu */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Follow Button & 3-dots Menu */}
+        <div className="flex items-center gap-1.5 shrink-0">
           {canShowFollow && (
             <button
               type="button"
               onClick={handleFollowToggle}
               disabled={togglingFollow}
-              className={`px-3.5 sm:px-4 py-1.5 rounded-full font-extrabold text-xs tracking-wide transition-all cursor-pointer shadow-sm active:scale-95 disabled:opacity-60 flex items-center gap-1.5 shrink-0 border ${
-                following ? 'si-btn-following' : 'si-btn-follow'
+              className={`px-3.5 py-1.5 rounded-lg font-semibold text-xs transition-all cursor-pointer active:scale-95 disabled:opacity-60 flex items-center gap-1.5 shrink-0 border ${
+                following
+                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                  : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600'
               }`}
             >
               {following ? (
                 <>
-                  <Check className="w-3.5 h-3.5 si-btn-following-check stroke-[3]" />
+                  <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                   <span>{t('action_subscribed', 'Following')}</span>
                 </>
               ) : (
@@ -538,18 +579,19 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
             <button
               type="button"
               onClick={() => setMenuOpen(!menuOpen)}
-              className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full text-slate-500 transition-colors cursor-pointer"
+              className="h-9 w-9 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-500 dark:text-slate-400 transition-colors cursor-pointer"
               title="Options"
+              aria-label="Post options"
             >
-              <MoreVertical className="w-4 h-4" />
+              <MoreHorizontal className="w-5 h-5" />
             </button>
 
             {menuOpen && (
-              <div className="absolute right-0 top-full mt-1 w-40 bg-white dark:bg-[#18181c] border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl z-30 py-1 overflow-hidden animate-in fade-in zoom-in-95 duration-100">
+              <div className="absolute right-0 top-full mt-1 w-40 bg-white dark:bg-[#18181c] border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 py-1 overflow-hidden">
                 <button
                   type="button"
                   onClick={handleShare}
-                  className="w-full px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 text-left cursor-pointer"
+                  className="w-full px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 text-left cursor-pointer"
                 >
                   <Share2 className="w-3.5 h-3.5 text-slate-500" />
                   <span>{isHindi ? 'शेयर करें' : 'Share'}</span>
@@ -559,7 +601,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
                   <button
                     type="button"
                     onClick={handleRequestDeletePost}
-                    className="w-full px-3.5 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2 text-left cursor-pointer"
+                    className="w-full px-3.5 py-2.5 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2 text-left cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5 text-rose-500" />
                     <span>{isHindi ? 'पोस्ट हटाएं' : 'Delete Post'}</span>
@@ -571,9 +613,9 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
         </div>
       </div>
 
-      {/* Inline Delete Confirmation Banner (iframe-safe, never blocked like window.confirm) */}
+      {/* Inline Delete Confirmation Banner */}
       {confirmDeleteOpen && (
-        <div className="mb-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 flex flex-wrap items-center justify-between gap-2.5 animate-in fade-in duration-150">
+        <div className="mb-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 flex flex-wrap items-center justify-between gap-2.5">
           <p className="text-xs font-semibold text-rose-800 dark:text-rose-200">
             {isHindi ? 'क्या आप वाकई इस पोस्ट को हटाना चाहते हैं?' : 'Delete this post permanently?'}
           </p>
@@ -590,18 +632,10 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
               type="button"
               disabled={deletingPost}
               onClick={handleConfirmDeletePost}
-              style={{
-                backgroundColor: '#e11d48',
-                borderColor: '#be123c',
-                color: '#ffffff',
-                WebkitTextFillColor: '#ffffff'
-              }}
-              className="px-3 py-1.5 rounded-lg border text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
+              className="px-3 py-1.5 rounded-lg border border-rose-700 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               {deletingPost && <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />}
-              <span style={{ color: '#ffffff', WebkitTextFillColor: '#ffffff' }}>
-                {isHindi ? 'हटाएं' : 'Delete'}
-              </span>
+              <span>{isHindi ? 'हटाएं' : 'Delete'}</span>
             </button>
           </div>
         </div>
@@ -624,14 +658,14 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="mb-3.5 flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#17171c] border border-slate-200/90 dark:border-slate-800 hover:border-blue-400/80 dark:hover:border-blue-600/70 hover:bg-blue-50/40 dark:hover:bg-blue-950/20 transition-all group/link cursor-pointer"
+            className="mb-3 flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#17171c] border border-slate-200 dark:border-slate-800 hover:border-blue-400 dark:hover:border-blue-600 transition-colors group/link cursor-pointer"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-200/60 dark:border-blue-900/50">
+              <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-200/70 dark:border-blue-900/50">
                 <Globe className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white group-hover/link:text-blue-600 dark:group-hover/link:text-blue-400 transition-colors truncate">
+                <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white group-hover/link:text-blue-600 dark:group-hover/link:text-blue-400 transition-colors truncate">
                   {post.linkTitle || formatLinkHost(href)}
                 </p>
                 <p className="text-[11px] text-blue-600 dark:text-blue-400 font-medium truncate flex items-center gap-1">
@@ -645,29 +679,90 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
         );
       })()}
 
-      {/* 3. Media: Images (Grid/List) */}
-      {post.postType === 'image' && post.images && post.images.length > 0 && (
-        <div className={`mb-3.5 rounded-xl overflow-hidden border border-slate-200/80 dark:border-slate-800/80 ${
-          post.images.length === 1 ? 'max-h-[500px]' : 'grid grid-cols-2 gap-1.5'
-        }`}>
-          {post.images.map((imgUrl, i) => (
-            <div 
-              key={i} 
-              onClick={() => setFullscreenImage(imgUrl)}
-              className="relative cursor-pointer group bg-slate-900 overflow-hidden"
+      {/* 3. Media: Uncropped Instagram-style Carousel / Single Photo */}
+      {post.postType === 'image' && postImages.length > 0 && (
+        <div className="mb-3">
+          <div
+            onTouchStart={handleCarouselTouchStart}
+            onTouchEnd={handleCarouselTouchEnd}
+            className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-zinc-950 select-none"
+          >
+            <div
+              onClick={() => setLightboxIndex(safeImageIndex)}
+              className="w-full cursor-pointer flex items-center justify-center"
             >
-              <img 
-                src={imgUrl} 
-                alt={`Community Post Attachment ${i + 1}`} 
+              <img
+                src={postImages[safeImageIndex]}
+                alt={`Post photo ${safeImageIndex + 1}`}
                 loading="lazy"
-                className="w-full h-full object-cover max-h-[460px] group-hover:scale-101 transition-transform duration-300"
+                className="block mx-auto w-full h-auto max-h-[min(78vh,640px)] object-contain"
               />
             </div>
-          ))}
+
+            {postImages.length > 1 && (
+              <>
+                {/* Instagram-style top-right counter */}
+                <div className="pointer-events-none absolute top-3 right-3 px-2.5 py-1 rounded-full bg-black/70 text-white text-[11px] font-semibold tabular-nums backdrop-blur-xs">
+                  {safeImageIndex + 1} / {postImages.length}
+                </div>
+
+                {/* Previous slide button */}
+                {safeImageIndex > 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveImageIndex((idx) => Math.max(0, idx - 1));
+                    }}
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 h-9 w-9 flex items-center justify-center rounded-full bg-black/60 hover:bg-black/80 text-white backdrop-blur-xs transition-colors cursor-pointer"
+                    aria-label={isHindi ? 'पिछली फ़ोटो' : 'Previous photo'}
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                )}
+
+                {/* Next slide button */}
+                {safeImageIndex < postImages.length - 1 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveImageIndex((idx) => Math.min(postImages.length - 1, idx + 1));
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 h-9 w-9 flex items-center justify-center rounded-full bg-black/60 hover:bg-black/80 text-white backdrop-blur-xs transition-colors cursor-pointer"
+                    aria-label={isHindi ? 'अगली फ़ोटो' : 'Next photo'}
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Instagram-style dot indicators below frame */}
+          {postImages.length > 1 && (
+            <div className="mt-2.5 flex items-center justify-center gap-1.5" role="tablist" aria-label="Carousel slides">
+              {postImages.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  role="tab"
+                  aria-selected={idx === safeImageIndex}
+                  aria-label={`Slide ${idx + 1}`}
+                  onClick={() => setActiveImageIndex(idx)}
+                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                    idx === safeImageIndex
+                      ? 'w-4 bg-blue-600 dark:bg-blue-400'
+                      : 'w-1.5 bg-slate-300 dark:bg-slate-600 hover:bg-slate-400 dark:hover:bg-slate-500'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* 3b. Media: Explore Native Video / Shared Video & Clip (Instagram Style) */}
+      {/* 3b. Media: Explore Native Video / Shared Video & Clip (Uncropped Instagram Style) */}
       {post.postType === 'video' && post.videoUrl && (
         <CommunityVideoPlayer
           src={post.videoUrl}
@@ -678,7 +773,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
 
       {/* 4. Media: Interactive Community Poll */}
       {post.postType === 'poll' && poll && poll.options && (
-        <div className="mb-4 space-y-2 bg-slate-50 dark:bg-[#16161a] p-3 sm:p-4 rounded-xl border border-slate-200/80 dark:border-slate-800/80">
+        <div className="mb-3 space-y-2 bg-slate-50 dark:bg-[#16161a] p-3 sm:p-4 rounded-xl border border-slate-200 dark:border-slate-800">
           <div className="space-y-2">
             {poll.options.map((opt) => {
               const totalVotes = Math.max(1, poll.totalVotes || 0);
@@ -689,45 +784,46 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
               return (
                 <button
                   key={opt.id}
+                  type="button"
                   onClick={() => handleVote(opt.id)}
                   disabled={isVoting}
-                  className={`w-full relative overflow-hidden rounded-xl border text-left transition-all p-3 flex items-center justify-between cursor-pointer select-none ${
+                  className={`w-full rounded-xl border text-left transition-colors p-3 space-y-1.5 cursor-pointer select-none ${
                     isSelected
-                      ? 'border-blue-600 dark:border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 font-bold'
-                      : 'border-slate-200 dark:border-slate-700/80 hover:border-slate-400 dark:hover:border-slate-600 bg-white dark:bg-[#1b1b20]'
+                      ? 'border-blue-600 dark:border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 font-semibold'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600 bg-white dark:bg-[#1b1b20]'
                   }`}
                 >
-                  {/* Progress percentage background bar if voted */}
-                  {hasVoted && (
-                    <div 
-                      style={{ width: `${percentage}%` }}
-                      className={`absolute inset-y-0 left-0 transition-all duration-500 pointer-events-none ${
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                      <span className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 border ${
                         isSelected 
-                          ? 'bg-blue-600/20 dark:bg-blue-500/30' 
-                          : 'bg-slate-200/60 dark:bg-slate-700/40'
-                      }`}
-                    />
-                  )}
+                          ? 'border-blue-600 bg-blue-600 text-white' 
+                          : 'border-slate-400 dark:border-slate-600'
+                      }`}>
+                        {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                      </span>
+                      <span className="text-xs sm:text-sm text-slate-900 dark:text-white truncate">
+                        {opt.text}
+                      </span>
+                    </div>
 
-                  {/* Option text */}
-                  <div className="relative z-10 flex items-center gap-2.5 min-w-0 pr-2">
-                    <span className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 border ${
-                      isSelected 
-                        ? 'border-blue-600 bg-blue-600 text-white' 
-                        : 'border-slate-400 dark:border-slate-600'
-                    }`}>
-                      {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                    </span>
-                    <span className="text-xs sm:text-sm text-slate-900 dark:text-white truncate">
-                      {opt.text}
-                    </span>
+                    {hasVoted && (
+                      <span className="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-300 shrink-0 tabular-nums">
+                        {percentage}%
+                      </span>
+                    )}
                   </div>
 
-                  {/* Percentage score if user has cast a vote */}
                   {hasVoted && (
-                    <span className="relative z-10 text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-300 shrink-0">
-                      {percentage}%
-                    </span>
+                    <progress
+                      value={percentage}
+                      max={100}
+                      className={`block w-full h-1.5 rounded-full overflow-hidden appearance-none bg-slate-200/80 dark:bg-slate-700/70 [&::-webkit-progress-bar]:bg-slate-200/80 dark:[&::-webkit-progress-bar]:bg-slate-700/70 ${
+                        isSelected
+                          ? '[&::-webkit-progress-value]:bg-blue-600 [&::-moz-progress-bar]:bg-blue-600'
+                          : '[&::-webkit-progress-value]:bg-slate-500 [&::-moz-progress-bar]:bg-slate-500'
+                      }`}
+                    />
                   )}
                 </button>
               );
@@ -742,58 +838,64 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
         </div>
       )}
 
-      {/* 5. Bottom Action Bar (YouTube Community style: Thumbs Up, Down, Comments, Share) */}
-      <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-400 text-xs">
+      {/* 5. Instagram-Style Bottom Action Bar */}
+      <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300">
         <div className="flex items-center gap-1 sm:gap-2">
-          {/* Like Button */}
+          {/* Like (Heart) */}
           <button
+            type="button"
             onClick={handleLike}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${
-              isLiked ? 'text-blue-600 dark:text-blue-400 font-bold' : ''
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer ${
+              isLiked ? 'text-rose-600 dark:text-rose-500 font-semibold' : ''
             }`}
-            title="Like"
+            title={isHindi ? 'पसंद करें' : 'Like'}
           >
-            <ThumbsUp className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
-            <span className="text-xs font-semibold">{formatViews(Math.max(0, likesCount)).replace(/views/i, '').trim() || 0}</span>
+            <Heart className={`w-5 h-5 ${isLiked ? 'fill-current' : ''}`} />
+            <span className="text-xs font-semibold tabular-nums">
+              {formatViews(Math.max(0, likesCount)).replace(/views/i, '').trim() || 0}
+            </span>
           </button>
 
-          {/* Dislike Button */}
+          {/* Comments Toggle */}
           <button
-            onClick={handleDislike}
-            className={`p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${
-              isDisliked ? 'text-slate-900 dark:text-white font-bold' : ''
-            }`}
-            title="Dislike"
-          >
-            <ThumbsDown className={`w-4 h-4 ${isDisliked ? 'fill-current' : ''}`} />
-          </button>
-
-          {/* Comments Toggle Button */}
-          <button
+            type="button"
             onClick={() => setCommentsOpen(!commentsOpen)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${
-              commentsOpen ? 'text-blue-600 dark:text-blue-400 bg-blue-50/70 dark:bg-blue-950/30' : ''
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer ${
+              commentsOpen ? 'text-blue-600 dark:text-blue-400' : ''
             }`}
-            title="Comments"
+            title={isHindi ? 'टिप्पणियाँ' : 'Comments'}
           >
-            <MessageSquare className="w-4 h-4" />
-            <span className="text-xs font-semibold">{commentsCount}</span>
+            <MessageCircle className="w-5 h-5" />
+            <span className="text-xs font-semibold tabular-nums">{commentsCount}</span>
+          </button>
+
+          {/* Share */}
+          <button
+            type="button"
+            onClick={handleShare}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
+            title={isHindi ? 'शेयर करें' : 'Share'}
+          >
+            <Share2 className="w-[18px] h-[18px]" />
           </button>
         </div>
 
-        {/* Share Button */}
+        {/* Dislike (compact, right-aligned) */}
         <button
-          onClick={handleShare}
-          className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors cursor-pointer"
-          title="Share"
+          type="button"
+          onClick={handleDislike}
+          className={`p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer ${
+            isDisliked ? 'text-slate-900 dark:text-white' : 'text-slate-400 dark:text-slate-500'
+          }`}
+          title={isHindi ? 'नापसंद करें' : 'Dislike'}
         >
-          <Share2 className="w-4 h-4" />
+          <ThumbsDown className={`w-4 h-4 ${isDisliked ? 'fill-current' : ''}`} />
         </button>
       </div>
 
       {/* 6. Expandable Comments Section */}
       {commentsOpen && (
-        <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3 animate-in fade-in duration-200">
+        <div className="mt-3.5 pt-3.5 border-t border-slate-100 dark:border-slate-800 space-y-3">
           {/* Post Comment Input */}
           <form onSubmit={handleAddComment} className="flex items-center gap-2">
             <UserAvatar
@@ -808,19 +910,19 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
               placeholder={isHindi ? 'कम्युनिटी पोस्ट पर टिप्पणी जोड़ें...' : 'Add a comment...'}
               value={commentInput}
               onChange={(e) => setCommentInput(e.target.value)}
-              className="flex-1 px-3 py-1.5 bg-slate-50 dark:bg-[#1a1a20] border border-slate-200 dark:border-slate-700/80 rounded-full text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium"
+              className="flex-1 px-3.5 py-2 bg-slate-50 dark:bg-[#1a1a20] border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 font-medium"
             />
             <button
               type="submit"
               disabled={submittingComment || !commentInput.trim()}
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-full text-xs font-bold transition-all cursor-pointer shadow-xs shrink-0"
+              className="h-8 px-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 flex items-center justify-center"
             >
               {submittingComment ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
             </button>
           </form>
 
           {/* Comments List */}
-          <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+          <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
             {loadingComments ? (
               <div className="py-4 text-center text-slate-400 flex items-center justify-center gap-2 text-xs">
                 <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
@@ -832,7 +934,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
               </p>
             ) : (
               comments.map((c) => (
-                <div key={c.commentId} className="flex items-start gap-2.5 group/comm bg-slate-50/70 dark:bg-slate-900/40 p-2.5 rounded-xl">
+                <div key={c.commentId} className="flex items-start gap-2.5 group/comm bg-slate-50 dark:bg-slate-900/50 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800/70">
                   <UserAvatar
                     uid={c.uid}
                     fallbackPhotoURL={c.photoURL}
@@ -842,15 +944,16 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
                   />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-slate-900 dark:text-white">{c.displayName}</span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-white">{c.displayName}</span>
                         <span className="text-[10px] text-slate-400">@{c.username}</span>
                         <span className="text-[10px] text-slate-400">• {formatTimeAgo(c.createdAt)}</span>
                       </div>
                       {(currentUser?.uid === c.uid || isAuthor) && (
                         <button
+                          type="button"
                           onClick={() => handleDeleteComment(c.commentId)}
-                          className="opacity-0 group-hover/comm:opacity-100 p-1 text-slate-400 hover:text-rose-500 transition-opacity"
+                          className="opacity-0 group-hover/comm:opacity-100 p-1 text-slate-400 hover:text-rose-500 transition-opacity cursor-pointer"
                           title="Delete comment"
                         >
                           <Trash2 className="w-3 h-3" />
@@ -868,23 +971,61 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
         </div>
       )}
 
-      {/* Fullscreen Image Preview Lightbox */}
-      {fullscreenImage && (
+      {/* Fullscreen Image Carousel Lightbox */}
+      {lightboxIndex !== null && postImages[lightboxIndex] && (
         <div 
-          onClick={() => setFullscreenImage(null)}
-          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 cursor-pointer"
+          onClick={() => setLightboxIndex(null)}
+          className="fixed inset-0 z-50 bg-black/95 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <button
-            onClick={() => setFullscreenImage(null)}
-            className="absolute top-4 right-4 p-2 bg-white/20 hover:bg-white/30 text-white rounded-full cursor-pointer z-50"
+            type="button"
+            onClick={() => setLightboxIndex(null)}
+            className="absolute top-4 right-4 h-10 w-10 flex items-center justify-center bg-white/15 hover:bg-white/25 text-white rounded-full cursor-pointer z-50"
+            aria-label="Close"
           >
-            <X className="w-6 h-6" />
+            <X className="w-5 h-5" />
           </button>
+
+          {postImages.length > 1 && (
+            <div className="absolute top-5 left-5 px-3 py-1 rounded-full bg-black/70 text-white text-xs font-semibold tabular-nums z-50">
+              {lightboxIndex + 1} / {postImages.length}
+            </div>
+          )}
+
+          {postImages.length > 1 && lightboxIndex > 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setLightboxIndex((idx) => (idx !== null ? Math.max(0, idx - 1) : 0));
+              }}
+              className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 h-11 w-11 flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer z-50"
+              aria-label={isHindi ? 'पिछली फ़ोटो' : 'Previous photo'}
+            >
+              <ChevronLeft className="w-6 h-6" />
+            </button>
+          )}
+
           <img 
-            src={fullscreenImage} 
-            alt="Enlarged Post" 
-            className="max-w-full max-h-[90vh] object-contain rounded-2xl shadow-2xl" 
+            src={postImages[lightboxIndex]} 
+            alt={`Post photo ${lightboxIndex + 1}`} 
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[88vh] object-contain rounded-lg" 
           />
+
+          {postImages.length > 1 && lightboxIndex < postImages.length - 1 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setLightboxIndex((idx) => (idx !== null ? Math.min(postImages.length - 1, idx + 1) : 0));
+              }}
+              className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 h-11 w-11 flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer z-50"
+              aria-label={isHindi ? 'अगली फ़ोटो' : 'Next photo'}
+            >
+              <ChevronRight className="w-6 h-6" />
+            </button>
+          )}
         </div>
       )}
     </article>
