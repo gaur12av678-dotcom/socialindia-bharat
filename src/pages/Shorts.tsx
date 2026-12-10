@@ -94,16 +94,20 @@ const teardownShortMediaElement = (el: HTMLMediaElement | null, unloadSrc: boole
   } catch (_) {}
 };
 
+interface ShortVideoMediaHandle {
+  unlockAudio: () => void;
+}
+
 // Inner player for Shorts that autoplays reliably, handles browser audio autoplay restrictions, and synchronizes playback
-const ShortVideoMedia: React.FC<{ 
-  short: Video, 
-  isPlaying: boolean, 
-  volume: number, 
-  isMuted: boolean,
-  onMediaReady: () => void,
-  onPlaybackStateChange?: (playing: boolean) => void,
-  onAutoMuteFallback?: () => void,
-}> = React.memo(({ short, isPlaying, volume, isMuted, onMediaReady, onPlaybackStateChange, onAutoMuteFallback }) => {
+const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
+  short: Video;
+  isPlaying: boolean;
+  volume: number;
+  isMuted: boolean;
+  onMediaReady: () => void;
+  onPlaybackStateChange?: (playing: boolean) => void;
+  onAutoMuteFallback?: () => void;
+}>(({ short, isPlaying, volume, isMuted, onMediaReady, onPlaybackStateChange, onAutoMuteFallback }, ref) => {
   const parsedMedia = parseVideoUrl(short.videoUrl);
   const ytHostRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<any>(null);
@@ -115,6 +119,8 @@ const ShortVideoMedia: React.FC<{
   const isPlayingRef = useRef(isPlaying);
   const isMutedRef = useRef(isMuted);
   const volumeRef = useRef(volume);
+  const resolvedSoundAudioUrlRef = useRef<string | null>(null);
+  const ytWatchdogRef = useRef<number | null>(null);
   const onMediaReadyRef = useRef(onMediaReady);
   const onPlaybackStateChangeRef = useRef(onPlaybackStateChange);
   const onAutoMuteFallbackRef = useRef(onAutoMuteFallback);
@@ -126,6 +132,39 @@ const ShortVideoMedia: React.FC<{
   onPlaybackStateChangeRef.current = onPlaybackStateChange;
   onAutoMuteFallbackRef.current = onAutoMuteFallback;
 
+  const syncMediaAudioProps = useCallback((forceUnmuted = false) => {
+    const effectiveMuted = forceUnmuted ? false : isMutedRef.current;
+    const rawVol = volumeRef.current;
+    const effectiveVol = effectiveMuted ? 0 : Math.max(0.05, rawVol > 0 ? rawVol : 1);
+    const hasCustomSoundtrack = Boolean(resolvedSoundAudioUrlRef.current);
+
+    if (videoRef.current) {
+      const v = videoRef.current;
+      const vidMuted = hasCustomSoundtrack ? true : effectiveMuted;
+      v.muted = vidMuted;
+      v.defaultMuted = vidMuted;
+      v.volume = hasCustomSoundtrack ? 0 : effectiveVol;
+    }
+
+    if (soundAudioRef.current) {
+      const a = soundAudioRef.current;
+      a.muted = effectiveMuted;
+      a.defaultMuted = effectiveMuted;
+      a.volume = effectiveVol;
+    }
+
+    if (playerRef.current && typeof playerRef.current.setVolume === 'function') {
+      try {
+        if (hasCustomSoundtrack || effectiveMuted) {
+          playerRef.current.mute?.();
+        } else {
+          playerRef.current.unMute?.();
+          playerRef.current.setVolume?.(Math.round(effectiveVol * 100));
+        }
+      } catch (_) {}
+    }
+  }, []);
+
   const attachVideoRef = useCallback((el: HTMLVideoElement | null) => {
     if (videoRef.current && videoRef.current !== el) {
       mountedMediaElsRef.current.delete(videoRef.current);
@@ -134,6 +173,7 @@ const ShortVideoMedia: React.FC<{
     videoRef.current = el;
     if (!el) return;
     mountedMediaElsRef.current.add(el);
+    syncMediaAudioProps();
     return () => {
       mountedMediaElsRef.current.delete(el);
       teardownShortMediaElement(el, true);
@@ -141,7 +181,7 @@ const ShortVideoMedia: React.FC<{
         videoRef.current = null;
       }
     };
-  }, []);
+  }, [syncMediaAudioProps]);
 
   const attachSoundAudioRef = useCallback((el: HTMLAudioElement | null) => {
     if (soundAudioRef.current && soundAudioRef.current !== el) {
@@ -151,6 +191,7 @@ const ShortVideoMedia: React.FC<{
     soundAudioRef.current = el;
     if (!el) return;
     mountedMediaElsRef.current.add(el);
+    syncMediaAudioProps();
     return () => {
       mountedMediaElsRef.current.delete(el);
       teardownShortMediaElement(el, true);
@@ -158,9 +199,17 @@ const ShortVideoMedia: React.FC<{
         soundAudioRef.current = null;
       }
     };
+  }, [syncMediaAudioProps]);
+
+  const clearYtWatchdog = useCallback(() => {
+    if (ytWatchdogRef.current !== null) {
+      window.clearTimeout(ytWatchdogRef.current);
+      ytWatchdogRef.current = null;
+    }
   }, []);
 
   const stopShortMedia = useCallback((unloadSrc: boolean) => {
+    clearYtWatchdog();
     mountedMediaElsRef.current.forEach((el) => {
       teardownShortMediaElement(el, unloadSrc);
     });
@@ -336,6 +385,8 @@ const ShortVideoMedia: React.FC<{
     return null;
   }, [short.soundAudioUrl, short.soundId, short.videoId, short.videoUrl]);
 
+  resolvedSoundAudioUrlRef.current = resolvedSoundAudioUrl;
+
   const syncSoundToVideo = useCallback((forceSnap = false) => {
     const aud = soundAudioRef.current;
     if (!aud || !resolvedSoundAudioUrl) return;
@@ -365,18 +416,76 @@ const ShortVideoMedia: React.FC<{
     }
   }, [parsedMedia.type, resolvedSoundAudioUrl]);
 
-  // Sync volume and mute for direct video
-  useEffect(() => {
-    const video = videoRef.current;
-    if (video) {
-      video.volume = volume;
-      video.muted = resolvedSoundAudioUrl ? true : isMuted;
-      video.defaultMuted = resolvedSoundAudioUrl ? true : isMuted;
-      if (!isMuted && isPlayingRef.current && video.paused && !resolvedSoundAudioUrl) {
-        video.play().catch(() => {});
-      }
+  const playSoundtrackSafely = useCallback(() => {
+    const aud = soundAudioRef.current;
+    if (!aud || !resolvedSoundAudioUrlRef.current || !isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
+      return;
     }
-  }, [volume, isMuted, resolvedSoundAudioUrl]);
+    const effVol = Math.max(0.05, volumeRef.current > 0 ? volumeRef.current : 1);
+    aud.muted = false;
+    aud.defaultMuted = false;
+    aud.volume = effVol;
+    syncSoundToVideo(true);
+    const p = aud.play();
+    if (p !== undefined) {
+      p.then(() => {
+        if (!isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
+          aud.pause();
+        }
+      }).catch(() => {
+        if (!isMountedRef.current || !isPlayingRef.current) return;
+        // Browser blocked unmuted audio track: update UI icon truthfully instead of staying silent with Sound ON
+        onAutoMuteFallbackRef.current?.();
+      });
+    }
+  }, [syncSoundToVideo]);
+
+  React.useImperativeHandle(ref, () => ({
+    unlockAudio: () => {
+      syncMediaAudioProps(true);
+      if (!isMountedRef.current || !isPlayingRef.current) return;
+      if (resolvedSoundAudioUrlRef.current && soundAudioRef.current) {
+        const aud = soundAudioRef.current;
+        aud.muted = false;
+        aud.defaultMuted = false;
+        aud.volume = Math.max(0.05, volumeRef.current > 0 ? volumeRef.current : 1);
+        syncSoundToVideo(true);
+        aud.play().catch(() => {});
+      } else if (parsedMedia.type === 'direct' && videoRef.current) {
+        const v = videoRef.current;
+        v.muted = false;
+        v.defaultMuted = false;
+        v.volume = Math.max(0.05, volumeRef.current > 0 ? volumeRef.current : 1);
+        if (v.paused) {
+          v.play().catch(() => {});
+        }
+      } else if (parsedMedia.type === 'youtube' && playerRef.current) {
+        try {
+          playerRef.current.unMute?.();
+          playerRef.current.setVolume?.(Math.round(Math.max(0.05, volumeRef.current > 0 ? volumeRef.current : 1) * 100));
+          playerRef.current.playVideo?.();
+        } catch (_) {}
+      }
+    },
+  }), [parsedMedia.type, syncMediaAudioProps, syncSoundToVideo]);
+
+  // Sync volume and mute for direct video across state, resume, and clip changes
+  useEffect(() => {
+    syncMediaAudioProps();
+    const video = videoRef.current;
+    if (video && !isMuted && isPlaying && video.paused && parsedMedia.type === 'direct') {
+      video.play().catch(() => {
+        if (!isMountedRef.current || !isPlayingRef.current) return;
+        if (!resolvedSoundAudioUrlRef.current) {
+          video.muted = true;
+          video.defaultMuted = true;
+          video.volume = 0;
+          onAutoMuteFallbackRef.current?.();
+          video.play().catch(() => {});
+        }
+      });
+    }
+  }, [volume, isMuted, resolvedSoundAudioUrl, isPlaying, short.videoId, retryKey, parsedMedia.type, syncMediaAudioProps]);
 
   // Sync play/pause for direct video with auto-mute fallback & async race protection
   useEffect(() => {
@@ -385,6 +494,7 @@ const ShortVideoMedia: React.FC<{
 
     let cancelled = false;
     if (isPlaying) {
+      syncMediaAudioProps();
       const playPromise = video.play();
       if (playPromise !== undefined) {
         playPromise
@@ -393,12 +503,15 @@ const ShortVideoMedia: React.FC<{
               video.pause();
               return;
             }
+            syncMediaAudioProps();
             markFrameReady();
           })
           .catch((err) => {
             if (cancelled || !isMountedRef.current || !isPlayingRef.current) return;
             console.warn('Playback with audio restricted by browser policy, falling back to muted playback:', err);
             video.muted = true;
+            video.defaultMuted = true;
+            video.volume = 0;
             onAutoMuteFallbackRef.current?.();
             video.play()
               .then(() => {
@@ -417,15 +530,12 @@ const ShortVideoMedia: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [isPlaying, short.videoId, markFrameReady]);
+  }, [isPlaying, short.videoId, retryKey, parsedMedia.type, markFrameReady, syncMediaAudioProps]);
 
   // Sync volume and mute for attached sound track
   useEffect(() => {
-    if (soundAudioRef.current) {
-      soundAudioRef.current.volume = volume;
-      soundAudioRef.current.muted = isMuted;
-    }
-  }, [volume, isMuted]);
+    syncMediaAudioProps();
+  }, [volume, isMuted, resolvedSoundAudioUrl, syncMediaAudioProps]);
 
   // Sync play/pause for attached sound track with unmount/pause race protection
   useEffect(() => {
@@ -439,6 +549,7 @@ const ShortVideoMedia: React.FC<{
       videoRef.current!.readyState >= 2
     );
     if (isPlaying && !isMuted && directVideoReady) {
+      syncMediaAudioProps();
       syncSoundToVideo(true);
       audio.play().then(() => {
         if (cancelled || !isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
@@ -446,6 +557,9 @@ const ShortVideoMedia: React.FC<{
         }
       }).catch(e => {
         console.warn('Autoplay sound audio pending interaction:', e);
+        if (!cancelled && isMountedRef.current && isPlayingRef.current && !isMutedRef.current) {
+          onAutoMuteFallbackRef.current?.();
+        }
       });
     } else {
       audio.pause();
@@ -454,37 +568,26 @@ const ShortVideoMedia: React.FC<{
       cancelled = true;
       audio.pause();
     };
-  }, [isPlaying, isMuted, resolvedSoundAudioUrl, parsedMedia.type, syncSoundToVideo]);
+  }, [isPlaying, isMuted, resolvedSoundAudioUrl, parsedMedia.type, syncSoundToVideo, syncMediaAudioProps]);
 
   // Sync for YouTube
   useEffect(() => {
-    if (playerRef.current && typeof playerRef.current.setVolume === 'function') {
-      if (resolvedSoundAudioUrl || isMuted) {
-        try { playerRef.current.mute(); } catch (_) {}
-      } else {
-        if (volume > 0) {
-          try {
-            if (typeof playerRef.current.unMute === 'function') {
-              playerRef.current.unMute();
-            }
-            playerRef.current.setVolume(volume * 100);
-          } catch (_) {}
-        } else {
-          try { playerRef.current.mute(); } catch (_) {}
-        }
-      }
-    }
-  }, [volume, isMuted, resolvedSoundAudioUrl]);
+    syncMediaAudioProps();
+  }, [volume, isMuted, resolvedSoundAudioUrl, syncMediaAudioProps]);
 
   useEffect(() => {
     if (playerRef.current && typeof playerRef.current.pauseVideo === 'function') {
       if (isPlaying) {
-        try { playerRef.current.playVideo(); } catch (_) {}
+        try {
+          syncMediaAudioProps();
+          playerRef.current.playVideo();
+        } catch (_) {}
       } else {
+        clearYtWatchdog();
         try { playerRef.current.pauseVideo(); } catch (_) {}
       }
     }
-  }, [isPlaying]);
+  }, [isPlaying, syncMediaAudioProps, clearYtWatchdog]);
 
   // Pause audio when app/tab is hidden; resume only if still mounted & playing
   useEffect(() => {
@@ -494,18 +597,20 @@ const ShortVideoMedia: React.FC<{
         return;
       }
       if (isMountedRef.current && isPlayingRef.current) {
+        syncMediaAudioProps();
         if (videoRef.current) {
           videoRef.current.play().catch(() => {
             if (videoRef.current && isMountedRef.current && isPlayingRef.current) {
               videoRef.current.muted = true;
+              videoRef.current.defaultMuted = true;
+              videoRef.current.volume = 0;
               onAutoMuteFallbackRef.current?.();
               videoRef.current.play().catch(() => {});
             }
           });
         }
         if (soundAudioRef.current && !isMutedRef.current && resolvedSoundAudioUrl) {
-          syncSoundToVideo(true);
-          soundAudioRef.current.play().catch(() => {});
+          playSoundtrackSafely();
         }
         if (playerRef.current && typeof playerRef.current.playVideo === 'function') {
           try {
@@ -517,7 +622,7 @@ const ShortVideoMedia: React.FC<{
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlaying, isMuted, volume, resolvedSoundAudioUrl, stopShortMedia, syncSoundToVideo]);
+  }, [isPlaying, isMuted, volume, resolvedSoundAudioUrl, stopShortMedia, syncMediaAudioProps, playSoundtrackSafely]);
 
   useEffect(() => {
     if (parsedMedia.type !== 'youtube' || !parsedMedia.youtubeId) return;
@@ -592,20 +697,28 @@ const ShortVideoMedia: React.FC<{
               try { event.target.mute(); } catch (_) {}
             } else {
               try {
-                event.target.setVolume(volumeRef.current * 100);
                 event.target.unMute();
+                event.target.setVolume(Math.round(Math.max(0.05, volumeRef.current || 1) * 100));
               } catch (_) {}
             }
             if (isPlayingRef.current) {
               try {
                 event.target.playVideo();
-              } catch (e) {
-                try {
-                  event.target.mute();
-                  onAutoMuteFallbackRef.current?.();
-                  event.target.playVideo();
-                } catch (_) {}
-              }
+              } catch (_) {}
+              clearYtWatchdog();
+              const player = event.target;
+              ytWatchdogRef.current = window.setTimeout(() => {
+                if (!isMounted || !isMountedRef.current || !isPlayingRef.current || playerRef.current !== player) return;
+                let st: number | undefined;
+                try { st = player.getPlayerState?.(); } catch (_) {}
+                if (st !== 1 && st !== 3) {
+                  try {
+                    player.mute?.();
+                    onAutoMuteFallbackRef.current?.();
+                    player.playVideo?.();
+                  } catch (_) {}
+                }
+              }, 700);
             } else {
               try {
                 event.target.pauseVideo();
@@ -623,6 +736,7 @@ const ShortVideoMedia: React.FC<{
               return;
             }
             if (event.data === 1) { // Playing
+              clearYtWatchdog();
               if (!isPlayingRef.current) {
                 try { event.target.pauseVideo(); } catch (_) {}
                 return;
@@ -633,12 +747,13 @@ const ShortVideoMedia: React.FC<{
               if (!isMutedRef.current && !resolvedSoundAudioUrl) {
                 try {
                   event.target.unMute();
-                  event.target.setVolume(volumeRef.current * 100);
+                  event.target.setVolume(Math.round(Math.max(0.05, volumeRef.current || 1) * 100));
                 } catch (_) {}
+              } else if (resolvedSoundAudioUrl || isMutedRef.current) {
+                try { event.target.mute(); } catch (_) {}
               }
               if (soundAudioRef.current && !isMutedRef.current && resolvedSoundAudioUrl) {
-                syncSoundToVideo(true);
-                soundAudioRef.current.play().catch(() => {});
+                playSoundtrackSafely();
               }
             } else if (event.data === 3) { // Buffering
               if (soundAudioRef.current) {
@@ -744,29 +859,35 @@ const ShortVideoMedia: React.FC<{
     markFrameReady();
     onMediaReadyRef.current();
     const video = videoRef.current;
-    if (video && isMountedRef.current && isPlayingRef.current && video.paused) {
-      const playPromise = video.play();
-      if (playPromise !== undefined) {
-        playPromise
-          .then(() => {
-            if (!isMountedRef.current || !isPlayingRef.current) {
-              video.pause();
-              return;
-            }
-            markFrameReady();
-          })
-          .catch(() => {
-            if (!isMountedRef.current || !isPlayingRef.current) return;
-            video.muted = true;
-            onAutoMuteFallbackRef.current?.();
-            video.play().then(() => {
+    if (video && isMountedRef.current && isPlayingRef.current) {
+      syncMediaAudioProps();
+      if (video.paused) {
+        const playPromise = video.play();
+        if (playPromise !== undefined) {
+          playPromise
+            .then(() => {
               if (!isMountedRef.current || !isPlayingRef.current) {
                 video.pause();
                 return;
               }
+              syncMediaAudioProps();
               markFrameReady();
-            }).catch(() => {});
-          });
+            })
+            .catch(() => {
+              if (!isMountedRef.current || !isPlayingRef.current) return;
+              video.muted = true;
+              video.defaultMuted = true;
+              video.volume = 0;
+              onAutoMuteFallbackRef.current?.();
+              video.play().then(() => {
+                if (!isMountedRef.current || !isPlayingRef.current) {
+                  video.pause();
+                  return;
+                }
+                markFrameReady();
+              }).catch(() => {});
+            });
+        }
       }
     }
   };
@@ -823,12 +944,7 @@ const ShortVideoMedia: React.FC<{
               !videoRef.current!.seeking
             );
             if (isMountedRef.current && isPlayingRef.current && !isMutedRef.current && aud && videoReady) {
-              syncSoundToVideo(true);
-              aud.play().then(() => {
-                if (!isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
-                  aud.pause();
-                }
-              }).catch(() => {});
+              playSoundtrackSafely();
             }
           }}
         />
@@ -887,8 +1003,7 @@ const ShortVideoMedia: React.FC<{
             clearBufferingTimer();
             markBuffering(false);
             if (soundAudioRef.current && !isMutedRef.current && isPlayingRef.current && resolvedSoundAudioUrl) {
-              syncSoundToVideo(true);
-              soundAudioRef.current.play().catch(() => {});
+              playSoundtrackSafely();
             }
           }}
           onCanPlay={() => {
@@ -908,6 +1023,7 @@ const ShortVideoMedia: React.FC<{
             handleMediaReadyAndPlay();
           }}
           onLoadedMetadata={() => {
+            syncMediaAudioProps();
             onMediaReadyRef.current();
           }}
           onError={() => {
@@ -929,6 +1045,7 @@ const ShortVideoMedia: React.FC<{
               soundAudioRef.current?.pause();
               return;
             }
+            syncMediaAudioProps();
             clearBufferingTimer();
             markBuffering(false);
             markFrameReady();
@@ -936,8 +1053,7 @@ const ShortVideoMedia: React.FC<{
             onMediaReadyRef.current();
             onPlaybackStateChangeRef.current?.(true);
             if (soundAudioRef.current && !isMutedRef.current && resolvedSoundAudioUrl) {
-              syncSoundToVideo(true);
-              soundAudioRef.current.play().catch(() => {});
+              playSoundtrackSafely();
             }
           }}
           onPlay={() => {
@@ -946,14 +1062,14 @@ const ShortVideoMedia: React.FC<{
               soundAudioRef.current?.pause();
               return;
             }
+            syncMediaAudioProps();
             clearBufferingTimer();
             markBuffering(false);
             markFrameReady();
             onMediaReadyRef.current();
             onPlaybackStateChangeRef.current?.(true);
             if (soundAudioRef.current && !isMutedRef.current && resolvedSoundAudioUrl) {
-              syncSoundToVideo(true);
-              soundAudioRef.current.play().catch(() => {});
+              playSoundtrackSafely();
             }
           }}
           onPause={() => {
@@ -988,7 +1104,7 @@ const ShortVideoMedia: React.FC<{
       )}
     </div>
   );
-});
+}));
 
 export const Shorts: React.FC = () => {
   const { route, navigate } = useRouter();
@@ -1076,14 +1192,19 @@ export const Shorts: React.FC = () => {
     return { list: [], idx: 0 };
   }, []);
 
+  const shortMediaRef = useRef<ShortVideoMediaHandle | null>(null);
   const [shorts, setShorts] = useState<Video[]>(initialSeed.list);
   const [loading, setLoading] = useState<boolean>(() => initialSeed.list.length === 0);
   const [currentIndex, setCurrentIndex] = useState(initialSeed.idx);
   const [settledVideoId, setSettledVideoId] = useState<string>(() => initialSeed.list[initialSeed.idx]?.videoId || '');
   const [swipeDirection, setSwipeDirection] = useState<'up' | 'down' | null>(null);
   const [isMediaReady, setIsMediaReady] = useState(false);
+  const [autoMutedByPolicy, setAutoMutedByPolicy] = useState(false);
   const handleMediaReady = useCallback(() => setIsMediaReady(true), []);
-  const handleAutoMuteFallback = useCallback(() => setIsMuted(true), []);
+  const handleAutoMuteFallback = useCallback(() => {
+    setIsMuted(true);
+    setAutoMutedByPolicy(true);
+  }, []);
   const [isPlaying, setIsPlaying] = useState(true);
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
@@ -2426,6 +2547,7 @@ export const Shorts: React.FC = () => {
           }`}>
             {settledVideoId === activeShort.videoId ? (
               <ShortVideoMedia 
+                ref={shortMediaRef}
                 key={activeShort.videoId} 
                 short={activeShort} 
                 isPlaying={isPlaying && !isShortLocked && !soundDetailsModalOpen}
@@ -2583,9 +2705,12 @@ export const Shorts: React.FC = () => {
                   e.stopPropagation();
                   if (isMuted || volume === 0) {
                     setIsMuted(false);
+                    setAutoMutedByPolicy(false);
                     if (volume === 0) setVolume(1);
+                    shortMediaRef.current?.unlockAudio();
                   } else {
                     setIsMuted(true);
+                    setAutoMutedByPolicy(false);
                   }
                 }}
                 className={`w-8.5 h-8.5 rounded-full flex items-center justify-center text-white border transition-all cursor-pointer shadow-lg active:scale-90 ${
@@ -2616,6 +2741,10 @@ export const Shorts: React.FC = () => {
                     const val = parseFloat(e.target.value);
                     setVolume(val);
                     setIsMuted(val === 0);
+                    setAutoMutedByPolicy(false);
+                    if (val > 0) {
+                      shortMediaRef.current?.unlockAudio();
+                    }
                   }}
                   className="w-20 h-1.5 accent-blue-500 cursor-pointer"
                   title={`Volume: ${Math.round((isMuted ? 0 : volume) * 100)}%`}
@@ -2718,9 +2847,36 @@ export const Shorts: React.FC = () => {
             )}
           </div>
 
+          {/* TAP TO UNMUTE PROMPT (when browser autoplay policy forced muted playback) */}
+          {autoMutedByPolicy && isMuted && isPlaying && !isShortLocked && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsMuted(false);
+                setAutoMutedByPolicy(false);
+                if (volume === 0) setVolume(1);
+                shortMediaRef.current?.unlockAudio();
+              }}
+              className="absolute top-14 right-4 z-35 px-3 py-1.5 rounded-full bg-black/75 hover:bg-black/90 text-white text-[11px] font-bold border border-white/20 backdrop-blur-md shadow-lg flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+            >
+              <VolumeX className="w-3.5 h-3.5 text-blue-400" />
+              <span>{isHindi ? 'आवाज़ चालू करें' : 'Tap to unmute'}</span>
+            </button>
+          )}
+
           {/* PLAY/PAUSE OVERLAY ON VIDEO */}
           <div 
-            onClick={() => !isShortLocked && setIsPlaying(!isPlaying)}
+            onClick={() => {
+              if (isShortLocked) return;
+              if (!isPlaying && (isMuted && autoMutedByPolicy)) {
+                setIsMuted(false);
+                setAutoMutedByPolicy(false);
+                if (volume === 0) setVolume(1);
+                shortMediaRef.current?.unlockAudio();
+              }
+              setIsPlaying(!isPlaying);
+            }}
             className="absolute inset-0 z-20 cursor-pointer flex items-center justify-center"
           >
             {!isPlaying && !isShortLocked && (

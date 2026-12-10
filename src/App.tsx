@@ -316,9 +316,8 @@ function MainAppContent() {
   }, []);
 
   // Scroll to top on route change, EXCEPT when returning to Home (preserves Home scroll position like YouTube)
-  // Also stop any lingering audio/video/iframe streams from Watch, Clips, or Explore
+  // Cleanup ensures leaving a route stops any lingering audio/video/iframe streams.
   useEffect(() => {
-    stopAllMediaPlayback();
     if (route.path !== 'home') {
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     }

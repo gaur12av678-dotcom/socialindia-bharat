@@ -1211,228 +1211,190 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
   const topVideos = [...videos].sort((a, b) => (b.viewsCount || 0) - (a.viewsCount || 0)).slice(0, 5);
 
   return (
-    <div className={isAdminInspect ? 'space-y-4 sm:space-y-6 select-none' : 'p-3 sm:p-4 md:p-6 space-y-4 sm:space-y-6 max-w-7xl mx-auto pb-28 md:pb-20 select-none'}>
-      
-      {isAdminInspect && (
-      <div className="bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-3.5 sm:p-5 shadow-xs flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            onClick={() => onBackFromInspect?.()}
-            className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-all active:scale-90"
-            title="Back to User List"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
+    <div className={isAdminInspect ? 'space-y-5 select-none' : 'p-4 md:p-6 space-y-5 max-w-7xl mx-auto pb-28 md:pb-16 select-none'}>
 
-          <div className="flex items-center gap-2.5 min-w-0">
-            <UserAvatar 
-              uid={studioUid}
-              fallbackPhotoURL={studioProfile?.photoURL}
-              fallbackDisplayName={studioProfile?.displayName || studioProfile?.username || 'Channel'}
-              size="md"
-              className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full shrink-0 ring-2 ring-red-500/20 shadow-xs"
-            />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h1 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
-                  {studioProfile?.displayName || studioProfile?.username || 'My Studio'}
-                </h1>
-                <span className="px-1.5 py-0.2 rounded-md bg-red-100 dark:bg-red-950/70 text-red-600 dark:text-red-400 text-[9px] font-black uppercase tracking-wider shrink-0 border border-red-200/50 dark:border-red-900/50">
-                  Studio
-                </span>
-                <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[9px] font-black uppercase tracking-wider shrink-0 border border-blue-200/70 dark:border-blue-800/60">
+      {/* STUDIO TOP BAR */}
+      <div className="bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3.5 sm:px-5 flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-3 min-w-0">
+          {isAdminInspect && (
+            <button
+              onClick={() => onBackFromInspect?.()}
+              className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              title="Back to User List"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
+          <UserAvatar
+            uid={studioUid}
+            fallbackPhotoURL={studioProfile?.photoURL}
+            fallbackDisplayName={studioProfile?.displayName || studioProfile?.username || 'Channel'}
+            size="md"
+            className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full shrink-0 ring-1 ring-slate-200 dark:ring-slate-700"
+          />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">
+                {studioProfile?.displayName || studioProfile?.username || 'Creator Studio'}
+              </h1>
+              <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-semibold uppercase tracking-wide shrink-0">
+                Studio
+              </span>
+              {isAdminInspect && (
+                <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[10px] font-semibold shrink-0 border border-blue-200/70 dark:border-blue-800/60">
                   Admin Inspect · Read Only
                 </span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold truncate">
-                @{studioProfile?.username || 'creator'} • {studioProfile?.followersCount || stats.followers || 0} {isHindi ? 'फॉलोअर्स' : 'followers'}
-              </p>
+              )}
             </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+              @{studioProfile?.username || 'creator'} · {(studioProfile?.followersCount || stats.followers || 0).toLocaleString()} {isHindi ? 'फॉलोअर्स' : 'followers'} · {videos.length} {isHindi ? 'वीडियो' : 'videos'}
+            </p>
           </div>
         </div>
 
-        {/* Action Button: View Channel */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => navigate('creator', studioProfile?.username || studioUid)}
-            className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl transition-all cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             <span>{isHindi ? 'चैनल देखें' : 'View channel'}</span>
           </button>
+          {!isAdminInspect && (
+            <button
+              onClick={() => {
+                resetForm();
+                setPublishModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer shadow-xs"
+            >
+              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+              <span>{isHindi ? 'अपलोड' : 'Create'}</span>
+            </button>
+          )}
         </div>
       </div>
-      )}
-      
 
-
-      {/* 2. MAIN CREATOR NAVIGATION TABS (5 TABS MATCHING EXACT SPECIFICATION) */}
-      <div className="flex items-center gap-2.5 sm:gap-3 overflow-x-auto pb-1 scrollbar-none">
-        {/* DASHBOARD - ACTIVE DEFAULT TAB */}
-        <button
-          onClick={() => setActiveTab('dashboard')}
-          className={`px-5 sm:px-6 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shrink-0 shadow-sm ${
-            activeTab === 'dashboard'
-              ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40'
-              : 'bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-          }`}
-          style={activeTab === 'dashboard' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-        >
-          <LayoutDashboard className="w-3.5 h-3.5 shrink-0" style={{ color: activeTab === 'dashboard' ? '#ffffff' : undefined }} />
-          <span style={{ color: activeTab === 'dashboard' ? '#ffffff' : undefined }}>{isHindi ? 'डैशबोर्ड' : 'DASHBOARD'}</span>
-        </button>
-
-        {/* CONTENT (1) */}
-        <button
-          onClick={() => setActiveTab('content')}
-          className={`px-5 sm:px-6 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shrink-0 shadow-sm ${
-            activeTab === 'content'
-              ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40'
-              : 'bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-          }`}
-          style={activeTab === 'content' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-        >
-          <Play className="w-3.5 h-3.5 shrink-0" style={{ fill: activeTab === 'content' ? '#ffffff' : undefined, color: activeTab === 'content' ? '#ffffff' : undefined }} />
-          <span style={{ color: activeTab === 'content' ? '#ffffff' : undefined }}>{isHindi ? `कंटेंट (${videos.length})` : `CONTENT (${videos.length})`}</span>
-        </button>
-
-        {/* ANALYTICS TAB */}
-        <button
-          onClick={() => setActiveTab('analytics')}
-          className={`px-5 sm:px-6 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shrink-0 shadow-sm ${
-            activeTab === 'analytics'
-              ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40'
-              : 'bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-          }`}
-          style={activeTab === 'analytics' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-        >
-          <BarChart3 className="w-4 h-4 shrink-0" style={{ color: activeTab === 'analytics' ? '#ffffff' : undefined }} />
-          <span style={{ color: activeTab === 'analytics' ? '#ffffff' : undefined }}>{isHindi ? 'एनालिटिक्स' : 'ANALYTICS'}</span>
-        </button>
-
-        {/* COMMENTS (0) TAB */}
-        <button
-          onClick={() => setActiveTab('comments')}
-          className={`px-5 sm:px-6 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shrink-0 shadow-sm ${
-            activeTab === 'comments'
-              ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40'
-              : 'bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-          }`}
-          style={activeTab === 'comments' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-        >
-          <MessageSquare className="w-4 h-4 shrink-0" style={{ color: activeTab === 'comments' ? '#ffffff' : undefined }} />
-          <span style={{ color: activeTab === 'comments' ? '#ffffff' : undefined }}>{isHindi ? `टिप्पणियाँ (${studioComments.filter(c => !c.parentCommentId).length})` : `COMMENTS (${studioComments.filter(c => !c.parentCommentId).length})`}</span>
-        </button>
-
-        {/* EARN & MONETIZATION TAB - Only visible to monetized creators */}
-        {isUserMonetized && (
-          <button
-            onClick={() => setActiveTab('earn')}
-            className={`px-5 sm:px-6 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shrink-0 shadow-sm ${
-              activeTab === 'earn'
-                ? 'bg-[#2563EB] hover:bg-[#1d4ed8] text-white shadow-md shadow-blue-500/25 ring-2 ring-blue-400/40'
-                : 'bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-            }`}
-            style={activeTab === 'earn' ? { backgroundColor: '#2563EB', color: '#ffffff' } : undefined}
-          >
-            <DollarSign className="w-4 h-4 shrink-0" style={{ color: activeTab === 'earn' ? '#ffffff' : undefined }} />
-            <span style={{ color: activeTab === 'earn' ? '#ffffff' : undefined }}>{isHindi ? 'कमाई व मोनेटाइजेशन' : 'EARN & MONETIZATION'}</span>
-          </button>
-        )}
+      {/* CLEAN UNDERLINE TAB NAVIGATION */}
+      <div className="border-b border-slate-200 dark:border-slate-800 flex items-center gap-1 sm:gap-2 overflow-x-auto scrollbar-none">
+        {[
+          { id: 'dashboard', label: isHindi ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard },
+          { id: 'content', label: isHindi ? `कंटेंट` : `Content`, count: videos.length, icon: Play },
+          { id: 'analytics', label: isHindi ? 'एनालिटिक्स' : 'Analytics', icon: BarChart3 },
+          { id: 'comments', label: isHindi ? 'टिप्पणियाँ' : 'Comments', count: studioComments.filter(c => !c.parentCommentId).length, icon: MessageSquare },
+          ...(isUserMonetized ? [{ id: 'earn', label: isHindi ? 'कमाई' : 'Monetization', icon: DollarSign }] : []),
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id as any)}
+              className={`relative px-3.5 py-2.5 text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer shrink-0 border-b-2 -mb-px ${
+                isActive
+                  ? 'border-[#2563EB] text-[#2563EB] dark:text-blue-400 dark:border-blue-400'
+                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{tab.label}</span>
+              {typeof tab.count === 'number' && (
+                <span className={`px-1.5 py-0.2 rounded text-[10px] font-semibold tabular-nums ${
+                  isActive
+                    ? 'bg-blue-50 text-[#2563EB] dark:bg-blue-950/60 dark:text-blue-300'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                }`}>
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {loading ? (
-        <div className="py-20 flex flex-col items-center justify-center gap-4">
-          <Loader2 className="w-10 h-10 text-blue-600 animate-spin" />
-          <div className="text-xs font-black text-slate-400 uppercase tracking-widest">Gathering Creator Data...</div>
+        <div className="py-20 flex flex-col items-center justify-center gap-3">
+          <Loader2 className="w-8 h-8 text-[#2563EB] animate-spin" />
+          <div className="text-xs font-semibold text-slate-500">Loading creator workspace...</div>
         </div>
       ) : (
-        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-          
-          {/* DASHBOARD OVERVIEW VIEW (Exact reference mockup Layout) */}
+        <div className="space-y-5">
+
+          {/* DASHBOARD OVERVIEW VIEW */}
           {activeTab === 'dashboard' && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              
-              {/* Left Column (2 Cols): 4 Metric Cards + Recent Performance Card + Bottom Banner */}
-              <div className="lg:col-span-2 space-y-6">
-                
-                {/* 4 Dashboard Metric Cards with Colored Circular Badges */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                  {/* Card 1: Videos (Light Blue Icon) */}
-                  <div className="bg-white dark:bg-[#16171a] border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 rounded-2xl shadow-xs space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="w-10 h-10 rounded-full bg-blue-100/90 dark:bg-blue-950/70 text-[#2563eb] flex items-center justify-center">
-                        <Play className="w-4 h-4 fill-[#2563eb]" />
-                      </div>
-                      <span className={`text-xs font-bold flex items-center ${dashboardGrowth.videos.colorClass}`}>{dashboardGrowth.videos.text}</span>
-                    </div>
-                    <div>
-                      <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200 block">Videos</span>
-                      <p className="text-2xl font-black text-slate-900 dark:text-white leading-tight mt-0.5">
-                        {stats.totalVideos || videos.length}
-                      </p>
-                      <span className="text-[11px] text-slate-400 block mt-0.5 font-medium">Total uploaded</span>
-                    </div>
-                  </div>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
 
-                  {/* Card 2: Views (Light Purple Icon) */}
-                  <div className="bg-white dark:bg-[#16171a] border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 rounded-2xl shadow-xs space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="w-10 h-10 rounded-full bg-purple-100/90 dark:bg-purple-950/70 text-[#7c3aed] flex items-center justify-center">
-                        <Eye className="w-4 h-4" />
-                      </div>
-                      <span className={`text-xs font-bold flex items-center ${dashboardGrowth.views.colorClass}`}>{dashboardGrowth.views.text}</span>
-                    </div>
-                    <div>
-                      <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200 block">Views</span>
-                      <p className="text-2xl font-black text-slate-900 dark:text-white leading-tight mt-0.5">
-                        {stats.totalViews || 0}
-                      </p>
-                      <span className="text-[11px] text-slate-400 block mt-0.5 font-medium">Last 28 days</span>
-                    </div>
-                  </div>
+              {/* Left Column (2 Cols): 4 KPI Cards + Recent Performance Chart */}
+              <div className="lg:col-span-2 space-y-5">
 
-                  {/* Card 3: Likes (Light Pink/Rose Icon) */}
-                  <div className="bg-white dark:bg-[#16171a] border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 rounded-2xl shadow-xs space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="w-10 h-10 rounded-full bg-rose-100/90 dark:bg-rose-950/70 text-rose-500 flex items-center justify-center">
-                        <Heart className="w-4 h-4 fill-rose-500 text-rose-500" />
+                {/* 4 KPI Cards */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                  {[
+                    {
+                      label: 'Videos',
+                      value: (stats.totalVideos || videos.length).toLocaleString(),
+                      sub: 'Total published',
+                      badge: dashboardGrowth.videos,
+                      icon: Play,
+                    },
+                    {
+                      label: 'Views',
+                      value: formatViews(stats.totalViews || 0),
+                      sub: 'Last 28 days',
+                      badge: dashboardGrowth.views,
+                      icon: Eye,
+                    },
+                    {
+                      label: 'Likes',
+                      value: (stats.totalLikes || 0).toLocaleString(),
+                      sub: 'Across all content',
+                      badge: dashboardGrowth.likes,
+                      icon: Heart,
+                    },
+                    {
+                      label: 'Followers',
+                      value: (stats.followers || 0).toLocaleString(),
+                      sub: 'Channel audience',
+                      badge: dashboardGrowth.followers,
+                      icon: Users,
+                    },
+                  ].map((kpi) => {
+                    const KpiIcon = kpi.icon;
+                    return (
+                      <div
+                        key={kpi.label}
+                        className="bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 p-4 rounded-xl flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                            <KpiIcon className="w-3.5 h-3.5 text-slate-400" />
+                            {kpi.label}
+                          </span>
+                          <span className={`text-[11px] font-semibold tabular-nums ${kpi.badge.colorClass}`}>
+                            {kpi.badge.text}
+                          </span>
+                        </div>
+                        <div>
+                          <p className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight tabular-nums">
+                            {kpi.value}
+                          </p>
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500 block mt-0.5">
+                            {kpi.sub}
+                          </span>
+                        </div>
                       </div>
-                      <span className={`text-xs font-bold flex items-center ${dashboardGrowth.likes.colorClass}`}>{dashboardGrowth.likes.text}</span>
-                    </div>
-                    <div>
-                      <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200 block">Likes</span>
-                      <p className="text-2xl font-black text-slate-900 dark:text-white leading-tight mt-0.5">
-                        {stats.totalLikes || 0}
-                      </p>
-                      <span className="text-[11px] text-slate-400 block mt-0.5 font-medium">Total likes</span>
-                    </div>
-                  </div>
-
-                  {/* Card 4: Followers (Light Emerald Icon) */}
-                  <div className="bg-white dark:bg-[#16171a] border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 rounded-2xl shadow-xs space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="w-10 h-10 rounded-full bg-emerald-100/90 dark:bg-emerald-950/70 text-emerald-600 flex items-center justify-center">
-                        <Users className="w-4 h-4" />
-                      </div>
-                      <span className={`text-xs font-bold flex items-center ${dashboardGrowth.followers.colorClass}`}>{dashboardGrowth.followers.text}</span>
-                    </div>
-                    <div>
-                      <span className="text-xs font-extrabold text-slate-800 dark:text-slate-200 block">Followers</span>
-                      <p className="text-2xl font-black text-slate-900 dark:text-white leading-tight mt-0.5">
-                        {stats.followers || 0}
-                      </p>
-                      <span className="text-[11px] text-slate-400 block mt-0.5 font-medium">Total followers</span>
-                    </div>
-                  </div>
+                    );
+                  })}
                 </div>
 
-                {/* Main Recent Performance Card with SVG Line/Area Chart & Top Content */}
-                <div className="bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <BarChart3 className="w-4 h-4 text-[#2563eb]" />
-                      <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Recent Performance</h3>
+                {/* Recent Performance Card */}
+                <div className="bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">Channel Performance</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Views trend & leading video for selected window
+                      </p>
                     </div>
                     <div ref={perfDropdownRef} className="relative">
                       <button
@@ -1440,7 +1402,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                         onClick={() => setPerfMenuOpen((prev) => !prev)}
                         aria-haspopup="listbox"
                         aria-expanded={perfMenuOpen}
-                        className="px-3 py-1.5 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 cursor-pointer transition-colors"
+                        className="px-3 py-1.5 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 cursor-pointer transition-colors"
                       >
                         <span>{perfTimeRange}</span>
                         <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${perfMenuOpen ? 'rotate-180' : ''}`} />
@@ -1450,7 +1412,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                         <div
                           role="listbox"
                           aria-label="Recent performance time range"
-                          className="absolute right-0 mt-1.5 w-44 bg-white dark:bg-[#1e2025] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl py-1.5 z-30"
+                          className="absolute right-0 mt-1.5 w-44 bg-white dark:bg-[#1e2025] border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1 z-30"
                         >
                           {perfRangeOptions.map((option) => {
                             const isSelected = perfTimeRange === option;
@@ -1465,7 +1427,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                                   setPerfHoveredIdx(null);
                                   setPerfMenuOpen(false);
                                 }}
-                                className={`w-full px-3.5 py-2 text-left text-xs font-bold flex items-center justify-between transition-colors cursor-pointer ${
+                                className={`w-full px-3 py-2 text-left text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
                                   isSelected
                                     ? 'bg-blue-50 dark:bg-blue-950/60 text-[#2563eb] dark:text-blue-400'
                                     : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -1481,91 +1443,73 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                     </div>
                   </div>
 
-                  {/* Split: Views Line Chart (Left) + Top Content Preview (Right) */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-2">
-                    
-                    {/* Left: Views metric & Area chart (2 cols) */}
+                  {/* Split: Views Area Chart (2 cols) + Leading Video (1 col) */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-1">
                     <div className="md:col-span-2 space-y-2">
-                      <div className="flex items-baseline gap-2">
-                        <span className="text-xs text-slate-400 font-bold">Views ({perfTimeRange})</span>
-                      </div>
-                      <div className="flex items-baseline gap-2">
-                        <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
+                      <div className="flex items-baseline gap-2.5">
+                        <span className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
                           {formatViews(recentPerfData.viewsInRange)}
                         </span>
-                        <span className={`text-xs font-bold ${recentPerfData.growthBadge.colorClass}`}>{recentPerfData.growthBadge.text}</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400">views</span>
+                        <span className={`text-xs font-semibold tabular-nums ${recentPerfData.growthBadge.colorClass}`}>
+                          {recentPerfData.growthBadge.text}
+                        </span>
                       </div>
 
-                      {/* Area & Line SVG Chart */}
                       <div className="h-44 relative pt-2">
-                        {/* Dynamic Y-axis grid markers */}
-                        <div className="absolute left-0 top-0 bottom-6 flex flex-col justify-between text-[10px] font-bold text-slate-300 dark:text-slate-600 pointer-events-none">
+                        <div className="absolute left-0 top-0 bottom-6 flex flex-col justify-between text-[10px] font-medium text-slate-400 dark:text-slate-500 tabular-nums pointer-events-none">
                           {recentPerfData.yTicks.map((tick, idx) => (
                             <span key={idx}>{tick}</span>
                           ))}
                         </div>
 
-                        {/* Chart Canvas */}
-                        <div className="ml-6 h-full flex flex-col justify-between">
+                        <div className="ml-7 h-full flex flex-col justify-between">
                           <div className="relative flex-1">
                             <svg viewBox="0 0 500 120" className="w-full h-full overflow-visible" preserveAspectRatio="none">
                               <defs>
                                 <linearGradient id="recentPerfGrad" x1="0" y1="0" x2="0" y2="1">
-                                  <stop offset="0%" stopColor="#2563eb" stopOpacity="0.32" />
-                                  <stop offset="70%" stopColor="#4f46e5" stopOpacity="0.08" />
-                                  <stop offset="100%" stopColor="#4f46e5" stopOpacity="0.0" />
+                                  <stop offset="0%" stopColor="#2563eb" stopOpacity="0.24" />
+                                  <stop offset="100%" stopColor="#2563eb" stopOpacity="0.0" />
                                 </linearGradient>
-                                <filter id="perfLineGlow" x="-20%" y="-20%" width="140%" height="140%">
-                                  <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#2563eb" floodOpacity="0.45" />
-                                </filter>
                               </defs>
-                              {/* Soft grid horizontal lines */}
-                              <line x1="0" y1="20" x2="500" y2="20" stroke="#e2e8f0" strokeDasharray="4 4" strokeWidth="1" />
-                              <line x1="0" y1="60" x2="500" y2="60" stroke="#e2e8f0" strokeDasharray="4 4" strokeWidth="1" />
-                              <line x1="0" y1="100" x2="500" y2="100" stroke="#e2e8f0" strokeDasharray="4 4" strokeWidth="1" />
+                              <line x1="0" y1="20" x2="500" y2="20" stroke="currentColor" className="text-slate-200 dark:text-slate-800" strokeDasharray="3 3" strokeWidth="1" />
+                              <line x1="0" y1="60" x2="500" y2="60" stroke="currentColor" className="text-slate-200 dark:text-slate-800" strokeDasharray="3 3" strokeWidth="1" />
+                              <line x1="0" y1="100" x2="500" y2="100" stroke="currentColor" className="text-slate-200 dark:text-slate-800" strokeDasharray="3 3" strokeWidth="1" />
 
-                              {/* Area under curve */}
                               {recentPerfData.areaD && (
-                                <path 
-                                  d={recentPerfData.areaD} 
-                                  fill="url(#recentPerfGrad)" 
-                                />
+                                <path d={recentPerfData.areaD} fill="url(#recentPerfGrad)" />
                               )}
-                              {/* Blue curved line with glow filter */}
                               {recentPerfData.pathD && (
-                                <path 
-                                  d={recentPerfData.pathD} 
-                                  fill="none" 
-                                  stroke="#2563eb" 
-                                  strokeWidth="3.5" 
-                                  strokeLinecap="round" 
-                                  filter="url(#perfLineGlow)"
+                                <path
+                                  d={recentPerfData.pathD}
+                                  fill="none"
+                                  stroke="#2563eb"
+                                  strokeWidth="2.5"
+                                  strokeLinecap="round"
                                 />
                               )}
-                              {/* Interactive points + highlighted active dot */}
                               {recentPerfData.points.map((pt, idx) => {
                                 const isActive = perfHoveredIdx === idx || (perfHoveredIdx === null && idx === recentPerfData.points.length - 1);
                                 return (
-                                  <g key={idx}>
-                                    <circle
-                                      cx={pt.x}
-                                      cy={pt.y}
-                                      r={isActive ? 5 : 3.5}
-                                      fill={isActive ? '#2563eb' : 'transparent'}
-                                      stroke={isActive ? '#ffffff' : 'transparent'}
-                                      strokeWidth="2.5"
-                                      className="cursor-pointer"
-                                      onMouseEnter={() => setPerfHoveredIdx(idx)}
-                                      onMouseLeave={() => setPerfHoveredIdx(null)}
-                                    />
-                                  </g>
+                                  <circle
+                                    key={idx}
+                                    cx={pt.x}
+                                    cy={pt.y}
+                                    r={isActive ? 4.5 : 3}
+                                    fill={isActive ? '#2563eb' : 'transparent'}
+                                    stroke={isActive ? '#ffffff' : 'transparent'}
+                                    strokeWidth="2"
+                                    className="cursor-pointer"
+                                    onMouseEnter={() => setPerfHoveredIdx(idx)}
+                                    onMouseLeave={() => setPerfHoveredIdx(null)}
+                                  />
                                 );
                               })}
                             </svg>
 
                             {perfHoveredIdx !== null && recentPerfData.points[perfHoveredIdx] && (
                               <div
-                                className="absolute z-20 -translate-x-1/2 -translate-y-full pointer-events-none bg-slate-900 text-white px-2.5 py-1 rounded-lg text-[10px] font-bold shadow-lg whitespace-nowrap"
+                                className="absolute z-20 -translate-x-1/2 -translate-y-full pointer-events-none bg-slate-900 text-white px-2.5 py-1 rounded-md text-[11px] font-medium shadow-md whitespace-nowrap tabular-nums"
                                 style={{
                                   left: `${(recentPerfData.points[perfHoveredIdx].x / 500) * 100}%`,
                                   top: `${(recentPerfData.points[perfHoveredIdx].y / 120) * 100}%`,
@@ -1577,8 +1521,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                             )}
                           </div>
 
-                          {/* Dynamic X-axis date labels */}
-                          <div className="flex justify-between text-[10px] font-bold text-slate-400 pt-1">
+                          <div className="flex justify-between text-[10px] font-medium text-slate-400 pt-1">
                             {recentPerfData.xLabels.map((label, idx) => (
                               <span key={idx}>{label}</span>
                             ))}
@@ -1587,221 +1530,172 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                       </div>
                     </div>
 
-                    {/* Right: Top Content Preview Card (1 col) */}
-                    <div className="border-t md:border-t-0 md:border-l border-slate-100 dark:border-slate-800 md:pl-6 space-y-3">
+                    {/* Right: Leading Video in Period */}
+                    <div className="border-t md:border-t-0 md:border-l border-slate-100 dark:border-slate-800 pt-4 md:pt-0 md:pl-5 space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-extrabold text-slate-900 dark:text-white">Top Content</span>
-                        <button 
-                          onClick={() => setActiveTab('content')}
-                          className="text-[11px] font-bold text-[#2563eb] hover:underline flex items-center gap-0.5 cursor-pointer"
+                        <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Leading Video</span>
+                        <button
+                          onClick={() => setActiveTab('analytics')}
+                          className="text-[11px] font-semibold text-[#2563eb] hover:underline flex items-center gap-0.5 cursor-pointer"
                         >
-                          <span>See all</span>
+                          <span>Analytics</span>
                           <ArrowRight className="w-3 h-3" />
                         </button>
                       </div>
 
-                      {/* Video Item */}
                       {recentPerfData.topVideoInRange ? (
-                        <div 
-                          onClick={() => navigate('watch', recentPerfData.topVideoInRange!.videoId)}
+                        <div
+                          onClick={() => navigate(recentPerfData.topVideoInRange!.isShort ? 'shorts' : 'watch', recentPerfData.topVideoInRange!.videoId)}
                           className="group cursor-pointer space-y-2"
                         >
-                          <div className="relative aspect-video rounded-xl overflow-hidden bg-slate-900 shadow-sm">
-                            <img 
-                              src={recentPerfData.topVideoInRange.thumbnailUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=600&auto=format&fit=crop&q=80'} 
-                              alt={recentPerfData.topVideoInRange.title} 
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200" 
+                          <div className="relative aspect-video rounded-lg overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-800">
+                            <img
+                              src={recentPerfData.topVideoInRange.thumbnailUrl}
+                              alt={recentPerfData.topVideoInRange.title}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                             />
-                            <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 bg-black/80 text-white text-[9px] font-bold rounded">
+                            <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 bg-black/80 text-white text-[10px] font-semibold rounded tabular-nums">
                               {recentPerfData.topVideoInRange.duration ? formatDuration(recentPerfData.topVideoInRange.duration) : '00:30'}
                             </div>
                           </div>
                           <div>
-                            <h4 className="text-xs font-black text-slate-900 dark:text-white truncate group-hover:text-[#2563eb] transition-colors">
+                            <h4 className="text-xs font-semibold text-slate-900 dark:text-white line-clamp-2 group-hover:text-[#2563eb] transition-colors">
                               {recentPerfData.topVideoInRange.title}
                             </h4>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-                              {formatViews(recentPerfData.topVideoInRange.viewsCount || 0)} views &nbsp;•&nbsp; {recentPerfData.topVideoInRange.likesCount || 0} likes
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                              {formatViews(recentPerfData.topVideoInRange.viewsCount || 0)} views · {recentPerfData.topVideoInRange.likesCount || 0} likes
                             </p>
                           </div>
                         </div>
                       ) : isAdminInspect ? (
-                        <div className="aspect-video rounded-xl border border-dashed border-slate-200 dark:border-slate-700 flex flex-col items-center justify-center p-4 text-center">
+                        <div className="aspect-video rounded-lg border border-dashed border-slate-200 dark:border-slate-700 flex flex-col items-center justify-center p-4 text-center">
                           <Film className="w-5 h-5 text-slate-400 mb-1.5" />
-                          <span className="text-xs font-bold text-slate-600 dark:text-slate-300">No videos yet</span>
-                          <span className="text-[10px] text-slate-400 mt-0.5">This creator has not uploaded any video</span>
+                          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">No videos yet</span>
                         </div>
                       ) : (
                         <div
-                          onClick={() => navigate('upload')}
-                          className="aspect-video rounded-xl border border-dashed border-slate-200 dark:border-slate-700 flex flex-col items-center justify-center p-4 text-center cursor-pointer hover:border-blue-400 transition-colors"
+                          onClick={() => {
+                            resetForm();
+                            setPublishModalOpen(true);
+                          }}
+                          className="aspect-video rounded-lg border border-dashed border-slate-300 dark:border-slate-700 flex flex-col items-center justify-center p-4 text-center cursor-pointer hover:border-[#2563EB] transition-colors"
                         >
                           <Upload className="w-5 h-5 text-slate-400 mb-1.5" />
-                          <span className="text-xs font-bold text-slate-600 dark:text-slate-300">No videos yet</span>
-                          <span className="text-[10px] text-slate-400 mt-0.5">Upload your first video</span>
+                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Upload first video</span>
+                          <span className="text-[11px] text-slate-400 mt-0.5">Track views & retention</span>
                         </div>
                       )}
                     </div>
-
                   </div>
                 </div>
-
-
-
               </div>
 
-              {/* Right Column (1 Col): Creator Mode, Your Channel, Top Content Ranking */}
-              <div className="space-y-6">
-                
+              {/* Right Column (1 Col): Channel Card & Top Ranked Videos */}
+              <div className="space-y-5">
 
-
-                {/* 2. Your Channel Card */}
-                <div className="bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 shadow-xs space-y-4">
+                {/* Channel Summary Card */}
+                <div className="bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-                      {isAdminInspect ? 'Creator Channel' : 'Your Channel'}
+                    <span className="text-xs font-bold text-slate-900 dark:text-white">
+                      {isAdminInspect ? 'Creator Channel' : 'Channel Summary'}
                     </span>
-                  </div>
-
-                  {/* Channel Header Info */}
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <UserAvatar 
-                        uid={studioUid}
-                        fallbackPhotoURL={studioProfile?.photoURL}
-                        fallbackDisplayName={studioProfile?.displayName || studioProfile?.username || 'Channel'}
-                        size="md"
-                        className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full shrink-0 ring-2 ring-blue-500/20 shadow-xs"
-                      />
-                      <div className="min-w-0">
-                        <h4 className="text-sm font-black text-slate-900 dark:text-white truncate">
-                          {studioProfile?.displayName || studioProfile?.username || 'My Channel'}
-                        </h4>
-                        <p className="text-[10px] text-slate-400 font-bold truncate">
-                          @{studioProfile?.username || 'creator'} &nbsp;•&nbsp; {studioProfile?.followersCount || 0} followers
-                        </p>
-                      </div>
-                    </div>
-
                     {!isAdminInspect && (
-                      <button 
+                      <button
                         onClick={() => navigate('settings', 'profile')}
-                        className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 text-slate-600 hover:text-[#2563eb] flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                        title="Edit Channel Settings"
+                        className="text-xs font-semibold text-slate-500 hover:text-[#2563eb] flex items-center gap-1 cursor-pointer transition-colors"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
+                        <span>Edit</span>
                       </button>
                     )}
                   </div>
 
-                  {/* 2 Mini Stats Cards: Total Views & Subscribers */}
-                  <div className="grid grid-cols-2 gap-3 pt-1">
-                    <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-purple-100/80 dark:bg-purple-950/60 text-[#7c3aed] flex items-center justify-center shrink-0">
-                        <Eye className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <span className="text-[9px] text-slate-400 font-bold block">Total Views</span>
-                        <span className="text-sm font-black text-slate-900 dark:text-white">
-                          {stats.totalViews || 0}
-                        </span>
-                      </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200/70 dark:border-slate-800">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Watch Hours (est.)</span>
+                      <span className="text-base font-bold text-slate-900 dark:text-white tabular-nums mt-0.5 block">
+                        {(stats.totalViews * 0.04).toFixed(1)}h
+                      </span>
                     </div>
-
-                    <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-indigo-100/80 dark:bg-indigo-950/60 text-[#6366f1] flex items-center justify-center shrink-0">
-                        <Users className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <span className="text-[9px] text-slate-400 font-bold block">Followers</span>
-                        <span className="text-sm font-black text-slate-900 dark:text-white">
-                          {stats.followers || 0}
-                        </span>
-                      </div>
+                    <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200/70 dark:border-slate-800">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Interactions</span>
+                      <span className="text-base font-bold text-slate-900 dark:text-white tabular-nums mt-0.5 block">
+                        {(stats.totalLikes + stats.totalComments).toLocaleString()}
+                      </span>
                     </div>
                   </div>
 
-                  {/* Go Pro Promo Card (Soft Lavender background matching reference mockup) */}
-                  <div 
+                  {/* Pro Status Row */}
+                  <div
                     onClick={() => {
                       if (!isAdminInspect) navigate('gopro');
                     }}
-                    className={`p-3.5 bg-[#f5f3ff] dark:bg-purple-950/30 border border-purple-200/80 dark:border-purple-900/40 rounded-2xl flex items-center justify-between gap-3 transition-all group ${
-                      isAdminInspect ? '' : 'cursor-pointer hover:border-purple-300'
+                    className={`p-3 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 rounded-lg flex items-center justify-between gap-2.5 transition-colors ${
+                      isAdminInspect ? '' : 'cursor-pointer hover:border-blue-400 dark:hover:border-blue-600'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-purple-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                        <Crown className="w-4 h-4 fill-white" />
+                      <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center shrink-0">
+                        <Crown className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <h5 className="text-xs font-black text-purple-900 dark:text-purple-200">
-                          {isAdminInspect && studioProfile?.isPro ? 'SocialIndia Pro Active' : 'Go Pro'}
+                        <h5 className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {studioProfile?.isPro ? 'SocialIndia Pro Active' : 'Upgrade to Pro'}
                         </h5>
-                        <p className="text-[10px] text-slate-600 dark:text-slate-400 font-medium truncate">
-                          {isAdminInspect && studioProfile?.isPro
-                            ? 'Verified Pro creator membership enabled.'
-                            : 'Get verified badge, more uploads and earn from your content.'}
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {studioProfile?.isPro
+                            ? 'Verified creator benefits unlocked'
+                            : 'Verification badge & higher limits'}
                         </p>
                       </div>
                     </div>
                     {!isAdminInspect && (
-                      <ChevronRight className="w-4 h-4 text-purple-600 group-hover:translate-x-0.5 transition-transform shrink-0" />
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
                     )}
                   </div>
                 </div>
 
-                {/* 3. Bottom Top Content Card */}
-                <div className="bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 shadow-xs space-y-3">
+                {/* Top Content Ranking Card */}
+                <div className="bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3.5">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <Crown className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                      <span className="text-xs font-extrabold text-slate-900 dark:text-white">Top Content</span>
-                    </div>
-                    <button 
-                      onClick={() => setShowVideoCatalog(!showVideoCatalog)}
-                      className="text-[11px] font-bold text-[#2563eb] hover:underline flex items-center gap-0.5 cursor-pointer"
+                    <span className="text-xs font-bold text-slate-900 dark:text-white">Top Content</span>
+                    <button
+                      onClick={() => setActiveTab('content')}
+                      className="text-[11px] font-semibold text-[#2563eb] hover:underline flex items-center gap-0.5 cursor-pointer"
                     >
                       <span>See all</span>
                       <ArrowRight className="w-3 h-3" />
                     </button>
                   </div>
 
-                  {/* Video Item with Rank 1 badge */}
-                  {isAdminInspect && videos.length === 0 ? (
-                    <p className="text-xs text-slate-400 font-medium py-2">No uploaded videos yet.</p>
+                  {topVideos.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-slate-400">
+                      No published videos yet.
+                    </div>
                   ) : (
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-amber-400 text-slate-900 text-[10px] font-black flex items-center justify-center shrink-0 shadow-xs">
-                        1
-                      </div>
-
-                      <div 
-                        onClick={() => videos[0] ? navigate(videos[0].isShort ? 'shorts' : 'watch', videos[0].videoId) : (!isAdminInspect && navigate('upload'))}
-                        className="w-14 aspect-video rounded-lg overflow-hidden bg-slate-900 shrink-0 cursor-pointer"
-                      >
-                        <img 
-                          src={videos[0]?.thumbnailUrl || 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=600&auto=format&fit=crop&q=80'} 
-                          alt="" 
-                          className="w-full h-full object-cover" 
-                        />
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <h5 
-                          onClick={() => videos[0] ? navigate(videos[0].isShort ? 'shorts' : 'watch', videos[0].videoId) : (!isAdminInspect && navigate('upload'))}
-                          className="text-xs font-bold text-slate-900 dark:text-white truncate cursor-pointer hover:text-[#2563eb]"
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {topVideos.slice(0, 3).map((v, idx) => (
+                        <div
+                          key={v.videoId}
+                          onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
+                          className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0 cursor-pointer group"
                         >
-                          {videos[0]?.title || 'Oh my god'}
-                        </h5>
-                        <p className="text-[10px] text-slate-400 font-medium">
-                          {videos[0]?.viewsCount || (isAdminInspect ? 0 : 4)} views &nbsp;•&nbsp; {videos[0]?.likesCount || (isAdminInspect ? 0 : 1)} like
-                        </p>
-                      </div>
-
-                      <button className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer">
-                        <MoreVertical className="w-3.5 h-3.5" />
-                      </button>
+                          <span className="w-4 text-xs font-bold text-slate-400 tabular-nums shrink-0">
+                            {idx + 1}
+                          </span>
+                          <div className="w-14 aspect-video rounded-md overflow-hidden bg-slate-900 shrink-0 border border-slate-200 dark:border-slate-800">
+                            <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <h5 className="text-xs font-semibold text-slate-900 dark:text-white truncate group-hover:text-[#2563eb] transition-colors">
+                              {v.title}
+                            </h5>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                              {formatViews(v.viewsCount || 0)} views · {v.likesCount || 0} likes
+                            </p>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -1813,110 +1707,110 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
 
           {/* CONTENT TAB VIEW (Full Video Management Catalog) */}
           {(activeTab === 'content' || showVideoCatalog) && (
-            <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] rounded-3xl overflow-hidden shadow-xs animate-in fade-in">
-              <div className="p-5 border-b border-slate-200 dark:border-[#334155] bg-slate-50/50 dark:bg-[#1E293B]/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden animate-in fade-in">
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-[#2563eb] flex items-center justify-center">
-                    <Play className="w-5 h-5 fill-[#2563eb]" />
+                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center">
+                    <Film className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">Channel Content</h3>
-                    <p className="text-xs text-slate-400 font-bold">{videos.length} videos uploaded</p>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Channel Content</h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{videos.length} uploaded</p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2">
                   {!isAdminInspect && (
                     <button
                       onClick={() => navigate('upload')}
-                      className="px-4 py-2 bg-gradient-to-r from-[#2563eb] to-[#4f46e5] text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-xs hover:brightness-110"
+                      className="px-3.5 py-2 bg-[#065fd4] hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <Plus className="w-4 h-4" />
-                      <span>Upload Video</span>
+                      <span>Upload video</span>
                     </button>
                   )}
                   {showVideoCatalog && activeTab !== 'content' && (
-                    <button 
+                    <button
                       onClick={() => setShowVideoCatalog(false)}
-                      className="px-3 py-2 text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white bg-slate-100 dark:bg-slate-800 rounded-xl cursor-pointer"
+                      className="px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
                     >
-                      Close ✕
+                      Close
                     </button>
                   )}
                 </div>
               </div>
-              
+
               {/* DESKTOP CONTENT TABLE */}
               <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead className="bg-slate-50 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800">
                     <tr>
-                      <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-wider">Video</th>
-                      <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-wider">Visibility</th>
-                      <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-wider">Date</th>
-                      <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-wider text-right">Views</th>
-                      <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-wider text-right">Engagement</th>
-                      <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-wider text-center">Actions</th>
+                      <th className="px-5 py-3 text-xs font-medium text-slate-500 dark:text-slate-400">Video</th>
+                      <th className="px-5 py-3 text-xs font-medium text-slate-500 dark:text-slate-400">Visibility</th>
+                      <th className="px-5 py-3 text-xs font-medium text-slate-500 dark:text-slate-400">Date</th>
+                      <th className="px-5 py-3 text-xs font-medium text-slate-500 dark:text-slate-400 text-right">Views</th>
+                      <th className="px-5 py-3 text-xs font-medium text-slate-500 dark:text-slate-400 text-right">Engagement</th>
+                      <th className="px-5 py-3 text-xs font-medium text-slate-500 dark:text-slate-400 text-center">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                     {videos.length === 0 ? (
-                      <tr><td colSpan={6} className="p-12 text-center text-xs text-slate-400 font-bold uppercase tracking-widest">Your channel is empty. Upload your first video!</td></tr>
+                      <tr><td colSpan={6} className="p-12 text-center text-sm text-slate-500 dark:text-slate-400">Your channel has no videos yet. Upload your first video to get started.</td></tr>
                     ) : (
                       videos.map((v) => (
-                        <tr key={v.videoId} className="group hover:bg-slate-50/50 dark:hover:bg-slate-900/30 transition-colors">
-                          <td className="px-6 py-4 min-w-[300px]">
-                            <div className="flex gap-4 items-center">
-                              <div className="w-24 aspect-video rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 shrink-0 border border-slate-200 dark:border-slate-700 relative">
+                        <tr key={v.videoId} className="group hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors">
+                          <td className="px-5 py-3.5 min-w-[300px]">
+                            <div className="flex gap-3.5 items-center">
+                              <div className="w-24 aspect-video rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 shrink-0 border border-slate-200/80 dark:border-slate-700/80 relative">
                                 <img src={v.thumbnailUrl} alt="" className="w-full h-full object-cover" />
-                                {v.isShort && <div className="absolute top-1 left-1 bg-red-600 text-white text-[8px] font-black px-1.5 py-0.5 rounded uppercase">Clip</div>}
+                                {v.isShort && <span className="absolute top-1 left-1 bg-rose-600 text-white text-[9px] font-semibold px-1.5 py-0.5 rounded">Clip</span>}
                               </div>
                               <div className="min-w-0">
-                                <h4 className="text-xs font-extrabold text-slate-900 dark:text-white truncate hover:text-blue-600 cursor-pointer" onClick={() => navigate('watch', v.videoId)}>{v.title}</h4>
-                                <p className="text-[10px] text-slate-400 font-bold mt-0.5">{v.category}</p>
+                                <h4 className="text-sm font-medium text-slate-900 dark:text-white truncate hover:text-[#065fd4] cursor-pointer" onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}>{v.title}</h4>
+                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{v.category}</p>
                               </div>
                             </div>
                           </td>
-                          <td className="px-6 py-4">
-                            <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-tight text-slate-600 dark:text-slate-400">
-                              {v.visibility === 'public' ? <Globe className="w-3 h-3 text-green-500" /> : v.visibility === 'private' ? <Lock className="w-3 h-3 text-rose-500" /> : <EyeOff className="w-3 h-3 text-amber-500" />}
+                          <td className="px-5 py-3.5">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-medium capitalize text-slate-700 dark:text-slate-300">
+                              {v.visibility === 'public' ? <Globe className="w-3.5 h-3.5 text-emerald-600" /> : v.visibility === 'private' ? <Lock className="w-3.5 h-3.5 text-rose-500" /> : <EyeOff className="w-3.5 h-3.5 text-amber-500" />}
                               {v.visibility}
                             </span>
                           </td>
-                          <td className="px-6 py-4">
-                            <span className="text-[11px] font-bold text-slate-500">{new Date(v.createdAt).toLocaleDateString()}</span>
+                          <td className="px-5 py-3.5">
+                            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{new Date(v.createdAt).toLocaleDateString()}</span>
                           </td>
-                          <td className="px-6 py-4 text-right font-black text-slate-900 dark:text-white text-xs">
+                          <td className="px-5 py-3.5 text-right font-semibold text-slate-900 dark:text-white text-sm tabular-nums">
                             {v.viewsCount}
                           </td>
-                          <td className="px-6 py-4 text-right font-bold text-slate-500 text-xs">
-                            <div className="flex flex-col items-end gap-1">
-                              <span className="flex items-center gap-1"><Heart className="w-3 h-3 text-rose-500" /> {v.likesCount}</span>
-                              <span className="flex items-center gap-1"><MessageSquare className="w-3 h-3 text-blue-500" /> {v.commentsCount}</span>
+                          <td className="px-5 py-3.5 text-right text-slate-600 dark:text-slate-400 text-xs tabular-nums">
+                            <div className="flex items-center justify-end gap-3">
+                              <span className="inline-flex items-center gap-1"><Heart className="w-3.5 h-3.5 text-rose-500" /> {v.likesCount}</span>
+                              <span className="inline-flex items-center gap-1"><MessageSquare className="w-3.5 h-3.5 text-blue-500" /> {v.commentsCount}</span>
                             </div>
                           </td>
-                          <td className="px-6 py-4">
+                          <td className="px-5 py-3.5">
                             {isAdminInspect ? (
                               <div className="flex items-center justify-center">
                                 <button
                                   onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
-                                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                                  className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg flex items-center gap-1 cursor-pointer"
                                 >
                                   <Play className="w-3 h-3 fill-current" />
                                   <span>Watch</span>
                                 </button>
                               </div>
                             ) : (
-                              <div className="flex items-center justify-center gap-1 opacity-40 group-hover:opacity-100 transition-opacity">
-                                <button 
-                                  onClick={() => setCaptionEditorVideo(v)} 
-                                  className="p-2 hover:bg-purple-50 dark:hover:bg-purple-900/20 text-slate-500 hover:text-purple-600 rounded-xl transition-all cursor-pointer"
-                                  title="Manage Subtitles / Captions (सबटाइटल्स जोड़ें)"
+                              <div className="flex items-center justify-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
+                                <button
+                                  onClick={() => setCaptionEditorVideo(v)}
+                                  className="p-2 hover:bg-purple-50 dark:hover:bg-purple-900/20 text-slate-500 hover:text-purple-600 rounded-lg transition-colors cursor-pointer"
+                                  title="Manage Subtitles / Captions"
                                 >
                                   <Subtitles className="w-4 h-4" />
                                 </button>
-                                <button onClick={() => handleEditClick(v)} className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 text-slate-500 hover:text-blue-600 rounded-xl transition-all cursor-pointer" title="Edit Video"><Edit3 className="w-4 h-4" /></button>
-                                <button onClick={() => handleDeleteClick(v)} className="p-2 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-slate-500 hover:text-rose-600 rounded-xl transition-all cursor-pointer" title="Delete Video"><Trash2 className="w-4 h-4" /></button>
+                                <button onClick={() => handleEditClick(v)} className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 text-slate-500 hover:text-blue-600 rounded-lg transition-colors cursor-pointer" title="Edit Video"><Edit3 className="w-4 h-4" /></button>
+                                <button onClick={() => handleDeleteClick(v)} className="p-2 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-slate-500 hover:text-rose-600 rounded-lg transition-colors cursor-pointer" title="Delete Video"><Trash2 className="w-4 h-4" /></button>
                               </div>
                             )}
                           </td>
@@ -1927,74 +1821,73 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                 </table>
               </div>
 
-              {/* MOBILE VIDEO CARDS (YouTube Studio Mobile Style) */}
+              {/* MOBILE VIDEO CARDS */}
               <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
                 {videos.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-slate-400 font-bold uppercase tracking-widest">
-                    Your channel is empty. Upload your first video!
+                  <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+                    Your channel has no videos yet. Upload your first video to get started.
                   </div>
                 ) : (
                   videos.map((v) => (
                     <div key={v.videoId} className="p-4 space-y-3">
                       <div className="flex gap-3">
-                        <div 
-                          onClick={() => navigate('watch', v.videoId)}
-                          className="relative w-28 aspect-video rounded-xl overflow-hidden bg-slate-900 shrink-0 cursor-pointer shadow-xs border border-slate-200/80 dark:border-slate-800"
+                        <div
+                          onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
+                          className="relative w-28 aspect-video rounded-lg overflow-hidden bg-slate-900 shrink-0 cursor-pointer border border-slate-200/80 dark:border-slate-800"
                         >
                           <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover" />
                           {v.isShort && (
-                            <div className="absolute top-1 left-1 bg-red-600 text-white text-[8px] font-black px-1.5 py-0.5 rounded uppercase">
+                            <span className="absolute top-1 left-1 bg-rose-600 text-white text-[9px] font-semibold px-1.5 py-0.5 rounded">
                               Clip
-                            </div>
+                            </span>
                           )}
-                          <div className="absolute bottom-1 right-1 px-1 py-0.2 bg-black/80 text-white text-[9px] font-bold rounded">
+                          <div className="absolute bottom-1 right-1 px-1 py-0.5 bg-black/80 text-white text-[10px] font-medium rounded tabular-nums">
                             {v.duration ? formatDuration(v.duration) : '01:24'}
                           </div>
                         </div>
 
                         <div className="flex-1 min-w-0 space-y-1">
-                          <h4 
-                            onClick={() => navigate('watch', v.videoId)}
-                            className="text-xs font-black text-slate-900 dark:text-white line-clamp-2 leading-snug cursor-pointer hover:text-blue-600"
+                          <h4
+                            onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
+                            className="text-sm font-medium text-slate-900 dark:text-white line-clamp-2 leading-snug cursor-pointer hover:text-[#065fd4]"
                           >
                             {v.title}
                           </h4>
-                          
-                          <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400 font-semibold flex-wrap">
-                            <span className="flex items-center gap-1 font-bold">
+
+                          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
+                            <span className="inline-flex items-center gap-1 capitalize">
                               {v.visibility === 'public' ? (
-                                <Globe className="w-3 h-3 text-green-500" />
+                                <Globe className="w-3 h-3 text-emerald-600" />
                               ) : v.visibility === 'private' ? (
                                 <Lock className="w-3 h-3 text-rose-500" />
                               ) : (
                                 <EyeOff className="w-3 h-3 text-amber-500" />
                               )}
-                              <span className="capitalize">{v.visibility}</span>
+                              <span>{v.visibility}</span>
                             </span>
                             <span>•</span>
-                            <span>{new Date(v.createdAt).toLocaleDateString()}</span>
+                            <span className="tabular-nums">{new Date(v.createdAt).toLocaleDateString()}</span>
                           </div>
 
-                          <div className="flex items-center gap-3 pt-0.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                            <span className="flex items-center gap-1">
-                              <Eye className="w-3 h-3 text-blue-500" /> {v.viewsCount || 0}
+                          <div className="flex items-center gap-3 pt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            <span className="inline-flex items-center gap-1">
+                              <Eye className="w-3.5 h-3.5 text-blue-500" /> {v.viewsCount || 0}
                             </span>
-                            <span className="flex items-center gap-1">
-                              <Heart className="w-3 h-3 text-rose-500" /> {v.likesCount || 0}
+                            <span className="inline-flex items-center gap-1">
+                              <Heart className="w-3.5 h-3.5 text-rose-500" /> {v.likesCount || 0}
                             </span>
-                            <span className="flex items-center gap-1">
-                              <MessageSquare className="w-3 h-3 text-purple-500" /> {v.commentsCount || 0}
+                            <span className="inline-flex items-center gap-1">
+                              <MessageSquare className="w-3.5 h-3.5 text-purple-500" /> {v.commentsCount || 0}
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      {/* Action buttons row for mobile */}
-                      <div className="flex items-center justify-between pt-1 border-t border-slate-50 dark:border-slate-800/60">
-                        <div className="flex items-center gap-1.5">
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800/60">
+                        <div className="flex items-center gap-2">
                           <button
                             onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
-                            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                            className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg flex items-center gap-1 cursor-pointer"
                           >
                             <Play className="w-3 h-3 fill-current" />
                             <span>Play</span>
@@ -2002,9 +1895,9 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                           {!isAdminInspect && (
                             <button
                               onClick={() => setCaptionEditorVideo(v)}
-                              className="px-2.5 py-1 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 text-purple-600 dark:text-purple-300 text-[11px] font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+                              className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 text-purple-600 dark:text-purple-300 text-xs font-medium rounded-lg flex items-center gap-1 cursor-pointer"
                             >
-                              <Subtitles className="w-3 h-3" />
+                              <Subtitles className="w-3.5 h-3.5" />
                               <span>CC</span>
                             </button>
                           )}
@@ -2014,17 +1907,17 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                           <div className="flex items-center gap-1.5">
                             <button
                               onClick={() => handleEditClick(v)}
-                              className="p-1.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg cursor-pointer"
+                              className="p-2 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg cursor-pointer"
                               title="Edit"
                             >
-                              <Edit3 className="w-3.5 h-3.5" />
+                              <Edit3 className="w-4 h-4" />
                             </button>
                             <button
                               onClick={() => handleDeleteClick(v)}
-                              className="p-1.5 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-lg cursor-pointer"
+                              className="p-2 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-lg cursor-pointer"
                               title="Delete"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
                         )}
@@ -2038,100 +1931,96 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
 
           {/* ANALYTICS TAB VIEW */}
           {activeTab === 'analytics' && (
-            <div className="space-y-6 max-w-5xl mx-auto">
-              <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] p-8 rounded-[2rem] shadow-sm text-center space-y-4 relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-64 h-64 bg-blue-500/5 rounded-full -mr-32 -mt-32 blur-3xl pointer-events-none" />
-                <div className="w-20 h-20 bg-blue-50 dark:bg-blue-900/20 text-blue-600 rounded-[1.5rem] flex items-center justify-center mx-auto mb-2 shadow-inner border border-blue-100 dark:border-blue-900/30">
-                  <BarChart3 className="w-10 h-10" />
+            <div className="space-y-6">
+              {/* Compact Analytics Header */}
+              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 px-6 py-5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-semibold text-slate-900 dark:text-white tracking-tight">Channel analytics</h2>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                    Your channel got <span className="font-semibold text-slate-900 dark:text-white">{formatViews(stats.totalViews)} views</span> across all published content.
+                  </p>
                 </div>
-                <h2 className="text-2xl font-black text-slate-900 dark:text-white uppercase tracking-tight">Channel Analytics</h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-bold max-w-lg mx-auto">
-                  Your channel got <span className="text-blue-600 font-black">{formatViews(stats.totalViews)} views</span> across all published videos.
-                </p>
+                <div className="flex gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg self-start sm:self-auto">
+                  {(['7D', '28D', '90D'] as const).map(range => (
+                    <button
+                      key={range}
+                      onClick={() => setTimeRange(range)}
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                        timeRange === range
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {range}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              {/* Real Metric Cards (Without Revenue) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Real Metric Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
-                  { label: 'Total Views', value: formatViews(stats.totalViews), change: stats.totalViews > 0 ? '+100%' : '0%', icon: Eye, color: 'blue' },
-                  { label: 'Watch time (hours)', value: (stats.totalViews * 0.04).toFixed(1), change: stats.totalViews > 0 ? 'Active' : '0.0', icon: BarChart3, color: 'indigo' },
-                  { label: 'Followers / Fans', value: stats.followers.toString(), change: '+0', icon: Users, color: 'teal' },
-                  { label: 'Total Interactions', value: (stats.totalLikes + stats.totalComments).toString(), change: `${stats.totalLikes} likes`, icon: Heart, color: 'rose' }
+                  { label: 'Total Views', value: formatViews(stats.totalViews), change: stats.totalViews > 0 ? 'Active' : '0%', icon: Eye },
+                  { label: 'Watch time (hrs)', value: (stats.totalViews * 0.04).toFixed(1), change: stats.totalViews > 0 ? 'Est.' : '0.0', icon: BarChart3 },
+                  { label: 'Subscribers', value: stats.followers.toLocaleString(), change: `${videos.length} videos`, icon: Users },
+                  { label: 'Interactions', value: (stats.totalLikes + stats.totalComments).toLocaleString(), change: `${stats.totalLikes} likes`, icon: Heart }
                 ].map((m, i) => (
-                  <div key={i} className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] p-6 rounded-3xl shadow-xs hover:border-blue-300 dark:hover:border-blue-600 transition-all cursor-pointer group">
-                    <h3 className="text-[10px] font-black uppercase tracking-widest text-slate-400 group-hover:text-blue-500 transition-colors flex items-center justify-between">
+                  <div key={i} className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl">
+                    <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
                       <span>{m.label}</span>
-                      <m.icon className="w-3.5 h-3.5 opacity-60" />
-                    </h3>
+                      <m.icon className="w-4 h-4 text-slate-400" />
+                    </div>
                     <div className="flex items-baseline gap-2 mt-2">
-                      <p className="text-2xl font-black text-slate-900 dark:text-white">{m.value}</p>
-                      <span className="text-[10px] font-bold text-emerald-500">{m.change}</span>
+                      <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">{m.value}</p>
+                      <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">{m.change}</span>
                     </div>
                   </div>
                 ))}
               </div>
 
               {/* Large Real Views Chart */}
-              <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] rounded-[2.5rem] p-6 sm:p-8 shadow-sm space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-widest flex items-center gap-2">
-                      <span>Views Timeline</span>
-                      <span className="text-[10px] font-bold text-blue-600 bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 rounded-full">
-                        {stats.totalViews} total views
-                      </span>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Views timeline
                     </h3>
-                    <p className="text-[11px] text-slate-400 font-medium mt-0.5">Real distribution based on uploaded content activity</p>
-                  </div>
-                  <div className="flex gap-1.5 p-1 bg-slate-100 dark:bg-[#1E293B] rounded-xl self-start sm:self-auto">
-                    {(['7D', '28D', '90D'] as const).map(range => (
-                      <button 
-                        key={range}
-                        onClick={() => setTimeRange(range)}
-                        className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition-all cursor-pointer ${
-                          timeRange === range 
-                            ? 'bg-blue-600 text-white shadow-md' 
-                            : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        {range}
-                      </button>
-                    ))}
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                      Distribution across {videos.length} published uploads ({stats.totalViews.toLocaleString()} total views)
+                    </p>
                   </div>
                 </div>
 
                 <div className="h-72 relative pt-4">
                   {/* Background Grid Lines */}
-                  <div className="absolute inset-0 flex flex-col justify-between pointer-events-none opacity-20 pb-8">
+                  <div className="absolute inset-0 flex flex-col justify-between pointer-events-none opacity-25 pb-8">
                     {[1, 2, 3, 4, 5].map(i => <div key={i} className="border-t border-slate-200 dark:border-slate-700 w-full" />)}
                   </div>
 
                   {stats.totalViews === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-2 relative z-10">
-                      <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 flex items-center justify-center">
-                        <Eye className="w-6 h-6" />
+                      <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center">
+                        <Eye className="w-5 h-5" />
                       </div>
-                      <h4 className="text-xs font-black text-slate-800 dark:text-slate-200">No View Activity in This Period</h4>
-                      <p className="text-[11px] text-slate-400 max-w-xs">
-                        Publish new videos or share your profile to begin gathering real view trends.
+                      <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-200">No view activity in this period</h4>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
+                        Publish new videos or share your channel to start gathering view trends.
                       </p>
                     </div>
                   ) : (
                     <div className="w-full h-full relative">
-                      {/* Real Dynamic SVG Chart */}
-                      <svg 
-                        viewBox={`0 0 ${chartData.width} ${chartData.height}`} 
-                        className="w-full h-full relative z-10 overflow-visible drop-shadow-md"
+                      <svg
+                        viewBox={`0 0 ${chartData.width} ${chartData.height}`}
+                        className="w-full h-full relative z-10 overflow-visible"
                         preserveAspectRatio="none"
                       >
                         <defs>
                           <linearGradient id="realChartGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#065fd4" stopOpacity="0.35" />
+                            <stop offset="0%" stopColor="#065fd4" stopOpacity="0.25" />
                             <stop offset="100%" stopColor="#065fd4" stopOpacity="0.0" />
                           </linearGradient>
                         </defs>
 
-                        {/* Area Fill */}
                         {chartData.areaD && (
                           <path
                             d={chartData.areaD}
@@ -2139,19 +2028,17 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                           />
                         )}
 
-                        {/* Line Path */}
                         {chartData.pathD && (
                           <path
                             d={chartData.pathD}
                             fill="none"
                             stroke="#065fd4"
-                            strokeWidth="3.5"
+                            strokeWidth="2.5"
                             strokeLinecap="round"
                             strokeLinejoin="round"
                           />
                         )}
 
-                        {/* Real Dynamic Data Points */}
                         {chartData.points.map((p, i) => (
                           <g key={i} className="cursor-pointer">
                             <circle
@@ -2169,61 +2056,55 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                         ))}
                       </svg>
 
-                      {/* Hover Tooltip Overlay */}
                       {hoveredPoint && (
-                        <div 
-                          className="absolute z-30 bg-slate-900/95 text-white p-2.5 rounded-xl shadow-xl border border-slate-700 pointer-events-none text-xs transform -translate-x-1/2 -translate-y-full"
-                          style={{ 
-                            left: `${(hoveredPoint.x / chartData.width) * 100}%`, 
+                        <div
+                          className="absolute z-30 bg-slate-900 text-white p-2.5 rounded-lg shadow-lg border border-slate-700 pointer-events-none text-xs transform -translate-x-1/2 -translate-y-full"
+                          style={{
+                            left: `${(hoveredPoint.x / chartData.width) * 100}%`,
                             top: `${(hoveredPoint.y / chartData.height) * 100}%`,
                             marginTop: '-10px'
                           }}
                         >
-                          <p className="text-[10px] text-slate-400 font-bold uppercase">{hoveredPoint.date}</p>
-                          <p className="text-xs font-black text-blue-400">{hoveredPoint.views} views recorded</p>
-                          <p className="text-[9px] text-slate-300 font-medium mt-0.5">Cumulative: {hoveredPoint.cumulativeViews}</p>
+                          <p className="text-[11px] text-slate-400 font-medium">{hoveredPoint.date}</p>
+                          <p className="text-xs font-semibold text-blue-400 tabular-nums">{hoveredPoint.views} views</p>
+                          <p className="text-[11px] text-slate-300 tabular-nums">Cumulative: {hoveredPoint.cumulativeViews}</p>
                         </div>
                       )}
                     </div>
                   )}
 
                   {/* Dates Axis */}
-                  <div className="flex justify-between mt-2 text-[10px] font-black text-slate-400 uppercase tracking-wider px-2">
+                  <div className="flex justify-between mt-2 text-xs text-slate-400 px-2 tabular-nums">
                     {chartData.points.filter((_, idx, arr) => idx === 0 || idx === Math.floor(arr.length / 2) || idx === arr.length - 1).map((p, i) => (
                       <span key={i}>{p.date}</span>
                     ))}
                   </div>
                 </div>
-
-                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] font-bold text-slate-500">
-                  <span>Showing real-time aggregated metrics</span>
-                  <span className="text-blue-600 font-black">{videos.length} videos published</span>
-                </div>
               </div>
 
               {/* Bottom Split: Top Content & Realtime */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] rounded-[2rem] p-6 shadow-xs">
-                  <h3 className="text-xs font-black uppercase tracking-widest text-slate-400 mb-6 flex items-center justify-between">
-                    Top Videos 
-                    <span className="text-[10px] font-bold text-blue-600">Views • Realtime</span>
-                  </h3>
+                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Top videos</h3>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">Views</span>
+                  </div>
                   <div className="space-y-4">
                     {topVideos.length === 0 ? (
-                      <p className="text-xs text-slate-400 text-center py-8 font-medium">No videos published yet</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-8">No videos published yet</p>
                     ) : (
                       topVideos.map((v) => (
-                        <div key={v.videoId} onClick={() => navigate('watch', v.videoId)} className="flex items-center gap-4 group cursor-pointer">
-                          <div className="w-20 aspect-video rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 shrink-0 border border-slate-100 dark:border-slate-800">
-                            <img src={v.thumbnailUrl} alt="" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                        <div key={v.videoId} onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)} className="flex items-center gap-3.5 group cursor-pointer">
+                          <div className="w-20 aspect-video rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 shrink-0 border border-slate-200/70 dark:border-slate-700/70">
+                            <img src={v.thumbnailUrl} alt="" className="w-full h-full object-cover" />
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className="text-xs font-black text-slate-800 dark:text-slate-200 truncate">{v.title}</p>
-                            <div className="flex items-center gap-2 mt-1">
-                              <div className="flex-1 h-1 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                                <div className="h-full bg-blue-500 rounded-full" style={{ width: `${topVideos[0]?.viewsCount ? (v.viewsCount / topVideos[0].viewsCount) * 100 : 0}%` }} />
+                            <p className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate group-hover:text-[#065fd4] transition-colors">{v.title}</p>
+                            <div className="flex items-center gap-2.5 mt-1.5">
+                              <div className="flex-1 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                                <div className="h-full bg-[#065fd4] rounded-full" style={{ width: `${topVideos[0]?.viewsCount ? (v.viewsCount / topVideos[0].viewsCount) * 100 : 0}%` }} />
                               </div>
-                              <span className="text-[10px] font-black text-slate-500 shrink-0">{formatViews(v.viewsCount)}</span>
+                              <span className="text-xs font-medium text-slate-600 dark:text-slate-400 shrink-0 tabular-nums">{formatViews(v.viewsCount)}</span>
                             </div>
                           </div>
                         </div>
@@ -2233,33 +2114,26 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                 </div>
 
                 {/* Realtime Live Updating Section */}
-                <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] rounded-[2rem] p-6 shadow-xs space-y-6">
+                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
                   <div className="flex items-center justify-between">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="relative flex h-2.5 w-2.5">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-                        </span>
-                        <h3 className="text-xs font-black uppercase tracking-widest text-slate-400">Realtime</h3>
+                        <span className="inline-block h-2 w-2 rounded-full bg-emerald-500"></span>
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Realtime</h3>
                       </div>
-                      <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">Updating live</p>
-                    </div>
-                    <div className="px-3 py-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 rounded-full text-[10px] font-black tracking-wider uppercase flex items-center gap-1.5 border border-emerald-200 dark:border-emerald-800/50">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                      Live Sync
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Live channel metrics</p>
                     </div>
                   </div>
-                  
-                  <div className="space-y-6">
+
+                  <div className="space-y-5">
                     <div className="pb-4 border-b border-slate-100 dark:border-slate-800 flex items-baseline justify-between">
                       <div>
-                        <p className="text-3xl font-black text-blue-600">{stats.totalViews.toLocaleString()}</p>
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Total Channel Views</p>
+                        <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">{stats.totalViews.toLocaleString()}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Total channel views</p>
                       </div>
                       <div className="text-right">
-                        <p className="text-base font-black text-slate-900 dark:text-white">{stats.totalLikes.toLocaleString()}</p>
-                        <p className="text-[10px] font-bold text-slate-400">Total Likes</p>
+                        <p className="text-base font-semibold text-slate-900 dark:text-white tabular-nums">{stats.totalLikes.toLocaleString()}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">Total likes</p>
                       </div>
                     </div>
 
@@ -2267,26 +2141,26 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                     <div>
                       <div className="flex items-end justify-between h-20 gap-1 px-1">
                         {Array.from({ length: 24 }).map((_, i) => {
-                          const barHeight = stats.totalViews > 0 
+                          const barHeight = stats.totalViews > 0
                             ? Math.max(10, Math.min(100, Math.round(((stats.totalViews % (i + 3) + 1) / (i + 4)) * 65 + (i >= 18 ? 25 : 10))))
                             : 6;
                           return (
-                            <div 
-                              key={i} 
-                              className="flex-1 bg-blue-100 dark:bg-blue-900/30 rounded-t-sm hover:bg-blue-600 transition-all cursor-pointer group relative"
+                            <div
+                              key={i}
+                              className="flex-1 bg-blue-100 dark:bg-blue-900/40 rounded-t-sm hover:bg-[#065fd4] transition-colors cursor-pointer group relative"
                               style={{ height: `${barHeight}%` }}
                               title={`Interval ${i + 1}/24`}
                             >
-                              <div className="opacity-0 group-hover:opacity-100 absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[9px] font-bold py-0.5 px-1.5 rounded pointer-events-none whitespace-nowrap z-20 shadow-md">
+                              <div className="opacity-0 group-hover:opacity-100 absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-medium py-0.5 px-1.5 rounded pointer-events-none whitespace-nowrap z-20 shadow-md tabular-nums">
                                 {stats.totalViews > 0 ? `${Math.round((stats.totalViews / 24) * (barHeight / 100))} views` : '0 views'}
                               </div>
                             </div>
                           );
                         })}
                       </div>
-                      <div className="flex justify-between text-[8px] font-black text-slate-400 uppercase tracking-tighter mt-2">
+                      <div className="flex justify-between text-xs text-slate-400 mt-2">
                         <span>48 hours ago</span>
-                        <span className="text-emerald-500 font-bold flex items-center gap-1">● Now (Live)</span>
+                        <span className="text-emerald-600 dark:text-emerald-400 font-medium">Now</span>
                       </div>
                     </div>
                   </div>
@@ -2335,34 +2209,34 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
 
             return (
               <div className="space-y-6 animate-in fade-in duration-300">
-                
+
                 {/* Header Card */}
-                <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] p-5 sm:p-6 rounded-3xl shadow-xs space-y-4">
+                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 sm:p-6 rounded-xl space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-lg font-black text-slate-900 dark:text-white">Channel Comments & Community</h2>
-                        <span className="px-2.5 py-0.5 bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 rounded-full text-[11px] font-black">
+                      <div className="flex items-center gap-2.5">
+                        <h2 className="text-lg font-semibold text-slate-900 dark:text-white tracking-tight">Comments</h2>
+                        <span className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-md text-xs font-medium tabular-nums">
                           {topLevelComments.length}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-1">
-                        View all comments, see your channel owner replies, and respond to viewers.
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        Read viewer comments, track owner replies, and respond directly.
                       </p>
                     </div>
 
                     <button
                       onClick={loadStudioComments}
                       disabled={loadingComments}
-                      className="px-4 py-2 bg-slate-100 dark:bg-[#1E293B] hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl flex items-center gap-2 transition-all cursor-pointer w-fit self-start sm:self-auto"
+                      className="px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg flex items-center gap-2 transition-colors cursor-pointer w-fit self-start sm:self-auto"
                     >
-                      <MessageSquare className="w-3.5 h-3.5 text-blue-500" />
-                      <span>{loadingComments ? 'Refreshing...' : 'Refresh Comments'}</span>
+                      <MessageSquare className="w-3.5 h-3.5 text-[#065fd4]" />
+                      <span>{loadingComments ? 'Refreshing...' : 'Refresh'}</span>
                     </button>
                   </div>
 
-                  {/* Filter Tabs: All / Replied by you / Unreplied */}
-                  <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800">
+                  {/* Filter Tabs: All / Replied / Unreplied */}
+                  <div className="flex items-center gap-2 flex-wrap pt-3 border-t border-slate-100 dark:border-slate-800">
                     {[
                       { id: 'all', label: isHindi ? `सभी (${topLevelComments.length})` : `All (${topLevelComments.length})` },
                       { id: 'replied', label: isHindi ? `रिप्लाई किए गए (${repliedComments.length})` : `Replied (${repliedComments.length})` },
@@ -2372,10 +2246,10 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                         key={tab.id}
                         type="button"
                         onClick={() => setCommentFilter(tab.id as 'all' | 'replied' | 'unreplied')}
-                        className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer tabular-nums ${
                           commentFilter === tab.id
-                            ? 'bg-blue-600 text-white shadow-xs'
-                            : 'bg-slate-100 dark:bg-[#1E293B] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
+                            ? 'bg-[#065fd4] text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                         }`}
                       >
                         {tab.label}
@@ -2387,29 +2261,29 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                 {/* Comments List */}
                 {loadingComments ? (
                   <div className="py-20 flex flex-col items-center justify-center gap-3">
-                    <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
-                    <div className="text-xs font-bold text-slate-400">Loading channel comments...</div>
+                    <Loader2 className="w-7 h-7 text-[#065fd4] animate-spin" />
+                    <div className="text-xs font-medium text-slate-500">Loading channel comments...</div>
                   </div>
                 ) : visibleComments.length === 0 ? (
-                  <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] rounded-3xl p-12 text-center flex flex-col items-center justify-center">
-                    <div className="w-16 h-16 rounded-2xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center mb-4">
-                      <MessageSquare className="w-8 h-8" />
+                  <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-12 text-center flex flex-col items-center justify-center">
+                    <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center mb-3">
+                      <MessageSquare className="w-6 h-6" />
                     </div>
-                    <h3 className="text-base font-black text-slate-900 dark:text-white">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
                       {commentFilter === 'replied'
                         ? 'No replied comments yet'
                         : commentFilter === 'unreplied'
                           ? 'No unreplied comments'
                           : 'No comments yet'}
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mt-1.5 font-medium leading-relaxed">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mt-1 leading-relaxed">
                       {commentFilter === 'replied'
                         ? 'Comments you reply to as the channel owner will appear here along with your replies.'
-                        : 'When viewers watch and comment on your videos or shorts, you will be able to read and reply to them right here!'}
+                        : 'When viewers comment on your videos or clips, you can read and reply to them here.'}
                     </p>
                   </div>
                 ) : (
-                  <div className="space-y-4">
+                  <div className="space-y-3">
                     {visibleComments.map((comment) => {
                       const isReplying = activeReplyBoxId === comment.commentId;
                       const isSubmitting = submittingReplyId === comment.commentId;
@@ -2419,7 +2293,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                       return (
                         <div
                           key={comment.commentId}
-                          className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] p-5 rounded-2xl shadow-xs transition-all hover:border-blue-300 dark:hover:border-blue-700 space-y-3"
+                          className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl transition-colors hover:border-slate-300 dark:hover:border-slate-700 space-y-3"
                         >
                           {/* Top: User info + Video info */}
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -2432,59 +2306,59 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                               />
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                  <span className="text-sm font-medium text-slate-900 dark:text-white truncate">
                                     {comment.displayName || comment.username}
                                   </span>
                                   {comment.uid === studioUid && (
-                                    <span className="px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[9px] font-black uppercase tracking-wider">
-                                      Channel Owner
+                                    <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-[#065fd4] dark:text-blue-300 text-[10px] font-medium">
+                                      Channel owner
                                     </span>
                                   )}
                                   {ownerReplied && (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium">
                                       <CheckCircle2 className="w-3 h-3" />
                                       <span>Replied</span>
                                     </span>
                                   )}
                                 </div>
-                                <span className="text-[11px] text-slate-400 font-semibold">
+                                <span className="text-xs text-slate-500 dark:text-slate-400">
                                   @{comment.username} • {formatTimeAgo(comment.createdAt)}
                                 </span>
                                 {comment.status === 'pending' && (
-                                  <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                                  <span className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
                                     Held for review
                                   </span>
                                 )}
                               </div>
                             </div>
 
-                            {/* Video source badge */}
-                            <div 
+                            {/* Video source link */}
+                            <div
                               onClick={() => navigate(comment.isShort ? 'shorts' : 'watch', comment.videoId)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg text-xs font-bold cursor-pointer transition-colors max-w-xs truncate"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-medium cursor-pointer transition-colors max-w-xs truncate"
                               title={`Watch "${comment.videoTitle}"`}
                             >
-                              <VideoIcon className="w-3.5 h-3.5 shrink-0" />
+                              <VideoIcon className="w-3.5 h-3.5 shrink-0 text-slate-500" />
                               <span className="truncate">{comment.videoTitle}</span>
                             </div>
                           </div>
 
                           {/* Comment text */}
-                          <p className="text-xs md:text-sm text-slate-800 dark:text-slate-200 font-medium leading-relaxed pl-1">
+                          <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
                             {comment.text}
                           </p>
 
-                          {/* Existing Replies (highlighted channel owner replies + other replies) */}
+                          {/* Existing Replies */}
                           {replies.length > 0 && (
-                            <div className="ml-2 sm:ml-4 pl-3.5 border-l-2 border-blue-200 dark:border-blue-800/70 space-y-2.5 pt-1">
+                            <div className="ml-2 sm:ml-4 pl-3.5 border-l-2 border-slate-200 dark:border-slate-700 space-y-2.5 pt-1">
                               {replies.map((reply) => {
                                 const isOwner = reply.uid === studioUid;
                                 return (
                                   <div
                                     key={reply.commentId}
-                                    className={`p-3 rounded-xl border ${
+                                    className={`p-3 rounded-lg border ${
                                       isOwner
-                                        ? 'bg-blue-50/70 dark:bg-blue-950/25 border-blue-200/80 dark:border-blue-800/60'
+                                        ? 'bg-blue-50/50 dark:bg-blue-950/20 border-blue-200/70 dark:border-blue-800/50'
                                         : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-800'
                                     }`}
                                   >
@@ -2496,15 +2370,15 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                                           fallbackDisplayName={reply.displayName || reply.username}
                                           size="xs"
                                         />
-                                        <span className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                                        <span className="text-xs font-medium text-slate-900 dark:text-white truncate">
                                           {reply.displayName || reply.username}
                                         </span>
                                         {isOwner && (
-                                          <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[9px] font-black uppercase tracking-wider shrink-0">
-                                            Channel Owner
+                                          <span className="px-1.5 py-0.5 rounded bg-[#065fd4] text-white text-[10px] font-medium shrink-0">
+                                            Owner
                                           </span>
                                         )}
-                                        <span className="text-[10px] text-slate-400 font-semibold shrink-0">
+                                        <span className="text-xs text-slate-400 shrink-0">
                                           {formatTimeAgo(reply.createdAt)}
                                         </span>
                                       </div>
@@ -2512,14 +2386,14 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                                       {!isAdminInspect && (
                                         <button
                                           onClick={() => handleDeleteComment(reply.videoId, reply.commentId)}
-                                          className="p-1 text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer shrink-0"
+                                          className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer shrink-0"
                                           title="Delete reply"
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />
                                         </button>
                                       )}
                                     </div>
-                                    <p className="text-xs text-slate-700 dark:text-slate-200 font-medium leading-relaxed mt-1.5 pl-8 break-words">
+                                    <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed mt-1.5 pl-8 break-words">
                                       {reply.text}
                                     </p>
                                   </div>
@@ -2536,22 +2410,22 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleApproveComment(comment.videoId, comment.commentId)}
-                                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 cursor-pointer"
                                   >
                                     Approve
                                   </button>
                                 )}
                                 <button
                                   onClick={() => setActiveReplyBoxId(isReplying ? null : comment.commentId)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-600 dark:text-blue-400 text-xs font-bold transition-colors cursor-pointer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors cursor-pointer"
                                 >
-                                  <Reply className="w-3.5 h-3.5" />
+                                  <Reply className="w-3.5 h-3.5 text-[#065fd4]" />
                                   <span>
                                     {isReplying
-                                      ? 'Cancel Reply'
+                                      ? 'Cancel reply'
                                       : ownerReplied
-                                        ? 'Reply Again'
-                                        : 'Reply to Viewer'}
+                                        ? 'Reply again'
+                                        : 'Reply'}
                                   </span>
                                 </button>
                               </div>
@@ -2568,10 +2442,10 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
 
                           {/* Expandable Reply Form Box */}
                           {isReplying && (
-                            <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-[#334155] space-y-2 bg-slate-50 dark:bg-slate-900/40 p-3.5 rounded-xl animate-in slide-in-from-top-2">
-                              <div className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300">
-                                <CornerDownRight className="w-3.5 h-3.5 text-blue-500" />
-                                <span>Replying as channel owner: <strong>{currentUserProfile?.displayName}</strong></span>
+                            <div className="mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800 space-y-2.5 bg-slate-50 dark:bg-slate-900/40 p-3.5 rounded-lg animate-in slide-in-from-top-2">
+                              <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                                <CornerDownRight className="w-3.5 h-3.5 text-[#065fd4]" />
+                                <span>Replying as <strong className="font-medium text-slate-900 dark:text-white">{currentUserProfile?.displayName}</strong></span>
                               </div>
 
                               <textarea
@@ -2583,29 +2457,29 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                                     handleSendReply(comment);
                                   }
                                 }}
-                                placeholder="Write a helpful reply to your viewer... (Press Enter to send)"
+                                placeholder="Write a reply... (Press Enter to send)"
                                 rows={2}
-                                className="w-full px-3 py-2 text-xs bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#334155] rounded-xl focus:outline-none focus:border-blue-500 text-slate-900 dark:text-white resize-none"
+                                className="w-full px-3 py-2 text-xs bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#065fd4] text-slate-900 dark:text-white resize-none"
                               />
 
                               <div className="flex items-center justify-end gap-2">
                                 <button
                                   onClick={() => setActiveReplyBoxId(null)}
-                                  className="px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                                  className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
                                 >
                                   Cancel
                                 </button>
                                 <button
                                   onClick={() => handleSendReply(comment)}
                                   disabled={isSubmitting || !(replyTextMap[comment.commentId] || '').trim()}
-                                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                                  className="px-3.5 py-1.5 bg-[#065fd4] hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors"
                                 >
                                   {isSubmitting ? (
                                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                   ) : (
                                     <Send className="w-3.5 h-3.5" />
                                   )}
-                                  <span>Send Reply</span>
+                                  <span>Send reply</span>
                                 </button>
                               </div>
                             </div>
@@ -2623,74 +2497,73 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
           {/* EARN & MONETIZATION TAB VIEW (Only for Monetized Creators) */}
           {activeTab === 'earn' && isUserMonetized && (
             <div className="space-y-6 animate-in fade-in duration-300">
-              
+
               {/* Earnings & Wallet Metrics 5-Column Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] p-5 rounded-2xl shadow-xs space-y-2">
-                  <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Total Paid Earnings</span>
-                    <DollarSign className="w-4 h-4 stroke-[2.5]" />
+                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <span>Paid earnings</span>
+                    <DollarSign className="w-4 h-4 text-emerald-600" />
                   </div>
-                  <p className="text-2xl font-black text-slate-900 dark:text-white">
+                  <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
                     ₹{videos.filter(v => v.isPaid).reduce((acc, curr) => acc + (curr.paidEarnings || 0), 0).toFixed(2)}
                   </p>
-                  <p className="text-[10px] font-bold text-slate-400">Lifetime revenue from video unlocks</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Lifetime revenue</p>
                 </div>
 
-                <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] p-5 rounded-2xl shadow-xs space-y-2">
-                  <div className="flex items-center justify-between text-blue-600 dark:text-blue-400">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Total Video Unlocks</span>
-                    <Users className="w-4 h-4" />
+                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <span>Video unlocks</span>
+                    <Users className="w-4 h-4 text-blue-600" />
                   </div>
-                  <p className="text-2xl font-black text-slate-900 dark:text-white">
+                  <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
                     {videos.filter(v => v.isPaid).reduce((acc, curr) => acc + (curr.paidSalesCount || 0), 0)}
                   </p>
-                  <p className="text-[10px] font-bold text-slate-400">Viewer purchases completed</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Completed purchases</p>
                 </div>
 
-                <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] p-5 rounded-2xl shadow-xs space-y-2">
-                  <div className="flex items-center justify-between text-purple-600 dark:text-purple-400">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Paid Videos Online</span>
-                    <Film className="w-4 h-4" />
+                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <span>Paid videos</span>
+                    <Film className="w-4 h-4 text-purple-600" />
                   </div>
-                  <p className="text-2xl font-black text-slate-900 dark:text-white">
+                  <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
                     {videos.filter(v => v.isPaid).length}
                   </p>
-                  <p className="text-[10px] font-bold text-slate-400">Videos generating paid revenue</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Active premium uploads</p>
                 </div>
 
-                <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] p-5 rounded-2xl shadow-xs space-y-2">
-                  <div className="flex items-center justify-between text-amber-600 dark:text-amber-400">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Main Wallet</span>
-                    <Wallet className="w-4 h-4" />
+                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <span>Main wallet</span>
+                    <Wallet className="w-4 h-4 text-amber-600" />
                   </div>
-                  <p className="text-2xl font-black text-slate-900 dark:text-white">
+                  <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
                     ₹{(studioProfile?.walletBalance || 0).toFixed(2)}
                   </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Available balance</p>
                 </div>
 
-                <div className="bg-white dark:bg-[#111827] border border-amber-500/30 p-5 rounded-2xl shadow-xs space-y-2 relative overflow-hidden">
-                  <div className="flex items-center justify-between text-amber-500">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                      <Gift className="w-3.5 h-3.5" />
-                      <span>Bonus Money</span>
-                    </span>
-                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">Reward</span>
+                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <span>Bonus balance</span>
+                    <Gift className="w-4 h-4 text-amber-500" />
                   </div>
-                  <p className="text-2xl font-black text-slate-900 dark:text-white font-mono">
+                  <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
                     ₹{(studioProfile?.bonusBalance || 0).toFixed(2)}
                   </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Creator rewards</p>
                 </div>
               </div>
 
               {/* Paid Videos Breakdown Section */}
-              <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] rounded-3xl p-6 shadow-xs space-y-4">
+              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
                 <div className="flex items-center justify-between gap-4 flex-wrap pb-3 border-b border-slate-100 dark:border-slate-800">
                   <div>
-                    <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">
-                      {isAdminInspect ? 'Creator Paid Videos & Performance' : 'Your Paid Videos & Performance'}
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {isAdminInspect ? 'Creator paid videos' : 'Paid videos'}
                     </h3>
-                    <p className="text-xs text-slate-500 font-medium">Individual earnings per monetized video</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Earnings breakdown per monetized upload</p>
                   </div>
 
                   {!isAdminInspect && (
@@ -2700,24 +2573,24 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                         setIsPaid(true);
                         setPublishModalOpen(true);
                       }}
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl shadow-xs flex items-center gap-2 cursor-pointer transition-all active:scale-95"
+                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
-                      <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                      <span>Upload New Paid Video</span>
+                      <Plus className="w-4 h-4" />
+                      <span>Upload paid video</span>
                     </button>
                   )}
                 </div>
 
                 {videos.filter(v => v.isPaid).length === 0 ? (
-                  <div className="py-12 text-center space-y-3">
-                    <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 flex items-center justify-center mx-auto">
-                      <Lock className="w-6 h-6" />
+                  <div className="py-10 text-center space-y-3">
+                    <div className="w-11 h-11 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 flex items-center justify-center mx-auto">
+                      <Lock className="w-5 h-5" />
                     </div>
-                    <h4 className="text-sm font-black text-slate-900 dark:text-white">No Paid Videos Created Yet</h4>
-                    <p className="text-xs text-slate-500 max-w-md mx-auto font-medium">
+                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white">No paid videos created yet</h4>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
                       {isAdminInspect
                         ? 'This monetized creator has not uploaded any paid videos yet.'
-                        : 'You are an approved monetized creator! Start charging for premium video content to earn revenue from your channel fans.'}
+                        : 'Start charging for premium video content to earn revenue directly from viewers.'}
                     </p>
                     {!isAdminInspect && (
                       <button
@@ -2726,9 +2599,9 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                           setIsPaid(true);
                           setPublishModalOpen(true);
                         }}
-                        className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md cursor-pointer"
+                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs rounded-lg cursor-pointer"
                       >
-                        Make Your First Paid Video
+                        Create paid video
                       </button>
                     )}
                   </div>
@@ -2736,11 +2609,11 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead>
-                        <tr className="bg-slate-50 dark:bg-slate-900/50 text-[10px] font-black uppercase text-slate-400 border-b border-slate-100 dark:border-slate-800">
+                        <tr className="bg-slate-50/70 dark:bg-slate-900/40 text-xs font-medium text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                           <th className="p-3">Video</th>
                           <th className="p-3">Price</th>
-                          <th className="p-3">Unlocks / Sales</th>
-                          <th className="p-3">Total Earned</th>
+                          <th className="p-3">Unlocks</th>
+                          <th className="p-3">Earned</th>
                           <th className="p-3 text-right">Actions</th>
                         </tr>
                       </thead>
@@ -2749,41 +2622,41 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                           <tr key={v.videoId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
                             <td className="p-3">
                               <div className="flex items-center gap-3">
-                                <div className="w-14 aspect-video rounded-lg overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0">
-                                  <img src={v.thumbnailUrl} className="w-full h-full object-cover" />
+                                <div className="w-16 aspect-video rounded-lg overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0">
+                                  <img src={v.thumbnailUrl} alt="" className="w-full h-full object-cover" />
                                 </div>
                                 <div className="min-w-0 max-w-xs">
-                                  <p className="font-bold text-slate-900 dark:text-white truncate">{v.title}</p>
-                                  <p className="text-[10px] text-slate-500">{v.category} • {formatTimeAgo(v.createdAt)}</p>
+                                  <p className="text-sm font-medium text-slate-900 dark:text-white truncate">{v.title}</p>
+                                  <p className="text-xs text-slate-500 dark:text-slate-400">{v.category} • {formatTimeAgo(v.createdAt)}</p>
                                 </div>
                               </div>
                             </td>
                             <td className="p-3">
-                              <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 text-xs">
+                              <span className="font-semibold text-emerald-600 dark:text-emerald-400 text-xs tabular-nums">
                                 ₹{(v.price || 0).toFixed(2)}
                               </span>
                             </td>
-                            <td className="p-3 font-bold text-slate-700 dark:text-slate-300">
+                            <td className="p-3 font-medium text-slate-700 dark:text-slate-300 tabular-nums">
                               {v.paidSalesCount || 0} unlocks
                             </td>
                             <td className="p-3">
-                              <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 text-sm">
+                              <span className="font-semibold text-emerald-600 dark:text-emerald-400 text-sm tabular-nums">
                                 ₹{(v.paidEarnings || 0).toFixed(2)}
                               </span>
                             </td>
                             <td className="p-3 text-right space-x-1.5">
                               <button
                                 onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
-                                className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 rounded-lg text-[10px] font-bold cursor-pointer"
+                                className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-medium cursor-pointer"
                               >
                                 View
                               </button>
                               {!isAdminInspect && (
                                 <button
                                   onClick={() => handleEditClick(v)}
-                                  className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg text-[10px] font-bold cursor-pointer"
+                                  className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg text-xs font-medium cursor-pointer"
                                 >
-                                  Edit Price
+                                  Edit price
                                 </button>
                               )}
                             </td>
@@ -2796,12 +2669,12 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
               </div>
 
               {/* Recent Unlocks / Purchases Log */}
-              <div className="bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-[#334155] rounded-3xl p-6 shadow-xs space-y-4">
+              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-                  <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">
-                    Recent Viewer Unlocks & Direct Payments
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Recent transactions
                   </h3>
-                  <span className="text-xs text-slate-400 font-bold">{creatorPurchases.length} total transactions</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{creatorPurchases.length} total</span>
                 </div>
 
                 {loadingPurchases ? (
@@ -2810,39 +2683,39 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                     <span>Loading transactions...</span>
                   </div>
                 ) : creatorPurchases.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-slate-400 font-medium">
-                    No video purchases yet. As soon as viewers unlock your videos, receipt logs will appear here.
+                  <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                    No video purchases yet. Unlocks from viewers will appear here.
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead>
-                        <tr className="bg-slate-50 dark:bg-slate-900/50 text-[10px] font-black uppercase text-slate-400 border-b border-slate-100 dark:border-slate-800">
+                        <tr className="bg-slate-50/70 dark:bg-slate-900/40 text-xs font-medium text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                           <th className="p-3">Viewer</th>
-                          <th className="p-3">Video Unlocked</th>
-                          <th className="p-3">Payment Method</th>
-                          <th className="p-3">Amount Credited</th>
+                          <th className="p-3">Video</th>
+                          <th className="p-3">Method</th>
+                          <th className="p-3">Amount</th>
                           <th className="p-3 text-right">Date</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {creatorPurchases.slice(0, 15).map((p) => (
                           <tr key={p.purchaseId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                            <td className="p-3 font-bold text-slate-900 dark:text-white">
+                            <td className="p-3 font-medium text-slate-900 dark:text-white">
                               @{p.username}
                             </td>
-                            <td className="p-3 font-medium text-slate-700 dark:text-slate-300 max-w-xs truncate">
+                            <td className="p-3 text-slate-700 dark:text-slate-300 max-w-xs truncate">
                               {p.videoTitle}
                             </td>
                             <td className="p-3">
-                              <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-300">
+                              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-medium">
                                 {p.paidWith === 'bonus' ? 'Bonus Money' : p.paidWith === 'hybrid' ? 'Wallet + Bonus' : 'Wallet Balance'}
                               </span>
                             </td>
-                            <td className="p-3 font-mono font-black text-emerald-600 dark:text-emerald-400">
+                            <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
                               +₹{p.amount.toFixed(2)}
                             </td>
-                            <td className="p-3 text-right text-slate-400 text-[11px]">
+                            <td className="p-3 text-right text-slate-500 dark:text-slate-400 text-xs">
                               {formatTimeAgo(p.createdAt)}
                             </td>
                           </tr>
@@ -3847,9 +3720,9 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
         />
       )}
 
-      {/* MOBILE BOTTOM NAVIGATION (YouTube Studio Mobile Style) */}
+      {/* MOBILE BOTTOM NAVIGATION */}
       {!isAdminInspect && (
-        <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#121215]/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800/90 px-2 py-1.5 flex items-center justify-around shadow-lg">
+        <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex items-center justify-around">
           {[
             { id: 'dashboard', label: isHindi ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard },
             { id: 'content', label: isHindi ? 'कंटेंट' : 'Content', icon: Play, badge: videos.length },
@@ -3866,24 +3739,21 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                   setActiveTab(tab.id as any);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`flex-1 py-1 px-1 flex flex-col items-center justify-center gap-0.5 rounded-xl transition-all cursor-pointer relative ${
+                className={`flex-1 py-1 px-1 flex flex-col items-center justify-center gap-0.5 rounded-lg transition-colors cursor-pointer relative ${
                   isActive
-                    ? 'text-[#2563EB] dark:text-blue-400 font-black'
-                    : 'text-slate-500 dark:text-slate-400 font-semibold hover:text-slate-800'
+                    ? 'text-[#065fd4] dark:text-blue-400 font-semibold'
+                    : 'text-slate-500 dark:text-slate-400 font-medium hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <div className="relative">
-                  <Icon className={`w-5 h-5 ${isActive ? (tab.id === 'content' ? 'fill-current' : '') : ''}`} />
+                  <Icon className={`w-5 h-5 ${isActive && tab.id === 'content' ? 'fill-current' : ''}`} />
                   {typeof tab.badge === 'number' && tab.badge > 0 && (
-                    <span className="absolute -top-1 -right-2 px-1 py-0.2 bg-blue-600 text-white text-[8px] font-black rounded-full min-w-[14px] text-center">
+                    <span className="absolute -top-1 -right-2 px-1 bg-[#065fd4] text-white text-[9px] font-semibold rounded-full min-w-[14px] text-center tabular-nums">
                       {tab.badge > 99 ? '99+' : tab.badge}
                     </span>
                   )}
                 </div>
                 <span className="text-[10px] leading-tight truncate">{tab.label}</span>
-                {isActive && (
-                  <div className="w-4 h-0.5 bg-[#2563EB] dark:bg-blue-400 rounded-full mt-0.5" />
-                )}
               </button>
             );
           })}

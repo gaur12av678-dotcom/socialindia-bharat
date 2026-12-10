@@ -26,6 +26,8 @@ import {
   saveCustomGifsAsync,
   createCustomGifFromFile,
   getSvgDataUri,
+  getStickerItemSrc,
+  getStickerPackIconSrc,
 } from './ChatStickersAndGifs';
 
 export type ChatTrayTab = 'emoji' | 'sticker' | 'gif';
@@ -659,7 +661,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                         className="aspect-square rounded-2xl p-1.5 hover:bg-slate-100 dark:hover:bg-[#25252a] active:scale-90 transition-all cursor-pointer flex items-center justify-center"
                       >
                         <img
-                          src={getSvgDataUri(st.svg)}
+                          src={getStickerItemSrc(st)}
                           alt={st.label}
                           className="w-full h-full object-contain pointer-events-none"
                         />
@@ -700,7 +702,7 @@ export const ChatTray: React.FC<ChatTrayProps> = ({
                   title={isHindi ? pack.hindiName : pack.name}
                 >
                   <img
-                    src={getSvgDataUri(pack.iconSvg)}
+                    src={getStickerPackIconSrc(pack)}
                     alt={pack.name}
                     className="w-6 h-6 object-contain"
                   />

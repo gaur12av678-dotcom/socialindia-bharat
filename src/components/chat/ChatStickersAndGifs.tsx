@@ -4,14 +4,16 @@ export interface StickerItem {
   id: string;
   label: string;
   keywords: string[];
-  svg: string;
+  svg?: string;
+  imageUrl?: string;
 }
 
 export interface StickerPack {
   id: string;
   name: string;
   hindiName: string;
-  iconSvg: string;
+  iconSvg?: string;
+  iconUrl?: string;
   stickers: StickerItem[];
 }
 
@@ -327,6 +329,98 @@ const HARMONIUM_PARROT_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
 
 export const STICKER_PACKS: StickerPack[] = [
   {
+    id: 'cute_cat',
+    name: 'Cute cat',
+    hindiName: 'Cute cat',
+    iconUrl: '/stickers/cute-cat/cat_happy_closeup.png',
+    stickers: [
+      {
+        id: 'cat_shark_pacifier',
+        label: 'Shark Pacifier',
+        keywords: ['cat', 'cute', 'shark', 'baby', 'pacifier', 'grumpy'],
+        imageUrl: '/stickers/cute-cat/cat_shark_pacifier.png',
+      },
+      {
+        id: 'cat_angry_bow',
+        label: 'Angry Bow',
+        keywords: ['cat', 'cute', 'angry', 'mad', 'bow', 'hmph'],
+        imageUrl: '/stickers/cute-cat/cat_angry_bow.png',
+      },
+      {
+        id: 'cat_shark_grumpy',
+        label: 'Shark Hoodie',
+        keywords: ['cat', 'cute', 'shark', 'hoodie', 'grumpy'],
+        imageUrl: '/stickers/cute-cat/cat_shark_grumpy.png',
+      },
+      {
+        id: 'cat_wink_flower',
+        label: 'Wink Flower',
+        keywords: ['cat', 'cute', 'wink', 'flower', 'tongue', 'blush'],
+        imageUrl: '/stickers/cute-cat/cat_wink_flower.png',
+      },
+      {
+        id: 'cat_happy_closeup',
+        label: 'Boop Smile',
+        keywords: ['cat', 'cute', 'smile', 'happy', 'nose', 'boop'],
+        imageUrl: '/stickers/cute-cat/cat_happy_closeup.png',
+      },
+      {
+        id: 'cat_matcha_bow',
+        label: 'Matcha Love',
+        keywords: ['cat', 'cute', 'matcha', 'tea', 'drink', 'bow', 'love'],
+        imageUrl: '/stickers/cute-cat/cat_matcha_bow.png',
+      },
+      {
+        id: 'cat_tulips_glasses',
+        label: 'Tulips & Glasses',
+        keywords: ['cat', 'cute', 'flowers', 'tulips', 'glasses', 'gift', 'ice cream'],
+        imageUrl: '/stickers/cute-cat/cat_tulips_glasses.png',
+      },
+      {
+        id: 'cat_reading_glasses',
+        label: 'Reading',
+        keywords: ['cat', 'cute', 'glasses', 'read', 'paper', 'serious', 'what'],
+        imageUrl: '/stickers/cute-cat/cat_reading_glasses.png',
+      },
+      {
+        id: 'cat_pink_whiskers',
+        label: 'Pink Whiskers',
+        keywords: ['cat', 'cute', 'whiskers', 'bow', 'stare', 'pink'],
+        imageUrl: '/stickers/cute-cat/cat_pink_whiskers.png',
+      },
+      {
+        id: 'cat_standing_bow',
+        label: 'Standing Kitten',
+        keywords: ['cat', 'cute', 'kitten', 'stand', 'bow', 'please'],
+        imageUrl: '/stickers/cute-cat/cat_standing_bow.png',
+      },
+      {
+        id: 'cat_cool_shades',
+        label: 'Cool Shades',
+        keywords: ['cat', 'cute', 'cool', 'sunglasses', 'swag'],
+        imageUrl: '/stickers/cute-cat/cat_cool_shades.png',
+      },
+      {
+        id: 'cat_crying_phone',
+        label: 'Crying Cat',
+        keywords: ['cat', 'cute', 'cry', 'sad', 'phone', 'tears'],
+        imageUrl: '/stickers/cute-cat/cat_crying_phone.png',
+      },
+      {
+        id: 'cat_giggle_bow',
+        label: 'Giggle Bow',
+        keywords: ['cat', 'cute', 'laugh', 'giggle', 'shy', 'bow', 'hehe'],
+        imageUrl: '/stickers/cute-cat/cat_giggle_bow.png',
+      },
+      {
+        id: 'cat_headphones_sing',
+        label: 'Music Vibes',
+        keywords: ['cat', 'cute', 'headphones', 'music', 'sing', 'scream', 'party'],
+        imageUrl: '/stickers/cute-cat/cat_headphones_sing.png',
+      },
+    ],
+  },
+  {
     id: 'bharat_mascots',
     name: 'Bharat Friends',
     hindiName: 'भारत फ्रेंड्स',
@@ -507,11 +601,21 @@ STICKER_PACKS.forEach((pack) => {
 const GIF_LOOKUP = new Map<string, GifItem>();
 GIF_LIBRARY.forEach((g) => GIF_LOOKUP.set(g.id, g));
 
+export function getStickerItemSrc(item: StickerItem): string {
+  if (item.imageUrl) return item.imageUrl;
+  return item.svg ? svgToDataUri(item.svg) : '';
+}
+
+export function getStickerPackIconSrc(pack: StickerPack): string {
+  if (pack.iconUrl) return pack.iconUrl;
+  return pack.iconSvg ? svgToDataUri(pack.iconSvg) : '';
+}
+
 export function getStickerDataUri(stickerIdOrUrl: string): string {
   if (stickerIdOrUrl.startsWith('sticker://')) {
     const id = stickerIdOrUrl.replace('sticker://', '');
     const found = STICKER_LOOKUP.get(id);
-    if (found) return svgToDataUri(found.svg);
+    if (found) return getStickerItemSrc(found);
   }
   return stickerIdOrUrl;
 }
@@ -913,7 +1017,7 @@ export const StickerGraphic: React.FC<{ mediaUrl: string; className?: string }> 
     if (found) {
       return (
         <img
-          src={svgToDataUri(found.svg)}
+          src={getStickerItemSrc(found)}
           alt={found.label}
           className={`${className} object-contain select-none`}
           draggable={false}
