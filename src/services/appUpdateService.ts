@@ -73,8 +73,9 @@ function normalizeManifest(raw: unknown): AndroidAppUpdateConfig | null {
   const apkUrl =
     apkUrlRaw && /^https?:\/\//i.test(apkUrlRaw) ? apkUrlRaw : DEFAULT_RELEASE_APK_URL;
 
-  const releaseNotes =
+  const rawReleaseNotes =
     typeof obj.releaseNotes === 'string' ? obj.releaseNotes.trim() : '';
+  const releaseNotes = sanitizeReleaseNotes(rawReleaseNotes);
 
   return {
     enabled: obj.enabled !== false,
@@ -86,6 +87,17 @@ function normalizeManifest(raw: unknown): AndroidAppUpdateConfig | null {
     apkUrl,
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : undefined,
   };
+}
+
+function sanitizeReleaseNotes(notes: string): string {
+  if (!notes) return '';
+  return notes
+    .replace(/youtube[\s-]*style/gi, 'smooth')
+    .replace(/like\s+youtube/gi, 'smoothly')
+    .replace(/youtube\s*jaisa/gi, 'behtar')
+    .replace(/youtube/gi, 'SocialIndia')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 // Register global receiver for native MainActivity.java GitHub release checks
@@ -205,7 +217,7 @@ export async function fetchLatestApkReleaseInfo(): Promise<AndroidAppUpdateConfi
     latestVersionName: '2.0.0',
     minSupportedVersionCode: 1,
     forceUpdate: false,
-    releaseNotes: 'Performance improvements, YouTube-style offline playback, and stability fixes.',
+    releaseNotes: 'Performance improvements, smooth offline playback, and stability fixes.',
     apkUrl: customApkUrl || DEFAULT_RELEASE_APK_URL,
   };
 
@@ -227,10 +239,11 @@ export async function fetchLatestApkReleaseInfo(): Promise<AndroidAppUpdateConfi
       adminUpdate.minSupportedVersionCode
     );
     if (adminUpdate.latestVersionCode >= best.latestVersionCode) {
-      if (adminUpdate.releaseNotes) best.releaseNotes = adminUpdate.releaseNotes;
+      if (adminUpdate.releaseNotes) best.releaseNotes = sanitizeReleaseNotes(adminUpdate.releaseNotes);
       if (adminUpdate.apkUrl) best.apkUrl = adminUpdate.apkUrl;
     }
   }
+  best.releaseNotes = sanitizeReleaseNotes(best.releaseNotes);
 
   if (customApkUrl && (!adminUpdate || !adminUpdate.apkUrl)) {
     best.apkUrl = customApkUrl;

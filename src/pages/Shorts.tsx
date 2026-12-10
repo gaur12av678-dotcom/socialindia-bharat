@@ -19,6 +19,7 @@ import {
   getOptimizedVideoStreamUrl,
   markCloudinaryTransformFailed,
   STOP_ALL_MEDIA_EVENT,
+  stopAllMediaPlayback,
 } from '../utils/videoUtils';
 import { isUserVerified } from '../utils/userUtils';
 import { UserAvatar } from '../components/UserAvatar';
@@ -79,6 +80,49 @@ declare global {
   }
 }
 
+let activeClipInstanceToken: symbol | null = null;
+
+const isDocumentBackgrounded = (): boolean => {
+  if (typeof document === 'undefined') return false;
+  return Boolean(document.hidden || document.visibilityState === 'hidden');
+};
+
+const pauseForeignMediaElements = (
+  allowedVideo: HTMLVideoElement | null,
+  allowedAudio: HTMLAudioElement | null,
+  allowedYtHost: HTMLDivElement | null,
+  allowedDriveIframe: HTMLIFrameElement | null
+) => {
+  if (typeof document === 'undefined') return;
+  try {
+    document.querySelectorAll('video, audio').forEach((node) => {
+      if (node === allowedVideo || node === allowedAudio) return;
+      const media = node as HTMLMediaElement;
+      try {
+        media.pause();
+        media.muted = true;
+        media.defaultMuted = true;
+        media.volume = 0;
+      } catch (_) {}
+    });
+  } catch (_) {}
+
+  try {
+    document.querySelectorAll('iframe').forEach((frame) => {
+      if (frame === allowedDriveIframe) return;
+      if (allowedYtHost && allowedYtHost.contains(frame)) return;
+      const src = frame.getAttribute('src') || '';
+      if (src.includes('youtube.com/embed') || src.includes('youtube-nocookie.com/embed')) {
+        try {
+          frame.contentWindow?.postMessage('{"event":"command","func":"mute","args":[]}', '*');
+          frame.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":[]}', '*');
+          frame.contentWindow?.postMessage('{"event":"command","func":"stopVideo","args":[]}', '*');
+        } catch (_) {}
+      }
+    });
+  } catch (_) {}
+};
+
 const teardownShortMediaElement = (el: HTMLMediaElement | null, unloadSrc: boolean) => {
   if (!el) return;
   try {
@@ -110,6 +154,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   onAutoMuteFallback?: () => void;
 }>(({ short, isPlaying, volume, isMuted, onMediaReady, onPlaybackStateChange, onAutoMuteFallback }, ref) => {
   const parsedMedia = parseVideoUrl(short.videoUrl);
+  const instanceTokenRef = useRef<symbol>(Symbol('short-media-instance'));
   const ytHostRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<any>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -120,6 +165,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   const isPlayingRef = useRef(isPlaying);
   const isMutedRef = useRef(isMuted);
   const volumeRef = useRef(volume);
+  const mediaErrorRef = useRef(false);
   const resolvedSoundAudioUrlRef = useRef<string | null>(null);
   const ytWatchdogRef = useRef<number | null>(null);
   const playSessionIdRef = useRef(0);
@@ -133,6 +179,30 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   onMediaReadyRef.current = onMediaReady;
   onPlaybackStateChangeRef.current = onPlaybackStateChange;
   onAutoMuteFallbackRef.current = onAutoMuteFallback;
+
+  const claimClipPlaybackLock = useCallback(() => {
+    if (isDocumentBackgrounded() || !isMountedRef.current || !isPlayingRef.current) {
+      return false;
+    }
+    activeClipInstanceToken = instanceTokenRef.current;
+    pauseForeignMediaElements(
+      videoRef.current,
+      soundAudioRef.current,
+      ytHostRef.current,
+      driveIframeRef.current
+    );
+    return true;
+  }, []);
+
+  const canContinueClipPlayback = useCallback(() => {
+    return (
+      isMountedRef.current &&
+      isPlayingRef.current &&
+      !isDocumentBackgrounded() &&
+      !mediaErrorRef.current &&
+      activeClipInstanceToken === instanceTokenRef.current
+    );
+  }, []);
 
   const syncMediaAudioProps = useCallback((forceUnmuted = false) => {
     const effectiveMuted = forceUnmuted ? false : isMutedRef.current;
@@ -212,6 +282,9 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
 
   const stopShortMedia = useCallback((unloadSrc: boolean) => {
     playSessionIdRef.current += 1;
+    if (activeClipInstanceToken === instanceTokenRef.current) {
+      activeClipInstanceToken = null;
+    }
     clearYtWatchdog();
     mountedMediaElsRef.current.forEach((el) => {
       teardownShortMediaElement(el, unloadSrc);
@@ -252,7 +325,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         driveIframeRef.current.src = 'about:blank';
       } catch (_) {}
     }
-  }, []);
+  }, [clearYtWatchdog]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -261,10 +334,12 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     };
     window.addEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
     window.addEventListener('pagehide', handleGlobalStop);
+    document.addEventListener('freeze', handleGlobalStop);
     return () => {
       isMountedRef.current = false;
       window.removeEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
       window.removeEventListener('pagehide', handleGlobalStop);
+      document.removeEventListener('freeze', handleGlobalStop);
       stopShortMedia(true);
     };
   }, [short.videoId, short.videoUrl, stopShortMedia]);
@@ -273,6 +348,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   const [isBuffering, setIsBuffering] = useState(false);
   const [forceRaw, setForceRaw] = useState(false);
   const [mediaError, setMediaError] = useState(false);
+  mediaErrorRef.current = mediaError;
   const [isWideMedia, setIsWideMedia] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const bufferingTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -347,7 +423,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
 
     const stallTimer = window.setTimeout(() => {
       const vid = videoRef.current;
-      if (!vid || !isMountedRef.current || !isPlayingRef.current) return;
+      if (!vid || !canContinueClipPlayback()) return;
       if (vid.readyState >= 2) return;
 
       if (!forceRaw && activeDirectSrc !== parsedMedia.embedUrl) {
@@ -357,7 +433,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         try {
           vid.load();
           vid.play().catch(() => {
-            if (!isMountedRef.current || !isPlayingRef.current) return;
+            if (!canContinueClipPlayback()) return;
             vid.muted = true;
             onAutoMuteFallbackRef.current?.();
             vid.play().catch(() => {});
@@ -372,7 +448,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
       if (slowStartupTimer) window.clearTimeout(slowStartupTimer);
       window.clearTimeout(stallTimer);
     };
-  }, [parsedMedia.type, parsedMedia.embedUrl, activeDirectSrc, forceRaw, isPlaying, mediaError, retryKey, short.videoId, markBuffering]);
+  }, [parsedMedia.type, parsedMedia.embedUrl, activeDirectSrc, forceRaw, isPlaying, mediaError, retryKey, short.videoId, markBuffering, canContinueClipPlayback]);
 
   // A custom soundtrack is only used when the short explicitly references a distinct audio track.
   const resolvedSoundAudioUrl = useMemo(() => {
@@ -424,7 +500,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
 
   const playSoundtrackSafely = useCallback(() => {
     const aud = soundAudioRef.current;
-    if (!aud || !resolvedSoundAudioUrlRef.current || !isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
+    if (!aud || !resolvedSoundAudioUrlRef.current || !canContinueClipPlayback() || isMutedRef.current) {
       return;
     }
     const session = playSessionIdRef.current;
@@ -436,18 +512,18 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     const p = aud.play();
     if (p !== undefined) {
       p.then(() => {
-        if (session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
+        if (session !== playSessionIdRef.current || !canContinueClipPlayback() || isMutedRef.current) {
           aud.pause();
         }
       }).catch((err) => {
-        if (session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) return;
+        if (session !== playSessionIdRef.current || !canContinueClipPlayback()) return;
         const errName = err instanceof DOMException ? err.name : '';
         if (errName === 'NotAllowedError') {
           onAutoMuteFallbackRef.current?.();
         }
       });
     }
-  }, [syncSoundToVideo]);
+  }, [syncSoundToVideo, canContinueClipPlayback]);
 
   React.useImperativeHandle(ref, () => ({
     stopImmediate: () => {
@@ -455,7 +531,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     },
     unlockAudio: () => {
       syncMediaAudioProps(true);
-      if (!isMountedRef.current || !isPlayingRef.current) return;
+      if (!claimClipPlaybackLock()) return;
       if (resolvedSoundAudioUrlRef.current && soundAudioRef.current) {
         const aud = soundAudioRef.current;
         aud.muted = false;
@@ -479,16 +555,21 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         } catch (_) {}
       }
     },
-  }), [parsedMedia.type, stopShortMedia, syncMediaAudioProps, syncSoundToVideo]);
+  }), [parsedMedia.type, stopShortMedia, syncMediaAudioProps, syncSoundToVideo, claimClipPlaybackLock]);
 
   // Sync volume and mute for direct video across state, resume, and clip changes
   useEffect(() => {
     syncMediaAudioProps();
     const video = videoRef.current;
-    if (video && !isMuted && isPlaying && video.paused && parsedMedia.type === 'direct') {
+    if (video && !isMuted && isPlaying && !isDocumentBackgrounded() && video.paused && parsedMedia.type === 'direct') {
+      if (!claimClipPlaybackLock()) return;
       const session = playSessionIdRef.current;
-      video.play().catch((err) => {
-        if (session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) return;
+      video.play().then(() => {
+        if (session !== playSessionIdRef.current || !canContinueClipPlayback()) {
+          video.pause();
+        }
+      }).catch((err) => {
+        if (session !== playSessionIdRef.current || !canContinueClipPlayback()) return;
         const errName = err instanceof DOMException ? err.name : '';
         if (errName === 'NotAllowedError' && !resolvedSoundAudioUrlRef.current) {
           video.muted = true;
@@ -499,7 +580,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         }
       });
     }
-  }, [volume, isMuted, resolvedSoundAudioUrl, isPlaying, short.videoId, retryKey, parsedMedia.type, syncMediaAudioProps]);
+  }, [volume, isMuted, resolvedSoundAudioUrl, isPlaying, short.videoId, retryKey, parsedMedia.type, syncMediaAudioProps, claimClipPlaybackLock, canContinueClipPlayback]);
 
   // Sync play/pause for direct video with auto-mute fallback & async race protection
   useEffect(() => {
@@ -508,13 +589,17 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
 
     let cancelled = false;
     const session = playSessionIdRef.current;
-    if (isPlaying) {
+    if (isPlaying && !isDocumentBackgrounded()) {
+      if (!claimClipPlaybackLock()) {
+        video.pause();
+        return;
+      }
       syncMediaAudioProps();
       const playPromise = video.play();
       if (playPromise !== undefined) {
         playPromise
           .then(() => {
-            if (cancelled || session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) {
+            if (cancelled || session !== playSessionIdRef.current || !canContinueClipPlayback()) {
               video.pause();
               return;
             }
@@ -522,7 +607,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
             markFrameReady();
           })
           .catch((err) => {
-            if (cancelled || session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) return;
+            if (cancelled || session !== playSessionIdRef.current || !canContinueClipPlayback()) return;
             const errName = err instanceof DOMException ? err.name : '';
             if (errName !== 'NotAllowedError') return;
             console.warn('Playback with audio restricted by browser policy, falling back to muted playback:', err);
@@ -532,7 +617,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
             onAutoMuteFallbackRef.current?.();
             video.play()
               .then(() => {
-                if (cancelled || session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) {
+                if (cancelled || session !== playSessionIdRef.current || !canContinueClipPlayback()) {
                   video.pause();
                   return;
                 }
@@ -547,7 +632,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     return () => {
       cancelled = true;
     };
-  }, [isPlaying, short.videoId, retryKey, parsedMedia.type, markFrameReady, syncMediaAudioProps]);
+  }, [isPlaying, short.videoId, retryKey, parsedMedia.type, markFrameReady, syncMediaAudioProps, claimClipPlaybackLock, canContinueClipPlayback]);
 
   // Sync volume and mute for attached sound track
   useEffect(() => {
@@ -566,16 +651,20 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
       !videoRef.current!.seeking &&
       videoRef.current!.readyState >= 2
     );
-    if (isPlaying && !isMuted && directVideoReady) {
+    if (isPlaying && !isMuted && directVideoReady && !isDocumentBackgrounded()) {
+      if (!claimClipPlaybackLock()) {
+        audio.pause();
+        return;
+      }
       syncMediaAudioProps();
       syncSoundToVideo(true);
       audio.play().then(() => {
-        if (cancelled || session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current || isMutedRef.current) {
+        if (cancelled || session !== playSessionIdRef.current || !canContinueClipPlayback() || isMutedRef.current) {
           audio.pause();
         }
       }).catch(e => {
         const errName = e instanceof DOMException ? e.name : '';
-        if (errName === 'NotAllowedError' && !cancelled && session === playSessionIdRef.current && isMountedRef.current && isPlayingRef.current && !isMutedRef.current) {
+        if (errName === 'NotAllowedError' && !cancelled && session === playSessionIdRef.current && canContinueClipPlayback() && !isMutedRef.current) {
           onAutoMuteFallbackRef.current?.();
         }
       });
@@ -586,17 +675,18 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
       cancelled = true;
       audio.pause();
     };
-  }, [isPlaying, isMuted, resolvedSoundAudioUrl, parsedMedia.type, syncSoundToVideo, syncMediaAudioProps]);
+  }, [isPlaying, isMuted, resolvedSoundAudioUrl, parsedMedia.type, syncSoundToVideo, syncMediaAudioProps, claimClipPlaybackLock, canContinueClipPlayback]);
 
-  // Sync for YouTube
+  // Sync for embedded iframe player
   useEffect(() => {
     syncMediaAudioProps();
   }, [volume, isMuted, resolvedSoundAudioUrl, syncMediaAudioProps]);
 
   useEffect(() => {
     if (playerRef.current && typeof playerRef.current.pauseVideo === 'function') {
-      if (isPlaying) {
+      if (isPlaying && !isDocumentBackgrounded()) {
         try {
+          if (!claimClipPlaybackLock()) return;
           syncMediaAudioProps();
           playerRef.current.playVideo();
         } catch (_) {}
@@ -605,42 +695,20 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         try { playerRef.current.pauseVideo(); } catch (_) {}
       }
     }
-  }, [isPlaying, syncMediaAudioProps, clearYtWatchdog]);
+  }, [isPlaying, syncMediaAudioProps, clearYtWatchdog, claimClipPlaybackLock]);
 
-  // Pause audio when app/tab is hidden; resume only if still mounted & playing
+  // Immediately stop all Clips audio when app/tab moves to background so audio never continues in background
   useEffect(() => {
     const handleVisibilityChange = () => {
-      if (document.hidden) {
+      if (isDocumentBackgrounded()) {
         stopShortMedia(false);
-        return;
-      }
-      if (isMountedRef.current && isPlayingRef.current) {
-        syncMediaAudioProps();
-        if (videoRef.current) {
-          videoRef.current.play().catch(() => {
-            if (videoRef.current && isMountedRef.current && isPlayingRef.current) {
-              videoRef.current.muted = true;
-              videoRef.current.defaultMuted = true;
-              videoRef.current.volume = 0;
-              onAutoMuteFallbackRef.current?.();
-              videoRef.current.play().catch(() => {});
-            }
-          });
-        }
-        if (soundAudioRef.current && !isMutedRef.current && resolvedSoundAudioUrl) {
-          playSoundtrackSafely();
-        }
-        if (playerRef.current && typeof playerRef.current.playVideo === 'function') {
-          try {
-            playerRef.current.playVideo();
-          } catch (_) {}
-        }
+        onPlaybackStateChangeRef.current?.(false);
       }
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [isPlaying, isMuted, volume, resolvedSoundAudioUrl, stopShortMedia, syncMediaAudioProps, playSoundtrackSafely]);
+  }, [stopShortMedia]);
 
   useEffect(() => {
     if (parsedMedia.type !== 'youtube' || !parsedMedia.youtubeId) return;
@@ -684,7 +752,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
       playerRef.current = new window.YT.Player(mountTarget, {
         videoId: parsedMedia.youtubeId,
         playerVars: {
-          autoplay: isPlayingRef.current ? 1 : 0,
+          autoplay: (!isDocumentBackgrounded() && isPlayingRef.current) ? 1 : 0,
           mute: (resolvedSoundAudioUrl || isMutedRef.current) ? 1 : 0,
           controls: 0,
           modestbranding: 1,
@@ -719,14 +787,14 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
                 event.target.setVolume(Math.round(Math.max(0.05, volumeRef.current || 1) * 100));
               } catch (_) {}
             }
-            if (isPlayingRef.current) {
+            if (isPlayingRef.current && !isDocumentBackgrounded() && claimClipPlaybackLock()) {
               try {
                 event.target.playVideo();
               } catch (_) {}
               clearYtWatchdog();
               const player = event.target;
               ytWatchdogRef.current = window.setTimeout(() => {
-                if (!isMounted || !isMountedRef.current || !isPlayingRef.current || playerRef.current !== player) return;
+                if (!isMounted || !canContinueClipPlayback() || playerRef.current !== player) return;
                 let st: number | undefined;
                 try { st = player.getPlayerState?.(); } catch (_) {}
                 if (st !== 1 && st !== 3) {
@@ -755,8 +823,11 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
             }
             if (event.data === 1) { // Playing
               clearYtWatchdog();
-              if (!isPlayingRef.current) {
-                try { event.target.pauseVideo(); } catch (_) {}
+              if (!isPlayingRef.current || isDocumentBackgrounded() || !claimClipPlaybackLock()) {
+                try {
+                  event.target.mute?.();
+                  event.target.pauseVideo();
+                } catch (_) {}
                 return;
               }
               markFrameReady();
@@ -843,6 +914,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
 
     return () => {
       isMounted = false;
+      clearYtWatchdog();
       if (pollInterval) clearInterval(pollInterval);
       if (pollTimeout) clearTimeout(pollTimeout);
       if (ytSyncInterval) clearInterval(ytSyncInterval);
@@ -871,21 +943,25 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         soundAudioRef.current.pause();
       }
     };
-  }, [short.videoId, short.videoUrl, resolvedSoundAudioUrl, syncSoundToVideo]);
+  }, [short.videoId, short.videoUrl, resolvedSoundAudioUrl, syncSoundToVideo, claimClipPlaybackLock, canContinueClipPlayback, clearYtWatchdog, playSoundtrackSafely]);
 
   const handleMediaReadyAndPlay = () => {
     markFrameReady();
     onMediaReadyRef.current();
     const video = videoRef.current;
     const session = playSessionIdRef.current;
-    if (video && isMountedRef.current && isPlayingRef.current) {
+    if (video && isMountedRef.current && isPlayingRef.current && !isDocumentBackgrounded()) {
+      if (!claimClipPlaybackLock()) {
+        video.pause();
+        return;
+      }
       syncMediaAudioProps();
       if (video.paused) {
         const playPromise = video.play();
         if (playPromise !== undefined) {
           playPromise
             .then(() => {
-              if (session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) {
+              if (session !== playSessionIdRef.current || !canContinueClipPlayback()) {
                 video.pause();
                 return;
               }
@@ -893,7 +969,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
               markFrameReady();
             })
             .catch((err) => {
-              if (session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) return;
+              if (session !== playSessionIdRef.current || !canContinueClipPlayback()) return;
               const errName = err instanceof DOMException ? err.name : '';
               if (errName !== 'NotAllowedError') return;
               video.muted = true;
@@ -901,7 +977,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
               video.volume = 0;
               onAutoMuteFallbackRef.current?.();
               video.play().then(() => {
-                if (session !== playSessionIdRef.current || !isMountedRef.current || !isPlayingRef.current) {
+                if (session !== playSessionIdRef.current || !canContinueClipPlayback()) {
                   video.pause();
                   return;
                 }
@@ -964,7 +1040,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
               !videoRef.current!.paused &&
               !videoRef.current!.seeking
             );
-            if (isMountedRef.current && isPlayingRef.current && !isMutedRef.current && aud && videoReady) {
+            if (canContinueClipPlayback() && !isMutedRef.current && aud && videoReady) {
               playSoundtrackSafely();
             }
           }}
@@ -993,7 +1069,6 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
           key={`${short.videoId}-${retryKey}`}
           ref={attachVideoRef}
           src={activeDirectSrc}
-          autoPlay={isPlaying}
           loop
           playsInline
           // @ts-ignore
@@ -1023,7 +1098,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
           onSeeked={() => {
             clearBufferingTimer();
             markBuffering(false);
-            if (soundAudioRef.current && !isMutedRef.current && isPlayingRef.current && resolvedSoundAudioUrl) {
+            if (soundAudioRef.current && !isMutedRef.current && canContinueClipPlayback() && resolvedSoundAudioUrl) {
               playSoundtrackSafely();
             }
           }}
@@ -1064,9 +1139,9 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
             setMediaError(true);
             onMediaReadyRef.current();
           }}
-          onPlaying={() => {
-            if (!isMountedRef.current || !isPlayingRef.current) {
-              videoRef.current?.pause();
+          onPlaying={(e) => {
+            if (!isMountedRef.current || !isPlayingRef.current || isDocumentBackgrounded() || !claimClipPlaybackLock()) {
+              e.currentTarget.pause();
               soundAudioRef.current?.pause();
               return;
             }
@@ -1081,9 +1156,9 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
               playSoundtrackSafely();
             }
           }}
-          onPlay={() => {
-            if (!isMountedRef.current || !isPlayingRef.current) {
-              videoRef.current?.pause();
+          onPlay={(e) => {
+            if (!isMountedRef.current || !isPlayingRef.current || isDocumentBackgrounded() || !claimClipPlaybackLock()) {
+              e.currentTarget.pause();
               soundAudioRef.current?.pause();
               return;
             }
@@ -1155,7 +1230,10 @@ export const Shorts: React.FC = () => {
   const offlineBlobUrlsRef = useRef<string[]>([]);
 
   useEffect(() => {
+    stopAllMediaPlayback();
     return () => {
+      activeClipInstanceToken = null;
+      stopAllMediaPlayback();
       if (swipeAnimTimerRef.current) window.clearTimeout(swipeAnimTimerRef.current);
       if (mediaSettleTimerRef.current) window.clearTimeout(mediaSettleTimerRef.current);
       offlineBlobUrlsRef.current.forEach(url => {
@@ -1235,12 +1313,14 @@ export const Shorts: React.FC = () => {
     setAutoMutedByPolicy(true);
   }, []);
   const stopAllClipMediaImmediately = useCallback(() => {
+    activeClipInstanceToken = null;
     shortMediaRef.current?.stopImmediate();
     if (playerStageRef.current) {
       playerStageRef.current.querySelectorAll('video, audio').forEach((el) => {
         teardownShortMediaElement(el as HTMLMediaElement, true);
       });
     }
+    pauseForeignMediaElements(null, null, null, null);
   }, []);
   const [creator, setCreator] = useState<User | null>(null);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
@@ -1614,15 +1694,36 @@ export const Shorts: React.FC = () => {
 
   useEffect(() => {
     const handleGlobalStop = () => {
+      stopAllClipMediaImmediately();
       setIsPlaying(false);
+    };
+    const handleVisibilityBackground = () => {
+      if (isDocumentBackgrounded()) {
+        stopAllClipMediaImmediately();
+        setIsPlaying(false);
+      }
+    };
+    const handleWindowBlur = () => {
+      window.setTimeout(() => {
+        if (isDocumentBackgrounded()) {
+          stopAllClipMediaImmediately();
+          setIsPlaying(false);
+        }
+      }, 0);
     };
     window.addEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
     window.addEventListener('pagehide', handleGlobalStop);
+    window.addEventListener('blur', handleWindowBlur);
+    document.addEventListener('visibilitychange', handleVisibilityBackground);
+    document.addEventListener('freeze', handleGlobalStop);
     return () => {
       window.removeEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
       window.removeEventListener('pagehide', handleGlobalStop);
+      window.removeEventListener('blur', handleWindowBlur);
+      document.removeEventListener('visibilitychange', handleVisibilityBackground);
+      document.removeEventListener('freeze', handleGlobalStop);
     };
-  }, []);
+  }, [stopAllClipMediaImmediately]);
 
   const activeShort = shorts[currentIndex];
   const isAtStart = currentIndex <= 0;
@@ -2611,7 +2712,7 @@ export const Shorts: React.FC = () => {
               ref={shortMediaRef}
               key={activeShort.videoId} 
               short={activeShort} 
-              isPlaying={isPlaying && !isShortLocked && !soundDetailsModalOpen}
+              isPlaying={isPlaying && !isShortLocked && !soundDetailsModalOpen && !soundModalOpen}
               volume={volume}
               isMuted={effectiveMuted}
               onMediaReady={handleMediaReady}
@@ -2631,6 +2732,7 @@ export const Shorts: React.FC = () => {
                   key={`preload-${shorts[currentIndex + 1].videoId}`}
                   ref={(el) => {
                     if (!el) return;
+                    el.pause();
                     el.muted = true;
                     el.defaultMuted = true;
                     el.volume = 0;
@@ -2640,6 +2742,13 @@ export const Shorts: React.FC = () => {
                   preload="auto"
                   muted
                   playsInline
+                  onPlay={(e) => {
+                    const v = e.currentTarget;
+                    v.pause();
+                    v.muted = true;
+                    v.defaultMuted = true;
+                    v.volume = 0;
+                  }}
                   onVolumeChange={(e) => {
                     const v = e.currentTarget;
                     if (!v.muted || v.volume !== 0) {

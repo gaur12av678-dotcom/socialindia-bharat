@@ -51,11 +51,20 @@ export const SoundDetailsModal: React.FC<SoundDetailsModalProps> = ({
 
   useEffect(() => {
     const handleStop = () => stopAudio();
+    const handleVisibility = () => {
+      if (document.hidden || document.visibilityState === 'hidden') {
+        stopAudio();
+      }
+    };
     window.addEventListener(STOP_ALL_MEDIA_EVENT, handleStop);
     window.addEventListener('pagehide', handleStop);
+    document.addEventListener('visibilitychange', handleVisibility);
+    document.addEventListener('freeze', handleStop);
     return () => {
       window.removeEventListener(STOP_ALL_MEDIA_EVENT, handleStop);
       window.removeEventListener('pagehide', handleStop);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      document.removeEventListener('freeze', handleStop);
       stopAudio();
     };
   }, []);

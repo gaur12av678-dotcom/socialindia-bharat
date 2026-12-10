@@ -43,7 +43,7 @@ export const AppUpdateManager: React.FC<AppUpdateManagerProps> = ({ addToast }) 
   const [forceUpdate, setForceUpdate] = useState(false);
   const [apkUrl, setApkUrl] = useState(DEFAULT_RELEASE_APK_URL);
   const [releaseNotes, setReleaseNotes] = useState(
-    'YouTube-style offline playback, real in-app APK updater, and performance improvements.'
+    'Smooth offline playback, real in-app APK updater, and performance improvements.'
   );
   const [lastPublishedAt, setLastPublishedAt] = useState<string | null>(null);
   const [staticBuildInfo, setStaticBuildInfo] = useState<{
@@ -246,7 +246,7 @@ export const AppUpdateManager: React.FC<AppUpdateManagerProps> = ({ addToast }) 
               Android APK In-App Update Rollout
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Users running older APK builds automatically get an on-screen YouTube-style update prompt.
+              Users running older APK builds automatically get an on-screen in-app update prompt.
             </p>
           </div>
 
@@ -341,7 +341,7 @@ export const AppUpdateManager: React.FC<AppUpdateManagerProps> = ({ addToast }) 
             </span>
             <span className="block text-[11px] text-slate-500 dark:text-slate-400">
               When checked, users with build &lt; {latestVersionCode} must tap Update before continuing.
-              Leave unchecked to show a YouTube-style dismissible update sheet instead.
+              Leave unchecked to show a dismissible in-app update sheet instead.
             </span>
           </label>
         </div>

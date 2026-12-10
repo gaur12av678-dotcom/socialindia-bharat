@@ -495,7 +495,7 @@ export const AdminExtraTabs: React.FC<ExtraTabsProps> = ({
           </div>
 
           <div className="rounded-xl border border-blue-200/70 bg-blue-50/70 px-4 py-3 text-xs text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-200">
-            <strong>Monetization Note:</strong> Uploaded direct MP4/Cloudinary videos support full custom Pre-Roll, Mid-Roll, and VAST XML ads. Embedded external YouTube links display YouTube&apos;s own player policies, while AdSense display slots earn alongside Watch pages when approved on your domain.
+            <strong>Monetization Note:</strong> Uploaded direct MP4/Cloudinary videos support full custom Pre-Roll, Mid-Roll, and VAST XML ads. External embedded video links follow their host player policies, while AdSense display slots earn alongside Watch pages when approved on your domain.
           </div>
 
           <div>

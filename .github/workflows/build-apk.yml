@@ -220,7 +220,7 @@ jobs:
           VERSION_NAME: ${{ steps.app_version.outputs.version_name }}
           MIN_SUPPORTED: ${{ github.event.inputs.min_supported_version_code || '1' }}
           FORCE_UPDATE: ${{ github.event.inputs.force_update || 'false' }}
-          RELEASE_NOTES: ${{ github.event.inputs.release_notes || 'Performance improvements, offline YouTube-style mode, and the latest SocialIndia updates.' }}
+          RELEASE_NOTES: ${{ github.event.inputs.release_notes || 'Performance improvements, smooth offline mode, and the latest SocialIndia updates.' }}
           REPO: ${{ github.repository }}
           APK_SHA256: ${{ steps.certs.outputs.sha256 }}
 
