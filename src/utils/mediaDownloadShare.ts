@@ -3,6 +3,8 @@ export type ChatMediaKind = 'image' | 'video';
 interface SocialIndiaAndroidBridge {
   downloadFile?: (url: string, filename?: string) => void;
   downloadMedia?: (url: string, filename?: string, mediaType?: string) => void;
+  saveImageToGallery?: (imageUrl: string, filename?: string, silent?: boolean) => void;
+  isGalleryAutoSaveSupported?: () => boolean;
   shareMedia?: (url: string, text?: string, mediaType?: string) => void;
   shareText?: (text: string, url?: string) => void;
 }
@@ -91,6 +93,10 @@ export async function downloadChatMedia(options: {
   const androidBridge = getAndroidBridge();
 
   // 1. Native Android APK JavascriptInterface bridge if available
+  if (mediaType === 'image' && androidBridge?.saveImageToGallery) {
+    androidBridge.saveImageToGallery(url, filename, false);
+    return 'bridge';
+  }
   if (androidBridge?.downloadMedia) {
     androidBridge.downloadMedia(url, filename, mediaType);
     return 'bridge';
@@ -204,3 +210,187 @@ export async function shareChatMedia(options: {
 
   throw new Error('Sharing is not supported on this device.');
 }
+
+const CHAT_AUTO_SAVE_PREF_KEY = 'socialindia_chat_auto_save_gallery_v1';
+const SAVED_CHAT_MEDIA_IDS_KEY = 'socialindia_auto_saved_chat_media_v1';
+const CHAT_AUTOSAVE_BOOT_TS_KEY = 'socialindia_chat_autosave_since_v1';
+const CHAT_MEDIA_CACHE_NAME = 'socialindia-chat-media-v1';
+const inFlightAutoSaveIds = new Set<string>();
+
+export function getChatAutoSaveEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(CHAT_AUTO_SAVE_PREF_KEY);
+    if (raw === 'false' || raw === '0') return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function setChatAutoSaveEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CHAT_AUTO_SAVE_PREF_KEY, enabled ? 'true' : 'false');
+    window.dispatchEvent(
+      new CustomEvent('socialindia:chat-autosave-pref-changed', { detail: { enabled } })
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function getAutoSaveBootTimestamp(): number {
+  if (typeof window === 'undefined') return Date.now();
+  try {
+    const raw = window.localStorage.getItem(CHAT_AUTOSAVE_BOOT_TS_KEY);
+    const parsed = raw ? Number(raw) : NaN;
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    const initial = Date.now() - 10 * 60 * 1000;
+    window.localStorage.setItem(CHAT_AUTOSAVE_BOOT_TS_KEY, String(initial));
+    return initial;
+  } catch {
+    return Date.now() - 10 * 60 * 1000;
+  }
+}
+
+function readPersistedAutoSavedIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(SAVED_CHAT_MEDIA_IDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function markAutoSavedId(id: string): void {
+  if (typeof window === 'undefined' || !id) return;
+  try {
+    const existing = readPersistedAutoSavedIds().filter(item => item !== id);
+    existing.push(id);
+    const capped = existing.slice(-600);
+    window.localStorage.setItem(SAVED_CHAT_MEDIA_IDS_KEY, JSON.stringify(capped));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function isLikelyIncomingChatPhotoUrl(url?: string): boolean {
+  if (!url) return false;
+  const clean = url.trim().toLowerCase();
+  if (clean.startsWith('data:image/')) return true;
+  return /\.(jpg|jpeg|png|webp|avif)(\?|#|$)/i.test(clean.split('?')[0]);
+}
+
+export interface AutoSaveChatMessageCandidate {
+  id: string;
+  senderId: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video' | 'sticker' | 'gif' | 'audio';
+  createdAt?: string;
+  read?: boolean;
+  deliveryStatus?: string;
+}
+
+async function saveIncomingImageSilently(msg: AutoSaveChatMessageCandidate): Promise<boolean> {
+  const url = msg.mediaUrl?.trim();
+  if (!url) return false;
+
+  const filename = buildChatMediaFilename(url, 'image', msg.id);
+  const androidBridge = getAndroidBridge();
+
+  // 1. Native Android APK bridge -> directly inserts into MediaStore Pictures/SocialIndia
+  if (androidBridge?.saveImageToGallery) {
+    androidBridge.saveImageToGallery(url, filename, true);
+    return true;
+  }
+
+  // Warm offline cache storage so the photo stays cached even offline
+  if (typeof caches !== 'undefined' && url.startsWith('http')) {
+    caches
+      .open(CHAT_MEDIA_CACHE_NAME)
+      .then(cache => cache.add(url))
+      .catch(() => {});
+  }
+
+  // 2. Older Android WebView without native gallery bridge: avoid kicking user out to Chrome ACTION_VIEW
+  if (isAndroidApkWebView()) {
+    if (androidBridge?.downloadMedia) {
+      androidBridge.downloadMedia(url, filename, 'image');
+      return true;
+    }
+    return false;
+  }
+
+  // 3. Web Browser / Mobile Chrome / PWA: silent blob download to Device Downloads/Gallery
+  if (url.startsWith('data:image/')) {
+    triggerAnchorDownload(url, filename);
+    return true;
+  }
+
+  try {
+    const response = await fetch(url, { mode: 'cors' });
+    if (!response.ok) return false;
+    const blob = await response.blob();
+    if (!blob || blob.size === 0) return false;
+    const blobUrl = URL.createObjectURL(blob);
+    triggerAnchorDownload(blobUrl, filename);
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function autoSaveIncomingChatImages(
+  messages: AutoSaveChatMessageCandidate[],
+  currentUserId: string,
+  options?: { forceRecentOnly?: boolean }
+): void {
+  if (typeof window === 'undefined' || !currentUserId || messages.length === 0) return;
+  if (!getChatAutoSaveEnabled()) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+  const bootTs = getAutoSaveBootTimestamp();
+  const alreadySaved = new Set(readPersistedAutoSavedIds());
+
+  for (const msg of messages) {
+    if (!msg?.id || !msg.mediaUrl) continue;
+    if (msg.senderId === currentUserId) continue;
+    if (msg.deliveryStatus === 'pending' || msg.deliveryStatus === 'uploading' || msg.deliveryStatus === 'sending') {
+      continue;
+    }
+
+    const isPhoto =
+      msg.mediaType === 'image' ||
+      (!msg.mediaType && isLikelyIncomingChatPhotoUrl(msg.mediaUrl));
+    if (!isPhoto) continue;
+
+    if (alreadySaved.has(msg.id) || inFlightAutoSaveIds.has(msg.id)) continue;
+
+    const msgTs = msg.createdAt ? new Date(msg.createdAt).getTime() : 0;
+    const isRecentOrUnread =
+      msg.read === false ||
+      (Number.isFinite(msgTs) && msgTs >= bootTs);
+
+    if (!isRecentOrUnread && options?.forceRecentOnly !== false) {
+      continue;
+    }
+
+    inFlightAutoSaveIds.add(msg.id);
+    alreadySaved.add(msg.id);
+    void saveIncomingImageSilently(msg)
+      .then(saved => {
+        if (saved) {
+          markAutoSavedId(msg.id);
+        }
+      })
+      .finally(() => {
+        inFlightAutoSaveIds.delete(msg.id);
+      });
+  }
+}
+

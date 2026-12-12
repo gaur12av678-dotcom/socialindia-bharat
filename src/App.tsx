@@ -15,10 +15,11 @@ import {
 } from './utils/seo';
 import { stopAllMediaPlayback } from './utils/videoUtils';
 
-// Eager Home, Downloads, and AdInfoPage for 0ms boot & guaranteed crawler/offline rendering
+// Eager Home, Downloads, Chat, and AdInfoPage for 0ms boot & guaranteed offline rendering
 import { Home } from './pages/Home';
 import { Downloads } from './pages/Downloads';
 import { AdInfoPage } from './pages/AdInfo';
+import { ChatPage } from './pages/Chat';
 
 const CHUNK_RELOAD_GUARD_KEY = 'socialindia_chunk_reload_at';
 
@@ -95,7 +96,6 @@ const UploadPage = lazyWithRetry(() => import('./pages/Upload').then(m => ({ def
 const AdvertisingPage = lazyWithRetry(() => import('./pages/Advertising').then(m => ({ default: m.AdvertisingPage })));
 const GoProPage = lazyWithRetry(() => import('./pages/GoPro').then(m => ({ default: m.GoProPage })));
 const SignInPage = lazyWithRetry(() => import('./pages/SignIn').then(m => ({ default: m.SignInPage })));
-const ChatPage = lazyWithRetry(() => import('./pages/Chat').then(m => ({ default: m.ChatPage })));
 const NotificationsPage = lazyWithRetry(() => import('./pages/Notifications').then(m => ({ default: m.NotificationsPage })));
 const MobileMenu = lazyWithRetry(() => import('./pages/MobileMenu').then(m => ({ default: m.MobileMenu })));
 const CommunityPage = lazyWithRetry(() => import('./pages/Community').then(m => ({ default: m.CommunityPage })));

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
-import { chatService } from '../services/chatService';
+import { chatService, computeNextMessageReactions } from '../services/chatService';
 import { userService } from '../services/userService';
 import { ChatMessage, ChatSession, User } from '../types';
 import { 
@@ -51,7 +51,8 @@ import {
   ChevronDown,
   Sticker as StickerIcon,
   Image as ImageIcon,
-  Film
+  Film,
+  Clock
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { EmojiText } from '../components/EmojiGraphic';
@@ -69,7 +70,14 @@ import {
 import { VoiceMessageBubble, VoiceRecorderBar } from '../components/chat/VoiceNoteComponents';
 import { ChatMediaLightbox, ChatMediaItem } from '../components/chat/ChatMediaLightbox';
 import { ChatImageMessage } from '../components/chat/ChatImageMessage';
-import { downloadChatMedia, shareChatMedia, isAndroidApkWebView } from '../utils/mediaDownloadShare';
+import {
+  downloadChatMedia,
+  shareChatMedia,
+  isAndroidApkWebView,
+  autoSaveIncomingChatImages,
+  getChatAutoSaveEnabled,
+  setChatAutoSaveEnabled,
+} from '../utils/mediaDownloadShare';
 import { isLikelyImageMediaUrl } from '../utils/imageUtils';
 import { UserAvatar } from '../components/UserAvatar';
 import {
@@ -136,6 +144,12 @@ export const ChatPage: React.FC = () => {
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [messageActionId, setMessageActionId] = useState<string | null>(null);
+  const [reactionBarMsgId, setReactionBarMsgId] = useState<string | null>(null);
+  const [showAllReactionEmojis, setShowAllReactionEmojis] = useState(false);
+  const [reactionBurst, setReactionBurst] = useState<{ msgId: string; emoji: string; key: number } | null>(null);
+  const lastBubbleTapRef = useRef<{ msgId: string; time: number; x: number; y: number } | null>(null);
+  const lastReactionOpenTimeRef = useRef<{ msgId: string; time: number } | null>(null);
+  const reactionBurstTimerRef = useRef<number | null>(null);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [groupDescription, setGroupDescription] = useState('');
@@ -183,9 +197,12 @@ export const ChatPage: React.FC = () => {
   const [chatFilter, setChatFilter] = useState<'all' | 'unread' | 'groups' | 'direct'>('all');
   const [messageText, setMessageText] = useState('');
   const [loadingSessions, setLoadingSessions] = useState(() => {
+    const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
+    if (isOfflineNow) return false;
     return activeUid ? chatService.getCachedSessions(activeUid).length === 0 : true;
   });
   const [isSending, setIsSending] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const isCurrentSession = Boolean(activeUid && chatStateUid === activeUid);
 
   // Media attachment, Link, Tray (Emoji/Sticker/GIF) & Header Menu states
@@ -244,6 +261,7 @@ export const ChatPage: React.FC = () => {
   const prevMsgCountForScrollRef = useRef<number>(0);
   const hydratedChatTargetRef = useRef<string | null>(null);
   const [visibleMessageLimit, setVisibleMessageLimit] = useState<number>(45);
+  const [autoSavePhotos, setAutoSavePhotos] = useState<boolean>(() => getChatAutoSaveEnabled());
   const isPocket = Boolean(selectedUser?.isPocket);
   const isGroup = Boolean(selectedUser?.isGroup);
   const isOfficialCommunity = isOfficialCreatorCommunity(selectedUser);
@@ -274,7 +292,45 @@ export const ChatPage: React.FC = () => {
     }
   };
 
-  useEffect(() => () => cancelMessageLongPress(), []);
+  useEffect(() => () => {
+    cancelMessageLongPress();
+    if (reactionBurstTimerRef.current !== null) {
+      window.clearTimeout(reactionBurstTimerRef.current);
+    }
+  }, []);
+
+  const QUICK_REACTION_EMOJIS = ['👍', '🙏', '😘', '🥰', '😊', '😍'] as const;
+  const EXTRA_REACTION_EMOJIS = [
+    '❤️', '😂', '😮', '😢', '🔥', '🎉', '👏', '💯',
+    '🙌', '🤩', '🥳', '😎', '👌', '💐', '🤯', '💔',
+  ] as const;
+
+  const openReactionBarForMessage = useCallback((msgId: string) => {
+    if (!msgId || msgId.startsWith('temp_')) return;
+    const now = Date.now();
+    if (
+      lastReactionOpenTimeRef.current &&
+      lastReactionOpenTimeRef.current.msgId === msgId &&
+      now - lastReactionOpenTimeRef.current.time < 350
+    ) {
+      return;
+    }
+    lastReactionOpenTimeRef.current = { msgId, time: now };
+    cancelMessageLongPress();
+    try {
+      window.getSelection()?.removeAllRanges();
+    } catch {}
+    setMessageActionId(null);
+    setShowThreeDotMenu(false);
+    setSidebarContextMenu(null);
+    setShowAllReactionEmojis(false);
+    setReactionBarMsgId(msgId);
+  }, []);
+
+  useEffect(() => {
+    setReactionBarMsgId(null);
+    setShowAllReactionEmojis(false);
+  }, [selectedUserId]);
 
   // Load suggested contacts when Create Group modal opens
   useEffect(() => {
@@ -587,26 +643,83 @@ export const ChatPage: React.FC = () => {
     waveform: number[]
   ) => {
     setIsVoiceRecording(false);
-    if (!currentUser || !isCurrentSession || !selectedUserId || !canSendToActiveChat) return;
+    const senderUid = currentUser?.uid || activeUid;
+    if (!senderUid || !isCurrentSession || !selectedUserId || !canSendToActiveChat) return;
+
+    const chatKind: 'direct' | 'group' | 'pocket' = selectedUser?.isPocket
+      ? 'pocket'
+      : selectedUser?.isGroup
+        ? 'group'
+        : 'direct';
+    const senderName = currentUserProfile?.displayName || currentUser?.displayName || 'You';
+    const reply = replyTo
+      ? { messageId: replyTo.id, senderId: replyTo.senderId, text: replyTo.text, mediaType: replyTo.mediaType }
+      : undefined;
+
+    const queueVoiceOffline = async () => {
+      if (blob.size > 750 * 1024) {
+        addToast(
+          isHindi
+            ? 'ऑफ़लाइन होने पर 750KB तक के वॉइस नोट ही कतार में सेव होते हैं।'
+            : 'Offline voice notes are limited to 750KB.',
+          'error'
+        );
+        return;
+      }
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => (typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('encode failed')));
+        reader.onerror = () => reject(new Error('read failed'));
+        reader.readAsDataURL(blob);
+      });
+      const pendingId = `pending_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const pendingMsg = chatService.enqueueOfflineMessage(senderUid, {
+        clientTempId: pendingId,
+        userId: senderUid,
+        targetId: selectedUserId,
+        chatKind,
+        senderDisplayName: senderName,
+        text: '',
+        mediaUrl: dataUrl,
+        mediaType: 'audio',
+        mediaDuration: durationSec,
+        waveform,
+        replyTo: reply,
+        createdAt: new Date().toISOString(),
+      });
+      setMessages(prev => {
+        const updated = [...prev, pendingMsg];
+        chatService.setCachedMessages(senderUid, selectedUserId, updated);
+        return updated;
+      });
+      setReplyTo(null);
+      setSessions(prev => {
+        const updated = chatService.applyOutboxToSessions(senderUid, prev);
+        chatService.setCachedSessions(senderUid, updated);
+        return updated;
+      });
+    };
+
     if (!navigator.onLine) {
-      addToast(isHindi ? 'संदेश भेजने के लिए ऑनलाइन आएं।' : 'Connect to the internet to send.', 'error');
+      try {
+        await queueVoiceOffline();
+      } catch {
+        addToast(isHindi ? 'वॉइस नोट सेव करने में त्रुटि हुई।' : 'Could not queue voice note offline.', 'error');
+      }
       return;
     }
 
     const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     pendingSendTempIdsRef.current.add(tempId);
     const localObjectUrl = URL.createObjectURL(blob);
-    const reply = replyTo
-      ? { messageId: replyTo.id, senderId: replyTo.senderId, text: replyTo.text, mediaType: replyTo.mediaType }
-      : undefined;
 
     const optimisticMessage: ChatMessage = {
       id: tempId,
       clientTempId: tempId,
-      senderId: currentUser.uid,
-      receiverId: selectedUser?.isPocket ? currentUser.uid : selectedUserId,
+      senderId: senderUid,
+      receiverId: selectedUser?.isPocket ? senderUid : selectedUserId,
       groupId: selectedUser?.isGroup ? selectedUserId : undefined,
-      senderDisplayName: currentUserProfile?.displayName || currentUser.displayName || 'You',
+      senderDisplayName: senderName,
       text: '',
       mediaUrl: localObjectUrl,
       mediaType: 'audio',
@@ -621,7 +734,7 @@ export const ChatPage: React.FC = () => {
 
     setMessages(prev => {
       const updated = [...prev, optimisticMessage];
-      chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+      chatService.setCachedMessages(senderUid, selectedUserId, updated);
       return updated;
     });
     setReplyTo(null);
@@ -629,10 +742,10 @@ export const ChatPage: React.FC = () => {
     setSessions(prev => {
       const updated = prev.map(s =>
         s.userId === selectedUserId
-          ? { ...s, lastMessage: '🎤 Voice message', lastMessageTime: new Date().toISOString() }
+          ? { ...s, lastMessage: '🎤 Voice message', lastMessageTime: new Date().toISOString(), lastMessagePending: false }
           : s
       );
-      chatService.setCachedSessions(currentUser.uid, updated);
+      chatService.setCachedSessions(senderUid, updated);
       return updated;
     });
 
@@ -640,12 +753,12 @@ export const ChatPage: React.FC = () => {
       const audioUrl = await chatService.uploadChatAudio(blob);
       const audioMeta = { duration: durationSec, waveform };
       const sentId = selectedUser?.isPocket
-        ? await chatService.sendPocketMessage(currentUser.uid, '', audioUrl, 'audio', reply, tempId, audioMeta)
+        ? await chatService.sendPocketMessage(senderUid, '', audioUrl, 'audio', reply, tempId, audioMeta)
         : selectedUser?.isGroup
           ? await chatService.sendGroupMessage(
               selectedUserId,
-              currentUser.uid,
-              currentUserProfile?.displayName || currentUser.displayName || 'You',
+              senderUid,
+              senderName,
               '',
               audioUrl,
               'audio',
@@ -654,7 +767,7 @@ export const ChatPage: React.FC = () => {
               audioMeta
             )
           : await chatService.sendMessage(
-              currentUser.uid,
+              senderUid,
               selectedUserId,
               '',
               audioUrl,
@@ -680,16 +793,21 @@ export const ChatPage: React.FC = () => {
                 ? { ...m, id: sentId || m.id, mediaUrl: audioUrl, deliveryStatus: undefined, uploadProgress: undefined }
                 : m
             );
-        chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+        chatService.setCachedMessages(senderUid, selectedUserId, updated);
         return updated;
       });
     } catch (err) {
-      console.error('Failed to send voice note:', err);
       pendingSendTempIdsRef.current.delete(tempId);
       URL.revokeObjectURL(localObjectUrl);
+      if (chatService.isNetworkOrOfflineError(err) && blob.size <= 750 * 1024) {
+        setMessages(prev => prev.filter(m => m.id !== tempId));
+        await queueVoiceOffline().catch(() => {});
+        return;
+      }
+      console.error('Failed to send voice note:', err);
       setMessages(prev => {
         const updated = prev.filter(m => m.id !== tempId);
-        chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+        chatService.setCachedMessages(senderUid, selectedUserId, updated);
         return updated;
       });
       addToast(isHindi ? 'वॉइस मैसेज भेजने में त्रुटि हुई।' : 'Failed to send voice message.', 'error');
@@ -714,10 +832,11 @@ export const ChatPage: React.FC = () => {
     const isAccountSwitch = Boolean(prevChatUidRef.current && prevChatUidRef.current !== activeUid);
     prevChatUidRef.current = activeUid;
 
-    const cached = chatService.getCachedSessions(activeUid);
+    const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
+    const cached = chatService.applyOutboxToSessions(activeUid, chatService.getCachedSessions(activeUid));
     setChatStateUid(activeUid);
     setSessions(cached);
-    setLoadingSessions(cached.length === 0);
+    setLoadingSessions(cached.length === 0 && !isOfflineNow);
     setChatPrefs(loadChatPrefs(activeUid));
     setUnreadBySender(chatService.getCachedUnreadBySender(activeUid).bySender);
 
@@ -742,6 +861,10 @@ export const ChatPage: React.FC = () => {
       return;
     }
 
+    if (navigator.onLine) {
+      void chatService.flushOutbox(currentUser.uid);
+    }
+
     const unsubscribe = chatService.listenToConversations(
       currentUser.uid,
       data => {
@@ -762,6 +885,81 @@ export const ChatPage: React.FC = () => {
       unsubscribeUnread();
     };
   }, [activeUid, currentUser?.uid, appLoading]);
+
+  // Keep offline outbox synced automatically on reconnect & update Clock -> Tick immediately
+  useEffect(() => {
+    const syncUid = currentUser?.uid || activeUid;
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (syncUid) {
+        void chatService.flushOutbox(syncUid);
+      }
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+    const handleOutboxSynced = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail as {
+        userId?: string;
+        targetId?: string;
+        clientTempId?: string;
+        sentId?: string;
+        mediaUrl?: string;
+      } | undefined;
+      if (!detail || !syncUid || detail.userId !== syncUid) return;
+
+      if (detail.targetId && selectedUserId === detail.targetId && detail.clientTempId) {
+        setMessages(prev => {
+          const alreadySynced = Boolean(
+            detail.sentId &&
+            prev.some(
+              m =>
+                m.id === detail.sentId ||
+                (m.id !== detail.clientTempId && m.clientTempId === detail.clientTempId && m.deliveryStatus !== 'pending')
+            )
+          );
+          const updated = alreadySynced
+            ? prev.filter(m => m.id !== detail.clientTempId)
+            : prev.map(m =>
+                m.id === detail.clientTempId || m.clientTempId === detail.clientTempId
+                  ? {
+                      ...m,
+                      id: detail.sentId || m.id,
+                      ...(detail.mediaUrl ? { mediaUrl: detail.mediaUrl } : {}),
+                      deliveryStatus: undefined,
+                      uploadProgress: undefined,
+                    }
+                  : m
+              );
+          chatService.setCachedMessages(syncUid, detail.targetId!, updated);
+          return updated;
+        });
+      }
+
+      setSessions(prev => {
+        const updated = chatService.applyOutboxToSessions(syncUid, prev);
+        chatService.setCachedSessions(syncUid, updated);
+        return updated;
+      });
+    };
+    const handleOutboxUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail as { userId?: string } | undefined;
+      if (!detail || !syncUid || detail.userId !== syncUid) return;
+      setSessions(prev => chatService.applyOutboxToSessions(syncUid, prev));
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('socialindia:chat-outbox-synced', handleOutboxSynced);
+    window.addEventListener('socialindia:chat-outbox-updated', handleOutboxUpdated);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('socialindia:chat-outbox-synced', handleOutboxSynced);
+      window.removeEventListener('socialindia:chat-outbox-updated', handleOutboxUpdated);
+    };
+  }, [activeUid, currentUser?.uid, selectedUserId]);
 
   // Keep selectedUser synced with live session updates (group avatar/name/description/admins/members)
   useEffect(() => {
@@ -842,14 +1040,18 @@ export const ChatPage: React.FC = () => {
     };
 
     const mergeIncomingWithPending = (incomingMsgs: ChatMessage[], persistCache: boolean) => {
+      if (incomingMsgs.length > 0) {
+        autoSaveIncomingChatImages(incomingMsgs, uid);
+      }
       setMessages(prev => {
         const pending = prev.filter(m => {
-          if (!pendingSendTempIdsRef.current.has(m.id)) return false;
+          const isLocalPending = pendingSendTempIdsRef.current.has(m.id) || m.deliveryStatus === 'pending';
+          if (!isLocalPending) return false;
           const alreadyInIncoming = incomingMsgs.some(
             inc =>
               inc.id === m.id ||
-              inc.clientTempId === m.id ||
-              (m.clientTempId && inc.clientTempId === m.clientTempId)
+              (inc.clientTempId === m.id && inc.deliveryStatus !== 'pending') ||
+              (m.clientTempId && inc.clientTempId === m.clientTempId && inc.deliveryStatus !== 'pending')
           );
           if (alreadyInIncoming) {
             pendingSendTempIdsRef.current.delete(m.id);
@@ -857,7 +1059,9 @@ export const ChatPage: React.FC = () => {
           }
           return true;
         });
-        const merged = deduplicateMessages([...incomingMsgs, ...pending]);
+        const merged = deduplicateMessages(
+          chatService.mergeMessagesWithOutbox(uid, selectedUserId, [...incomingMsgs, ...pending])
+        );
         if (persistCache) {
           chatService.setCachedMessages(uid, selectedUserId, merged);
         }
@@ -876,13 +1080,18 @@ export const ChatPage: React.FC = () => {
       shouldInstantScrollRef.current = true;
       prevMsgCountForScrollRef.current = 0;
 
-      // 1. Immediately hydrate cached conversation messages (0ms instant display!)
-      const cachedMsgs = chatService.getCachedMessages(uid, selectedUserId);
+      // 1. Immediately hydrate cached + offline-queued conversation messages (0ms instant display!)
+      const cachedMsgs = chatService.mergeMessagesWithOutbox(
+        uid,
+        selectedUserId,
+        chatService.getCachedMessages(uid, selectedUserId)
+      );
       setMessages(cachedMsgs);
-      setLoadingMessages(cachedMsgs.length === 0);
+      setLoadingMessages(cachedMsgs.length === 0 && navigator.onLine);
     }
 
     if (!currentUser?.uid) {
+      setLoadingMessages(false);
       return;
     }
 
@@ -1093,10 +1302,10 @@ export const ChatPage: React.FC = () => {
     return () => document.removeEventListener('mousedown', onDown);
   }, [showAttachMenu]);
 
-  // Close sidebar right-click menu & message action popover on outside click or Escape
+  // Close sidebar right-click menu, message action popover & reaction bar on outside click or Escape
   useEffect(() => {
-    if (!sidebarContextMenu && !messageActionId) return;
-    const onDown = (e: MouseEvent) => {
+    if (!sidebarContextMenu && !messageActionId && !reactionBarMsgId) return;
+    const onDown = (e: MouseEvent | TouchEvent) => {
       const el = e.target as HTMLElement | null;
       if (sidebarContextMenu && !el?.closest('[data-sidebar-context-menu="true"]')) {
         setSidebarContextMenu(null);
@@ -1104,20 +1313,28 @@ export const ChatPage: React.FC = () => {
       if (messageActionId && !el?.closest('[data-msg-action-bar="true"]') && !el?.closest('[data-msg-action-trigger="true"]')) {
         setMessageActionId(null);
       }
+      if (reactionBarMsgId && !el?.closest('[data-msg-react-bar="true"]') && !el?.closest('[data-msg-react-trigger="true"]')) {
+        setReactionBarMsgId(null);
+        setShowAllReactionEmojis(false);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setSidebarContextMenu(null);
         setMessageActionId(null);
+        setReactionBarMsgId(null);
+        setShowAllReactionEmojis(false);
       }
     };
     document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown, { passive: true });
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [sidebarContextMenu, messageActionId]);
+  }, [sidebarContextMenu, messageActionId, reactionBarMsgId]);
 
   // Preferences helper (Pin, Mute, Shortcuts, Backgrounds)
   const updateChatPrefs = (updater: (prev: ChatUserPrefs) => ChatUserPrefs) => {
@@ -1288,27 +1505,59 @@ export const ChatPage: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [showChatSearch, chatSearchMatches, chatSearchMatchIdx, messages, visibleMessageLimit]);
 
-  // Instant Send for Sticker or GIF
+  // Instant Send for Sticker or GIF (supports offline pending queue)
   const handleSendStickerOrGif = async (mediaUrl: string, kind: 'sticker' | 'gif') => {
-    if (!currentUser || !isCurrentSession || !selectedUserId || !canSendToActiveChat) return;
+    const senderUid = currentUser?.uid || activeUid;
+    if (!senderUid || !isCurrentSession || !selectedUserId || !canSendToActiveChat) return;
+
+    const chatKind: 'direct' | 'group' | 'pocket' = selectedUser?.isPocket
+      ? 'pocket'
+      : selectedUser?.isGroup
+        ? 'group'
+        : 'direct';
+    const senderName = currentUserProfile?.displayName || currentUser?.displayName || 'You';
+    const reply = replyTo
+      ? { messageId: replyTo.id, senderId: replyTo.senderId, text: replyTo.text, mediaType: replyTo.mediaType }
+      : undefined;
+
     if (!navigator.onLine) {
-      addToast(isHindi ? 'संदेश भेजने के लिए ऑनलाइन आएं।' : 'Connect to the internet to send.', 'error');
+      const pendingId = `pending_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const pendingMsg = chatService.enqueueOfflineMessage(senderUid, {
+        clientTempId: pendingId,
+        userId: senderUid,
+        targetId: selectedUserId,
+        chatKind,
+        senderDisplayName: senderName,
+        text: '',
+        mediaUrl,
+        mediaType: kind,
+        replyTo: reply,
+        createdAt: new Date().toISOString(),
+      });
+      setMessages(prev => {
+        const updated = [...prev, pendingMsg];
+        chatService.setCachedMessages(senderUid, selectedUserId, updated);
+        return updated;
+      });
+      setReplyTo(null);
+      setSessions(prev => {
+        const updated = chatService.applyOutboxToSessions(senderUid, prev);
+        chatService.setCachedSessions(senderUid, updated);
+        return updated;
+      });
       return;
     }
 
     const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     pendingSendTempIdsRef.current.add(tempId);
-    const reply = replyTo
-      ? { messageId: replyTo.id, senderId: replyTo.senderId, text: replyTo.text, mediaType: replyTo.mediaType }
-      : undefined;
 
     const optimisticMessage: ChatMessage = {
       id: tempId,
       clientTempId: tempId,
-      senderId: currentUser.uid,
-      receiverId: selectedUser?.isPocket ? currentUser.uid : selectedUserId,
+      senderId: senderUid,
+      receiverId: selectedUser?.isPocket ? senderUid : selectedUserId,
       groupId: selectedUser?.isGroup ? selectedUserId : undefined,
-      senderDisplayName: currentUserProfile?.displayName || currentUser.displayName || 'You',
+      senderDisplayName: senderName,
       text: '',
       mediaUrl,
       mediaType: kind,
@@ -1319,7 +1568,7 @@ export const ChatPage: React.FC = () => {
 
     setMessages(prev => {
       const updated = [...prev, optimisticMessage];
-      chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+      chatService.setCachedMessages(senderUid, selectedUserId, updated);
       return updated;
     });
     setReplyTo(null);
@@ -1328,10 +1577,10 @@ export const ChatPage: React.FC = () => {
     setSessions(prev => {
       const updated = prev.map(s =>
         s.userId === selectedUserId
-          ? { ...s, lastMessage: previewSummary, lastMessageTime: new Date().toISOString() }
+          ? { ...s, lastMessage: previewSummary, lastMessageTime: new Date().toISOString(), lastMessagePending: false }
           : s
       );
-      chatService.setCachedSessions(currentUser.uid, updated);
+      chatService.setCachedSessions(senderUid, updated);
       return updated;
     });
 
@@ -1350,12 +1599,12 @@ export const ChatPage: React.FC = () => {
       }
 
       const sentId = selectedUser?.isPocket
-        ? await chatService.sendPocketMessage(currentUser.uid, '', outboundMediaUrl, kind, reply, tempId)
+        ? await chatService.sendPocketMessage(senderUid, '', outboundMediaUrl, kind, reply, tempId)
         : selectedUser?.isGroup
           ? await chatService.sendGroupMessage(
               selectedUserId,
-              currentUser.uid,
-              currentUserProfile?.displayName || currentUser.displayName || 'You',
+              senderUid,
+              senderName,
               '',
               outboundMediaUrl,
               kind,
@@ -1363,7 +1612,7 @@ export const ChatPage: React.FC = () => {
               tempId
             )
           : await chatService.sendMessage(
-              currentUser.uid,
+              senderUid,
               selectedUserId,
               '',
               outboundMediaUrl,
@@ -1383,15 +1632,32 @@ export const ChatPage: React.FC = () => {
         const updated = alreadySynced
           ? prev.filter(m => m.id !== tempId)
           : prev.map(m => (m.id === tempId ? { ...m, id: sentId || m.id } : m));
-        chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+        chatService.setCachedMessages(senderUid, selectedUserId, updated);
         return updated;
       });
     } catch (err) {
-      console.error(`Failed to send ${kind}:`, err);
       pendingSendTempIdsRef.current.delete(tempId);
+      if (chatService.isNetworkOrOfflineError(err)) {
+        const pendingMsg = chatService.enqueueOfflineMessage(senderUid, {
+          clientTempId: tempId,
+          userId: senderUid,
+          targetId: selectedUserId,
+          chatKind,
+          senderDisplayName: senderName,
+          text: '',
+          mediaUrl,
+          mediaType: kind,
+          replyTo: reply,
+          createdAt: optimisticMessage.createdAt,
+        });
+        setMessages(prev => prev.map(m => (m.id === tempId ? pendingMsg : m)));
+        setSessions(prev => chatService.applyOutboxToSessions(senderUid, prev));
+        return;
+      }
+      console.error(`Failed to send ${kind}:`, err);
       setMessages(prev => {
         const updated = prev.filter(m => m.id !== tempId);
-        chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+        chatService.setCachedMessages(senderUid, selectedUserId, updated);
         return updated;
       });
       addToast(isHindi ? 'भेजने में त्रुटि हुई।' : `Failed to send ${kind}.`, 'error');
@@ -1439,17 +1705,21 @@ export const ChatPage: React.FC = () => {
     }, 10);
   };
 
-  // Send Message with optional Media
+  // Send Message with optional Media (queues offline with Clock status like WhatsApp)
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser || !isCurrentSession || !selectedUserId || !canSendToActiveChat) return;
+    const senderUid = currentUser?.uid || activeUid;
+    if (!senderUid || !isCurrentSession || !selectedUserId || !canSendToActiveChat) return;
 
     const trimmedText = messageText.trim();
     if (!trimmedText && !selectedMediaFile) return;
-    if (!navigator.onLine) {
-      addToast(isHindi ? 'संदेश भेजने के लिए ऑनलाइन आएं।' : 'Connect to the internet to send a message.', 'error');
-      return;
-    }
+
+    const chatKind: 'direct' | 'group' | 'pocket' = selectedUser?.isPocket
+      ? 'pocket'
+      : selectedUser?.isGroup
+        ? 'group'
+        : 'direct';
+    const senderName = currentUserProfile?.displayName || currentUser?.displayName || 'You';
 
     setIsSending(true);
     setShowTray(false);
@@ -1461,17 +1731,25 @@ export const ChatPage: React.FC = () => {
     const currentMediaType = mediaType;
 
     if (editingMessageId) {
+      if (!navigator.onLine) {
+        addToast(
+          isHindi ? 'ऑफ़लाइन होने पर संदेश संपादित नहीं किया जा सकता।' : 'Cannot edit messages while offline.',
+          'error'
+        );
+        setIsSending(false);
+        return;
+      }
       try {
         const editedAt = selectedUser?.isPocket
-          ? await chatService.editPocketMessage(currentUser.uid, editingMessageId, trimmedText)
+          ? await chatService.editPocketMessage(senderUid, editingMessageId, trimmedText)
           : selectedUser?.isGroup
-            ? await chatService.editGroupMessage(selectedUserId, editingMessageId, currentUser.uid, trimmedText)
-            : await chatService.editMessage(editingMessageId, currentUser.uid, trimmedText);
+            ? await chatService.editGroupMessage(selectedUserId, editingMessageId, senderUid, trimmedText)
+            : await chatService.editMessage(editingMessageId, senderUid, trimmedText);
         setMessages(prev => {
           const updated = prev.map(message =>
             message.id === editingMessageId ? { ...message, text: trimmedText, editedAt } : message
           );
-          chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+          chatService.setCachedMessages(senderUid, selectedUserId, updated);
           return updated;
         });
         setMessageText('');
@@ -1486,6 +1764,70 @@ export const ChatPage: React.FC = () => {
       return;
     }
 
+    const reply = replyTo
+      ? { messageId: replyTo.id, senderId: replyTo.senderId, text: replyTo.text, mediaType: replyTo.mediaType }
+      : undefined;
+
+    // Offline queuing path (WhatsApp-style Clock -> auto-send tick on reconnect)
+    if (!navigator.onLine) {
+      try {
+        let offlineMediaDataUrl: string | undefined;
+        if (mediaFileToSend) {
+          if (mediaFileToSend.size > 1.5 * 1024 * 1024) {
+            addToast(
+              isHindi
+                ? 'ऑफ़लाइन में केवल टेक्स्ट या 1.5MB तक का मीडिया भेजा जा सकता है।'
+                : 'Offline mode supports text or media up to 1.5MB.',
+              'error'
+            );
+            setIsSending(false);
+            return;
+          }
+          offlineMediaDataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () =>
+              typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('encode failed'));
+            reader.onerror = () => reject(new Error('read failed'));
+            reader.readAsDataURL(mediaFileToSend);
+          });
+        }
+
+        setMessageText('');
+        handleClearMedia(true);
+        setReplyTo(null);
+
+        const pendingId = `pending_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const pendingMsg = chatService.enqueueOfflineMessage(senderUid, {
+          clientTempId: pendingId,
+          userId: senderUid,
+          targetId: selectedUserId,
+          chatKind,
+          senderDisplayName: senderName,
+          text: content,
+          ...(offlineMediaDataUrl ? { mediaUrl: offlineMediaDataUrl } : {}),
+          ...(currentMediaType ? { mediaType: currentMediaType } : {}),
+          replyTo: reply,
+          createdAt: new Date().toISOString(),
+        });
+
+        setMessages(prev => {
+          const updated = [...prev, pendingMsg];
+          chatService.setCachedMessages(senderUid, selectedUserId, updated);
+          return updated;
+        });
+        setSessions(prev => {
+          const updated = chatService.applyOutboxToSessions(senderUid, prev);
+          chatService.setCachedSessions(senderUid, updated);
+          return updated;
+        });
+      } catch {
+        addToast(isHindi ? 'संदेश कतार में जोड़ने में त्रुटि हुई।' : 'Could not queue message offline.', 'error');
+      } finally {
+        setIsSending(false);
+      }
+      return;
+    }
+
     // Reset input fields immediately for snappy feel
     setMessageText('');
     handleClearMedia(false);
@@ -1493,16 +1835,13 @@ export const ChatPage: React.FC = () => {
     // Instant optimistic message rendering
     const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     pendingSendTempIdsRef.current.add(tempId);
-    const reply = replyTo
-      ? { messageId: replyTo.id, senderId: replyTo.senderId, text: replyTo.text, mediaType: replyTo.mediaType }
-      : undefined;
     const optimisticMessage: ChatMessage = {
       id: tempId,
       clientTempId: tempId,
-      senderId: currentUser.uid,
-      receiverId: selectedUser?.isPocket ? currentUser.uid : selectedUserId,
+      senderId: senderUid,
+      receiverId: selectedUser?.isPocket ? senderUid : selectedUserId,
       groupId: selectedUser?.isGroup ? selectedUserId : undefined,
-      senderDisplayName: currentUserProfile?.displayName || currentUser.displayName || 'You',
+      senderDisplayName: senderName,
       text: content,
       mediaUrl: localPreview || undefined,
       mediaType: currentMediaType || undefined,
@@ -1515,7 +1854,7 @@ export const ChatPage: React.FC = () => {
 
     setMessages(prev => {
       const updated = [...prev, optimisticMessage];
-      chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+      chatService.setCachedMessages(senderUid, selectedUserId, updated);
       return updated;
     });
     setReplyTo(null);
@@ -1525,11 +1864,16 @@ export const ChatPage: React.FC = () => {
     setSessions(prev => {
       const updated = prev.map(s => {
         if (s.userId === selectedUserId) {
-          return { ...s, lastMessage: previewSummary, lastMessageTime: new Date().toISOString() };
+          return {
+            ...s,
+            lastMessage: previewSummary,
+            lastMessageTime: new Date().toISOString(),
+            lastMessagePending: false,
+          };
         }
         return s;
       });
-      chatService.setCachedSessions(currentUser.uid, updated);
+      chatService.setCachedSessions(senderUid, updated);
       return updated;
     });
 
@@ -1541,7 +1885,7 @@ export const ChatPage: React.FC = () => {
           const updated = prev.map(message =>
             message.id === tempId ? { ...message, ...updates } : message
           );
-          chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+          chatService.setCachedMessages(senderUid, selectedUserId, updated);
           return updated;
         });
       };
@@ -1562,12 +1906,12 @@ export const ChatPage: React.FC = () => {
       }
 
       const sentMessageId = selectedUser?.isPocket
-        ? await chatService.sendPocketMessage(currentUser.uid, content, finalMediaUrl, finalMediaType, reply, tempId)
+        ? await chatService.sendPocketMessage(senderUid, content, finalMediaUrl, finalMediaType, reply, tempId)
         : selectedUser?.isGroup
           ? await chatService.sendGroupMessage(
             selectedUserId,
-            currentUser.uid,
-            currentUserProfile?.displayName || currentUser.displayName || 'You',
+            senderUid,
+            senderName,
             content,
             finalMediaUrl,
             finalMediaType,
@@ -1575,7 +1919,7 @@ export const ChatPage: React.FC = () => {
             tempId
           )
           : await chatService.sendMessage(
-            currentUser.uid,
+            senderUid,
             selectedUserId,
             content,
             finalMediaUrl,
@@ -1601,25 +1945,54 @@ export const ChatPage: React.FC = () => {
                 ? { ...message, id: sentMessageId || message.id, deliveryStatus: undefined, uploadProgress: undefined }
                 : message
             );
-        chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+        chatService.setCachedMessages(senderUid, selectedUserId, updated);
         return updated;
       });
     } catch (err) {
-      console.error('Failed to deliver message:', err);
       pendingSendTempIdsRef.current.delete(tempId);
+
+      // If network dropped mid-send, keep the message in chat with Clock icon & queue for reconnect
+      if (chatService.isNetworkOrOfflineError(err) && (!mediaFileToSend || mediaFileToSend.size <= 1.5 * 1024 * 1024)) {
+        let fallbackDataUrl: string | undefined;
+        if (mediaFileToSend) {
+          fallbackDataUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(mediaFileToSend);
+          }).catch(() => '');
+        }
+        const pendingMsg = chatService.enqueueOfflineMessage(senderUid, {
+          clientTempId: tempId,
+          userId: senderUid,
+          targetId: selectedUserId,
+          chatKind,
+          senderDisplayName: senderName,
+          text: content,
+          ...(fallbackDataUrl ? { mediaUrl: fallbackDataUrl } : {}),
+          ...(currentMediaType ? { mediaType: currentMediaType } : {}),
+          replyTo: reply,
+          createdAt: optimisticMessage.createdAt,
+        });
+        setMessages(prev => prev.map(m => (m.id === tempId ? pendingMsg : m)));
+        setSessions(prev => chatService.applyOutboxToSessions(senderUid, prev));
+        return;
+      }
+
+      console.error('Failed to deliver message:', err);
 
       // Remove the optimistic message because delivery did not succeed.
       setMessages(prev => {
         const updated = prev.filter(message => message.id !== tempId);
-        chatService.setCachedMessages(currentUser.uid, selectedUserId, updated);
+        chatService.setCachedMessages(senderUid, selectedUserId, updated);
         return updated;
       });
 
       // Refresh the conversation preview from persisted data.
       try {
-        const refreshedSessions = await chatService.getChatSessions(currentUser.uid);
+        const refreshedSessions = await chatService.getChatSessions(senderUid);
         setSessions(refreshedSessions);
-        chatService.setCachedSessions(currentUser.uid, refreshedSessions);
+        chatService.setCachedSessions(senderUid, refreshedSessions);
       } catch (refreshError) {
         console.warn('Could not refresh chat sessions:', refreshError);
       }
@@ -1963,24 +2336,32 @@ export const ChatPage: React.FC = () => {
   };
 
   const handleDeleteMessage = async (message: ChatMessage) => {
-    if (!canSendToActiveChat || !currentUser || message.senderId !== currentUser.uid) return;
+    const ownerUid = currentUser?.uid || activeUid;
+    if (!canSendToActiveChat || !ownerUid || message.senderId !== ownerUid) return;
     const confirmed = window.confirm(isHindi ? 'क्या आप यह संदेश हटाना चाहते हैं?' : 'Delete this message?');
     if (!confirmed) {
       setMessageActionId(null);
       return;
     }
 
+    if (message.deliveryStatus === 'pending' || message.id.startsWith('pending_')) {
+      chatService.removeOutboxMessage(ownerUid, message.clientTempId || message.id);
+      setMessages(prev => prev.filter(item => item.id !== message.id));
+      setMessageActionId(null);
+      return;
+    }
+
     try {
       if (selectedUser?.isPocket) {
-        await chatService.deletePocketMessage(currentUser.uid, message.id);
+        await chatService.deletePocketMessage(ownerUid, message.id);
       } else if (selectedUser?.isGroup) {
-        await chatService.deleteGroupMessage(selectedUserId || '', message.id, currentUser.uid);
+        await chatService.deleteGroupMessage(selectedUserId || '', message.id, ownerUid);
       } else {
-        await chatService.deleteMessage(message.id, currentUser.uid);
+        await chatService.deleteMessage(message.id, ownerUid);
       }
       setMessages(prev => {
         const updated = prev.filter(item => item.id !== message.id);
-        chatService.setCachedMessages(currentUser.uid, selectedUserId || message.receiverId, updated);
+        chatService.setCachedMessages(ownerUid, selectedUserId || message.receiverId, updated);
         return updated;
       });
     } catch (err) {
@@ -1988,6 +2369,65 @@ export const ChatPage: React.FC = () => {
       addToast(isHindi ? 'संदेश हटाने में विफल। कृपया पुनः प्रयास करें।' : 'Failed to delete message. Please try again.', 'error');
     } finally {
       setMessageActionId(null);
+    }
+  };
+
+  const handleToggleReaction = async (message: ChatMessage, emoji: string) => {
+    const ownerUid = activeUid;
+    if (!ownerUid || !message?.id || message.id.startsWith('temp_') || !emoji.trim()) return;
+
+    const prevReactions = message.reactions;
+    const nextReactions = computeNextMessageReactions(prevReactions, ownerUid, emoji);
+    const addedThisEmoji = Boolean(nextReactions[emoji]?.includes(ownerUid));
+
+    setReactionBarMsgId(null);
+    setShowAllReactionEmojis(false);
+    setMessageActionId(null);
+
+    if (addedThisEmoji) {
+      setReactionBurst({ msgId: message.id, emoji, key: Date.now() });
+      if (reactionBurstTimerRef.current !== null) {
+        window.clearTimeout(reactionBurstTimerRef.current);
+      }
+      reactionBurstTimerRef.current = window.setTimeout(() => {
+        setReactionBurst(null);
+      }, 720);
+    }
+
+    setMessages(prev =>
+      prev.map(item =>
+        item.id === message.id
+          ? { ...item, reactions: Object.keys(nextReactions).length > 0 ? nextReactions : undefined }
+          : item
+      )
+    );
+
+    if (message.deliveryStatus === 'pending' || message.id.startsWith('pending_')) {
+      return;
+    }
+
+    try {
+      await chatService.toggleMessageReaction({
+        messageId: message.id,
+        userId: ownerUid,
+        emoji,
+        isPocket: Boolean(selectedUser?.isPocket),
+        isGroup: Boolean(selectedUser?.isGroup),
+        groupId: selectedUser?.isGroup ? (selectedUserId || message.groupId || message.receiverId) : undefined,
+        partnerId: !selectedUser?.isGroup && !selectedUser?.isPocket ? (selectedUserId || undefined) : undefined,
+        currentReactions: prevReactions,
+      });
+    } catch (err) {
+      console.error('Failed to update reaction:', err);
+      setMessages(prev =>
+        prev.map(item =>
+          item.id === message.id ? { ...item, reactions: prevReactions } : item
+        )
+      );
+      addToast(
+        isHindi ? 'रिएक्शन सेव नहीं हो सका।' : 'Could not save reaction.',
+        'error'
+      );
     }
   };
 
@@ -2149,6 +2589,7 @@ export const ChatPage: React.FC = () => {
       ? (lastPocketMsg.text || (lastPocketMsg.mediaType === 'image' ? (isHindi ? '📷 फ़ोटो' : '📷 Photo') : lastPocketMsg.mediaType === 'video' ? (isHindi ? '🎥 वीडियो' : '🎥 Video') : (isHindi ? 'सिर्फ़ आपके लिए सेव किया गया' : 'Saved just for you')))
       : (isHindi ? 'सिर्फ़ आपके लिए सेव किया गया' : 'Saved just for you'),
     lastMessageTime: lastPocketMsg?.createdAt,
+    lastMessagePending: lastPocketMsg?.deliveryStatus === 'pending',
     unreadCount: 0
   } : {
     userId: '',
@@ -2448,12 +2889,18 @@ export const ChatPage: React.FC = () => {
                     setSidebarContextMenu(null);
                     if (route.param) lastAppliedRouteParamRef.current = route.param;
                     if (selectedUserId !== s.userId) {
-                      const cached = activeUid ? chatService.getCachedMessages(activeUid, s.userId) : [];
+                      const cached = activeUid
+                        ? chatService.mergeMessagesWithOutbox(
+                            activeUid,
+                            s.userId,
+                            chatService.getCachedMessages(activeUid, s.userId)
+                          )
+                        : [];
                       if (activeUid) {
                         hydratedChatTargetRef.current = `${activeUid}_${s.userId}`;
                       }
                       setMessages(cached);
-                      setLoadingMessages(cached.length === 0);
+                      setLoadingMessages(cached.length === 0 && isOnline);
                       setVisibleMessageLimit(45);
                       shouldInstantScrollRef.current = true;
                       prevMsgCountForScrollRef.current = 0;
@@ -2563,17 +3010,22 @@ export const ChatPage: React.FC = () => {
                       </div>
                     </div>
                     <div className="flex items-center justify-between gap-2 mt-0.5">
-                      <p className={`text-xs truncate emoji-font ${rowUnreadCount > 0 ? 'font-semibold text-slate-800 dark:text-slate-200' : 'text-slate-500 dark:text-slate-400'}`}>
-                        <EmojiText
-                          text={
-                            s.lastMessage ||
-                            (isOfficialCreatorCommunity(s)
-                              ? (isHindi ? 'ऑफिशियल कम्युनिटी · केवल एडमिन संदेश' : 'Official Community · Admin updates')
-                              : s.isGroup
-                              ? (isHindi ? 'ग्रुप चैट' : 'Group chat')
-                              : `@${s.username}`)
-                          }
-                        />
+                      <p className={`flex items-center gap-1 min-w-0 text-xs truncate emoji-font ${rowUnreadCount > 0 ? 'font-semibold text-slate-800 dark:text-slate-200' : 'text-slate-500 dark:text-slate-400'}`}>
+                        {(s.lastMessagePending || (activeUid && chatService.getOutboxMessages(activeUid, s.userId).length > 0)) && (
+                          <Clock className="w-3 h-3 text-slate-400 shrink-0" aria-label={isHindi ? 'प्रतीक्षारत' : 'Pending'} />
+                        )}
+                        <span className="truncate">
+                          <EmojiText
+                            text={
+                              s.lastMessage ||
+                              (isOfficialCreatorCommunity(s)
+                                ? (isHindi ? 'ऑफिशियल कम्युनिटी · केवल एडमिन संदेश' : 'Official Community · Admin updates')
+                                : s.isGroup
+                                ? (isHindi ? 'ग्रुप चैट' : 'Group chat')
+                                : `@${s.username}`)
+                            }
+                          />
+                        </span>
                       </p>
                       {rowUnreadCount > 0 && (
                         <span className="shrink-0 min-w-[20px] h-5 px-1.5 bg-blue-600 rounded-md flex items-center justify-center text-[10px] text-white font-bold tabular-nums">
@@ -2844,6 +3296,22 @@ export const ChatPage: React.FC = () => {
                 onOpenBackground={() => setShowBgModal(true)}
                 onToggleShortcut={() => handleToggleShortcutChat()}
                 onClearHistory={!isGroup ? () => void handleDeleteConversation() : undefined}
+                autoSavePhotos={autoSavePhotos}
+                onToggleAutoSavePhotos={() => {
+                  const next = !autoSavePhotos;
+                  setAutoSavePhotos(next);
+                  setChatAutoSaveEnabled(next);
+                  addToast(
+                    next
+                      ? (isHindi
+                          ? 'चैट की नई फ़ोटो अपने आप गैलरी में सेव होंगी।'
+                          : 'Incoming chat photos will auto-save to your gallery.')
+                      : (isHindi
+                          ? 'फ़ोटो ऑटो-सेव बंद कर दिया गया है।'
+                          : 'Auto-save incoming photos turned off.'),
+                    'success'
+                  );
+                }}
               />
             </div>
 
@@ -3028,20 +3496,57 @@ export const ChatPage: React.FC = () => {
                                       )}
                                       <div
                                         data-msg-bubble="true"
+                                        onDoubleClick={(event) => {
+                                          if (m.id.startsWith('temp_') || m.deliveryStatus === 'uploading' || m.deliveryStatus === 'sending') return;
+                                          const target = event.target as HTMLElement | null;
+                                          if (target?.closest('a, button, input, textarea, audio, video')) return;
+                                          event.stopPropagation();
+                                          openReactionBarForMessage(m.id);
+                                        }}
                                         onContextMenu={(event) => {
                                           event.preventDefault();
                                           event.stopPropagation();
                                           setShowThreeDotMenu(false);
                                           setSidebarContextMenu(null);
+                                          setReactionBarMsgId(null);
                                           if (!m.id.startsWith('temp_')) setMessageActionId(m.id);
                                         }}
                                         onTouchStart={() => {
                                           if (!m.id.startsWith('temp_')) startMessageLongPress(m.id);
                                         }}
-                                        onTouchEnd={cancelMessageLongPress}
+                                        onTouchEnd={(event) => {
+                                          cancelMessageLongPress();
+                                          if (m.id.startsWith('temp_') || m.deliveryStatus === 'uploading' || m.deliveryStatus === 'sending') return;
+                                          if (event.changedTouches.length !== 1) return;
+                                          const target = event.target as HTMLElement | null;
+                                          if (target?.closest('a, button, input, textarea, audio, video')) return;
+                                          const touch = event.changedTouches[0];
+                                          const now = Date.now();
+                                          const prev = lastBubbleTapRef.current;
+                                          if (
+                                            prev &&
+                                            prev.msgId === m.id &&
+                                            now - prev.time > 25 &&
+                                            now - prev.time < 320 &&
+                                            Math.hypot(touch.clientX - prev.x, touch.clientY - prev.y) < 34
+                                          ) {
+                                            lastBubbleTapRef.current = null;
+                                            event.preventDefault();
+                                            openReactionBarForMessage(m.id);
+                                          } else {
+                                            lastBubbleTapRef.current = {
+                                              msgId: m.id,
+                                              time: now,
+                                              x: touch.clientX,
+                                              y: touch.clientY,
+                                            };
+                                          }
+                                        }}
                                         onTouchCancel={cancelMessageLongPress}
                                         onTouchMove={cancelMessageLongPress}
-                                        className={`transition-transform duration-150 active:scale-[0.985] ${
+                                        className={`select-none sm:select-text transition-transform duration-150 active:scale-[0.985] ${
+                                          reactionBurst?.msgId === m.id ? 'wa-react-bubble-nudge' : ''
+                                        } ${
                                           isStickerMessage
                                             ? 'p-1 bg-transparent shadow-none'
                                             : isGifMessage
@@ -3150,7 +3655,9 @@ export const ChatPage: React.FC = () => {
                                                 )}
                                                 <span className="font-medium drop-shadow-xs">{formatMsgTime(m.createdAt)}</span>
                                                 {isMine && !isOfficialCommunity && (
-                                                  m.deliveryStatus ? (
+                                                  m.deliveryStatus === 'pending' ? (
+                                                    <Clock className="inline h-3 w-3 text-white/90" aria-label={isHindi ? 'भेजे जाने की प्रतीक्षा में' : 'Waiting for network'} />
+                                                  ) : m.deliveryStatus ? (
                                                     <Loader2 className="inline h-2.5 w-2.5 animate-spin" />
                                                   ) : (
                                                     <span className={m.read && !isGroup && !isPocket ? 'text-sky-300 font-bold' : 'font-semibold text-white/95'}>
@@ -3240,7 +3747,9 @@ export const ChatPage: React.FC = () => {
                                             )}
                                             <span className="font-medium">{formatMsgTime(m.createdAt)}</span>
                                             {isMine && (
-                                              m.deliveryStatus ? (
+                                              m.deliveryStatus === 'pending' ? (
+                                                <Clock className={`inline h-3 w-3 ${isStickerMessage ? 'text-white/90' : 'text-blue-100/95'}`} aria-label={isHindi ? 'भेजे जाने की प्रतीक्षा में' : 'Waiting for network'} />
+                                              ) : m.deliveryStatus ? (
                                                 <Loader2 className="inline h-2.5 w-2.5 animate-spin" />
                                               ) : !isOfficialCommunity ? (
                                                 <span className={m.read && !isGroup && !isPocket ? 'text-sky-200 font-bold' : 'font-semibold text-white/90'}>
@@ -3252,8 +3761,155 @@ export const ChatPage: React.FC = () => {
                                         )}
                                       </div>
 
+                                      {/* Floating Burst Animation when Reacted */}
+                                      {reactionBurst?.msgId === m.id && (
+                                        <span
+                                          key={reactionBurst.key}
+                                          aria-hidden="true"
+                                          className="pointer-events-none absolute -top-1 left-1/2 z-40 text-3xl sm:text-4xl wa-react-burst emoji-font select-none drop-shadow-md"
+                                        >
+                                          {reactionBurst.emoji}
+                                        </span>
+                                      )}
+
+                                      {/* Message Reaction Pills (WhatsApp-style under bubble) */}
+                                      {m.reactions && Object.keys(m.reactions).length > 0 && (() => {
+                                        const entries = Object.entries(m.reactions)
+                                          .filter(([, uids]) => Array.isArray(uids) && uids.length > 0);
+                                        if (entries.length === 0) return null;
+                                        const totalCount = entries.reduce((sum, [, uids]) => sum + uids.length, 0);
+                                        return (
+                                          <div
+                                            className={`flex flex-wrap items-center gap-1 -mt-0.5 pt-0.5 ${
+                                              isMine ? 'justify-end' : 'justify-start'
+                                            }`}
+                                          >
+                                            {entries.map(([emoji, uids]) => {
+                                              const iReacted = Boolean(activeUid && uids.includes(activeUid));
+                                              return (
+                                                <button
+                                                  key={`${m.id}_${emoji}_${uids.length}`}
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    void handleToggleReaction(m, emoji);
+                                                  }}
+                                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[13px] leading-none shadow-sm border wa-react-badge-pop transition-transform hover:scale-105 active:scale-90 cursor-pointer emoji-font ${
+                                                    iReacted
+                                                      ? 'bg-blue-50 dark:bg-blue-500/20 border-blue-400/60 dark:border-blue-400/45 text-blue-700 dark:text-blue-200'
+                                                      : 'bg-white dark:bg-[#1f242c] border-slate-200/90 dark:border-white/12 text-slate-700 dark:text-slate-200'
+                                                  }`}
+                                                  title={isHindi ? 'रिएक्शन बदलें या हटाएं' : 'Toggle reaction'}
+                                                >
+                                                  <span>{emoji}</span>
+                                                  {(uids.length > 1 || totalCount > 1) && (
+                                                    <span className="text-[11px] font-bold tabular-nums leading-none">
+                                                      {uids.length}
+                                                    </span>
+                                                  )}
+                                                </button>
+                                              );
+                                            })}
+                                          </div>
+                                        );
+                                      })()}
+
+                                      {/* WhatsApp-Style Floating Double-Tap Reaction Picker Bar */}
+                                      {reactionBarMsgId === m.id && (() => {
+                                        const myCurrentEmoji = m.reactions
+                                          ? Object.entries(m.reactions).find(([, uids]) => activeUid && uids.includes(activeUid))?.[0]
+                                          : undefined;
+                                        const placeBelow = idx === 0 && displayedMessages.length <= 2;
+                                        return (
+                                          <div
+                                            data-msg-react-bar="true"
+                                            onClick={(e) => e.stopPropagation()}
+                                            className={`absolute z-40 w-max max-w-[calc(100vw-2rem)] ${
+                                              placeBelow ? 'top-full mt-2' : 'bottom-full mb-2'
+                                            } ${isMine ? 'right-0 origin-bottom-right' : 'left-0 origin-bottom-left'}`}
+                                          >
+                                            <div className="bg-[#242629] text-white border border-white/12 rounded-full shadow-2xl px-2 py-1.5 flex items-center gap-0.5 sm:gap-1 wa-react-bar-pop">
+                                              {QUICK_REACTION_EMOJIS.map((emoji, emojiIdx) => {
+                                                const isPicked = myCurrentEmoji === emoji;
+                                                return (
+                                                  <button
+                                                    key={emoji}
+                                                    type="button"
+                                                    onClick={() => void handleToggleReaction(m, emoji)}
+                                                    style={{ animationDelay: `${emojiIdx * 28}ms` }}
+                                                    className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-[22px] sm:text-[24px] leading-none wa-react-emoji-pop hover:scale-125 active:scale-90 transition-transform duration-150 cursor-pointer emoji-font ${
+                                                      isPicked
+                                                        ? 'bg-white/20 ring-1 ring-white/45 scale-105'
+                                                        : 'hover:bg-white/10'
+                                                    }`}
+                                                    aria-label={`React ${emoji}`}
+                                                  >
+                                                    {emoji}
+                                                  </button>
+                                                );
+                                              })}
+                                              <button
+                                                type="button"
+                                                onClick={() => setShowAllReactionEmojis(prev => !prev)}
+                                                style={{ animationDelay: `${QUICK_REACTION_EMOJIS.length * 28}ms` }}
+                                                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full border flex items-center justify-center wa-react-emoji-pop transition-all active:scale-90 cursor-pointer ${
+                                                  showAllReactionEmojis
+                                                    ? 'border-white/50 bg-white/20 text-white'
+                                                    : 'border-white/25 bg-white/5 hover:bg-white/15 text-white/90'
+                                                }`}
+                                                aria-label={isHindi ? 'और इमोजी देखें' : 'More emojis'}
+                                                title={isHindi ? 'और इमोजी' : 'More emojis'}
+                                              >
+                                                <MoreHorizontal className="w-4 h-4" />
+                                              </button>
+                                            </div>
+
+                                            {showAllReactionEmojis && (
+                                              <div className="mt-1.5 bg-[#242629] text-white border border-white/12 rounded-2xl shadow-2xl p-2 grid grid-cols-8 gap-1 wa-popover-pop">
+                                                {EXTRA_REACTION_EMOJIS.map((emoji, extraIdx) => {
+                                                  const isPicked = myCurrentEmoji === emoji;
+                                                  return (
+                                                    <button
+                                                      key={emoji}
+                                                      type="button"
+                                                      onClick={() => void handleToggleReaction(m, emoji)}
+                                                      style={{ animationDelay: `${Math.min(extraIdx, 7) * 18}ms` }}
+                                                      className={`w-8 h-8 rounded-full flex items-center justify-center text-lg leading-none wa-react-emoji-pop hover:scale-125 active:scale-90 transition-transform cursor-pointer emoji-font ${
+                                                        isPicked
+                                                          ? 'bg-white/20 ring-1 ring-white/45'
+                                                          : 'hover:bg-white/10'
+                                                      }`}
+                                                      aria-label={`React ${emoji}`}
+                                                    >
+                                                      {emoji}
+                                                    </button>
+                                                  );
+                                                })}
+                                              </div>
+                                            )}
+                                          </div>
+                                        );
+                                      })()}
+
                                       {!m.id.startsWith('temp_') && (
-                                        <div className={`flex items-center transition-opacity sm:opacity-0 sm:group-hover/msg:opacity-100 focus-within:opacity-100 ${messageActionId === m.id ? '!opacity-100' : ''} ${isMine ? 'justify-end' : 'justify-start'}`}>
+                                        <div className={`flex items-center gap-0.5 transition-opacity sm:opacity-0 sm:group-hover/msg:opacity-100 focus-within:opacity-100 ${messageActionId === m.id || reactionBarMsgId === m.id ? '!opacity-100' : ''} ${isMine ? 'justify-end' : 'justify-start'}`}>
+                                          <button
+                                            data-msg-react-trigger="true"
+                                            type="button"
+                                            onClick={() => {
+                                              if (reactionBarMsgId === m.id) {
+                                                setReactionBarMsgId(null);
+                                                setShowAllReactionEmojis(false);
+                                              } else {
+                                                openReactionBarForMessage(m.id);
+                                              }
+                                            }}
+                                            className="inline-flex h-6 w-7 items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                                            aria-label={isHindi ? 'रिएक्ट करें' : 'React to message'}
+                                            title={isHindi ? 'डबल टैप या रिएक्ट करें' : 'Double-tap or click to react'}
+                                          >
+                                            <Smile className="h-3.5 w-3.5" />
+                                          </button>
                                           <button
                                             data-msg-action-trigger="true"
                                             type="button"
@@ -3277,6 +3933,14 @@ export const ChatPage: React.FC = () => {
                                             isMine ? 'right-0 origin-bottom-right' : 'left-0 origin-bottom-left'
                                           }`}
                                         >
+                                          <button
+                                            data-msg-react-trigger="true"
+                                            type="button"
+                                            onClick={() => openReactionBarForMessage(m.id)}
+                                            className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                                          >
+                                            <Smile className="h-3.5 w-3.5" /> {isHindi ? 'रिएक्ट' : 'React'}
+                                          </button>
                                           {canSendToActiveChat && (
                                             <button
                                               type="button"
@@ -3286,7 +3950,7 @@ export const ChatPage: React.FC = () => {
                                               <Reply className="h-3.5 w-3.5" /> {isHindi ? 'जवाब' : 'Reply'}
                                             </button>
                                           )}
-                                          {canSendToActiveChat && isMine && m.text && (
+                                          {canSendToActiveChat && isMine && m.text && m.deliveryStatus !== 'pending' && (
                                             <button
                                               type="button"
                                               onClick={() => handleEditMessage(m)}

@@ -6,12 +6,14 @@ import android.app.Activity;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.media.MediaScannerConnection;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -21,6 +23,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -67,18 +70,23 @@ import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -124,6 +132,7 @@ public class MainActivity extends AppCompatActivity {
     private volatile boolean allowNativePullToRefresh = false;
     private File pendingInstallApkFile = null;
     private final ExecutorService backgroundExecutor = Executors.newCachedThreadPool();
+    private final Set<String> savedGalleryMediaKeys = Collections.synchronizedSet(new HashSet<>());
     private ConnectivityManager.NetworkCallback networkCallback = null;
 
     // Runtime notification permission launcher (Android 13+)
@@ -622,6 +631,232 @@ public class MainActivity extends AppCompatActivity {
         public void showNotification(String notificationId, String title, String body, String routePath) {
             runOnUiThread(() -> displayNativeNotification(notificationId, title, body, routePath));
         }
+
+        @JavascriptInterface
+        public boolean isGalleryAutoSaveSupported() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public void saveImageToGallery(String imageUrl, String fileName, boolean silent) {
+            saveMediaToAndroidGallery(imageUrl, fileName, "image", silent);
+        }
+
+        @JavascriptInterface
+        public void downloadMedia(String url, String fileName, String mediaType) {
+            saveMediaToAndroidGallery(url, fileName, mediaType, false);
+        }
+    }
+
+    private String sanitizeMediaFilename(String rawName, boolean isVideo, String fallbackExt) {
+        String base = rawName != null ? rawName.trim() : "";
+        base = base.replaceAll("[\\\\/:*?\"<>|]+", "_");
+        if (base.isEmpty()) {
+            base = (isVideo ? "SocialIndia_Video_" : "SocialIndia_Photo_")
+                    + System.currentTimeMillis() + "." + fallbackExt;
+        }
+        if (!base.contains(".")) {
+            base = base + "." + fallbackExt;
+        }
+        return base;
+    }
+
+    private String inferImageOrVideoMime(String fileName, String mediaType, String contentTypeHeader) {
+        if (contentTypeHeader != null) {
+            String clean = contentTypeHeader.split(";")[0].trim().toLowerCase(Locale.ROOT);
+            if (clean.startsWith("image/") || clean.startsWith("video/")) {
+                return clean;
+            }
+        }
+        String lower = fileName != null ? fileName.toLowerCase(Locale.ROOT) : "";
+        if ("video".equalsIgnoreCase(mediaType) || lower.endsWith(".mp4") || lower.endsWith(".mov")
+                || lower.endsWith(".webm") || lower.endsWith(".m4v") || lower.endsWith(".mkv")) {
+            if (lower.endsWith(".webm")) return "video/webm";
+            return "video/mp4";
+        }
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".gif")) return "image/gif";
+        return "image/jpeg";
+    }
+
+    private String extensionForMime(String mime, boolean isVideo) {
+        if (mime == null) return isVideo ? "mp4" : "jpg";
+        String lower = mime.toLowerCase(Locale.ROOT);
+        if (lower.contains("png")) return "png";
+        if (lower.contains("webp")) return "webp";
+        if (lower.contains("gif")) return "gif";
+        if (lower.contains("webm")) return "webm";
+        if (lower.contains("mp4") || isVideo) return "mp4";
+        return "jpg";
+    }
+
+    private void saveMediaToAndroidGallery(String rawUrl, String rawFileName, String rawMediaType, boolean silent) {
+        if (rawUrl == null) return;
+        final String cleanUrl = rawUrl.trim();
+        if (cleanUrl.isEmpty()) return;
+        final boolean isDataUrl = cleanUrl.startsWith("data:image/") || cleanUrl.startsWith("data:video/");
+        final boolean isHttpUrl = cleanUrl.startsWith("https://") || cleanUrl.startsWith("http://");
+        if (!isDataUrl && !isHttpUrl) return;
+
+        final boolean isVideo = "video".equalsIgnoreCase(rawMediaType)
+                || cleanUrl.startsWith("data:video/");
+
+        final String dedupeKey = cleanUrl.length() > 200
+                ? cleanUrl.substring(0, 120) + "_" + cleanUrl.length() + "_" + (rawFileName != null ? rawFileName : "")
+                : cleanUrl;
+
+        if (silent && !savedGalleryMediaKeys.add(dedupeKey)) {
+            return;
+        }
+
+        backgroundExecutor.execute(() -> {
+            HttpURLConnection conn = null;
+            InputStream input = null;
+            OutputStream output = null;
+            Uri insertedUri = null;
+            boolean saved = false;
+            try {
+                String mimeType = null;
+                byte[] dataBytes = null;
+
+                if (isDataUrl) {
+                    int commaIdx = cleanUrl.indexOf(',');
+                    if (commaIdx > 0) {
+                        String meta = cleanUrl.substring(5, commaIdx);
+                        int semiIdx = meta.indexOf(';');
+                        mimeType = semiIdx > 0 ? meta.substring(0, semiIdx) : meta;
+                        String payload = cleanUrl.substring(commaIdx + 1);
+                        dataBytes = Base64.decode(payload, Base64.DEFAULT);
+                        input = new ByteArrayInputStream(dataBytes);
+                    }
+                } else {
+                    conn = openConnectionWithRedirects(cleanUrl, 20000);
+                    int code = conn.getResponseCode();
+                    if (code >= 200 && code < 300) {
+                        mimeType = conn.getContentType();
+                        input = new BufferedInputStream(conn.getInputStream());
+                    }
+                }
+
+                if (input == null) {
+                    if (silent) savedGalleryMediaKeys.remove(dedupeKey);
+                    return;
+                }
+
+                String resolvedMime = inferImageOrVideoMime(rawFileName, rawMediaType, mimeType);
+                String ext = extensionForMime(resolvedMime, isVideo);
+                String safeName = sanitizeMediaFilename(rawFileName, isVideo, ext);
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, resolvedMime);
+                    values.put(
+                            MediaStore.MediaColumns.RELATIVE_PATH,
+                            (isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/SocialIndia"
+                    );
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+                    Uri collectionUri = isVideo
+                            ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                            : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                    insertedUri = getContentResolver().insert(collectionUri, values);
+                    if (insertedUri != null) {
+                        output = getContentResolver().openOutputStream(insertedUri);
+                        if (output != null) {
+                            byte[] buffer = new byte[16384];
+                            int bytesRead;
+                            long totalWritten = 0;
+                            while ((bytesRead = input.read(buffer)) != -1) {
+                                totalWritten += bytesRead;
+                                if (totalWritten > 50L * 1024L * 1024L) {
+                                    throw new IOException("Media exceeds 50MB limit");
+                                }
+                                output.write(buffer, 0, bytesRead);
+                            }
+                            output.flush();
+                            output.close();
+                            output = null;
+
+                            ContentValues doneValues = new ContentValues();
+                            doneValues.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                            getContentResolver().update(insertedUri, doneValues, null, null);
+                            saved = true;
+                        }
+                    }
+                } else {
+                    String baseType = isVideo ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES;
+                    boolean canWritePublic = ContextCompat.checkSelfPermission(
+                            MainActivity.this,
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    ) == PackageManager.PERMISSION_GRANTED;
+
+                    File parentDir = canWritePublic
+                            ? new File(Environment.getExternalStoragePublicDirectory(baseType), "SocialIndia")
+                            : new File(getExternalFilesDir(baseType), "SocialIndia");
+
+                    if (!parentDir.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        parentDir.mkdirs();
+                    }
+                    File outFile = new File(parentDir, safeName);
+                    output = new FileOutputStream(outFile);
+                    byte[] buffer = new byte[16384];
+                    int bytesRead;
+                    long totalWritten = 0;
+                    while ((bytesRead = input.read(buffer)) != -1) {
+                        totalWritten += bytesRead;
+                        if (totalWritten > 50L * 1024L * 1024L) {
+                            throw new IOException("Media exceeds 50MB limit");
+                        }
+                        output.write(buffer, 0, bytesRead);
+                    }
+                    output.flush();
+                    output.close();
+                    output = null;
+
+                    MediaScannerConnection.scanFile(
+                            MainActivity.this,
+                            new String[]{outFile.getAbsolutePath()},
+                            new String[]{resolvedMime},
+                            null
+                    );
+                    saved = true;
+                }
+            } catch (Exception ignored) {
+                if (insertedUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    try {
+                        getContentResolver().delete(insertedUri, null, null);
+                    } catch (Exception ignored2) {}
+                }
+                if (silent) savedGalleryMediaKeys.remove(dedupeKey);
+            } finally {
+                if (input != null) {
+                    try { input.close(); } catch (IOException ignored) {}
+                }
+                if (output != null) {
+                    try { output.close(); } catch (IOException ignored) {}
+                }
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+
+            if (saved && !silent) {
+                runOnUiThread(() -> Toast.makeText(
+                        MainActivity.this,
+                        isVideo ? "Video saved to Gallery" : "Photo saved to Gallery",
+                        Toast.LENGTH_SHORT
+                ).show());
+            } else if (!saved && !silent) {
+                runOnUiThread(() -> Toast.makeText(
+                        MainActivity.this,
+                        "Could not save media to Gallery",
+                        Toast.LENGTH_SHORT
+                ).show());
+            }
+        });
     }
 
     private void stopAllWebMedia() {

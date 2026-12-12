@@ -841,11 +841,14 @@ export const Watch: React.FC = () => {
         if (offlineResult?.fallback) {
           const offlineFallback = offlineResult.fallback;
           const explicitTimeParam = Number(route.searchParams?.t || 0);
+          const skipResume = route.searchParams?.resume === '0';
           if (Number.isFinite(explicitTimeParam) && explicitTimeParam > 0) {
             setSeekToTime(Math.floor(explicitTimeParam));
-          } else if (!isPlaylistPlayback) {
+          } else if (!isPlaylistPlayback && !skipResume) {
             const localProgress = playbackProgressService.getProgress(videoId, offlineFallback.duration);
             setSeekToTime(localProgress > 5 ? localProgress : undefined);
+          } else {
+            setSeekToTime(undefined);
           }
           setComments([]);
           setCommentsLoading(false);
@@ -955,9 +958,10 @@ export const Watch: React.FC = () => {
         // Never seek old progress for live broadcasts, playlist playback, or older videos outside the last 3.
         const isLiveVideo = Boolean(mergedVideo.isLive);
         const explicitTimeParam = Number(route.searchParams?.t || 0);
+        const skipResume = route.searchParams?.resume === '0';
         if (Number.isFinite(explicitTimeParam) && explicitTimeParam > 0 && !isLiveVideo) {
           setSeekToTime(Math.floor(explicitTimeParam));
-        } else if (!isPlaylistPlayback && !isLiveVideo) {
+        } else if (!isPlaylistPlayback && !isLiveVideo && !skipResume) {
           const localProgress = playbackProgressService.getProgress(videoId, mergedVideo.duration);
           setSeekToTime(localProgress > 5 ? localProgress : undefined);
         } else {
@@ -2235,22 +2239,7 @@ export const Watch: React.FC = () => {
                     onClick={(e) => e.stopPropagation()}
                     className="absolute right-0 top-full mt-2 w-60 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-2xl py-2 z-50 text-xs animate-in fade-in space-y-0.5"
                   >
-                    {/* 1. Watch Ad-free / Premium (YouTube style) */}
-                    <button
-                      onClick={() => {
-                        setShowMoreActions(false);
-                        navigate('pro');
-                      }}
-                      className="w-full px-4 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-3 text-left text-slate-800 dark:text-slate-100 font-bold cursor-pointer transition-colors"
-                    >
-                      <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
-                      <div>
-                        <div className="font-bold text-xs">{isHindi ? 'विज्ञापन-मुक्त देखें' : 'Watch ad-free'}</div>
-                        <div className="text-[10px] text-slate-400 font-normal">{isHindi ? 'SocialIndia Pro आजमाएं' : 'Try Premium for ₹0'}</div>
-                      </div>
-                    </button>
-
-                    {/* 2. Download */}
+                    {/* 1. Download */}
                     <button
                       onClick={() => {
                         handleDownloadToggle();

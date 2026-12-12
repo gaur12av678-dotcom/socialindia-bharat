@@ -1915,7 +1915,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex flex-col font-sans select-none overflow-hidden ${
+      className={`fixed inset-0 h-[100dvh] max-h-[100dvh] z-50 flex flex-col font-sans select-none overflow-hidden ${
         phase === 'details'
           ? 'bg-slate-50 dark:bg-[#0b0d11] text-slate-900 dark:text-[#f1f1f1]'
           : 'bg-[#090a0d] text-white'
@@ -1927,7 +1927,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       {phase === 'record' && (
         <div className="relative w-full h-full flex flex-col justify-between overflow-hidden bg-[#090a0d]">
           {/* TOP STUDIO BAR */}
-          <div className="relative z-20 pt-safe px-3 sm:px-6 pt-3 pb-2 bg-gradient-to-b from-black/85 via-black/45 to-transparent flex flex-col gap-2">
+          <div className="shrink-0 relative z-20 px-3 sm:px-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 bg-gradient-to-b from-black/85 via-black/45 to-transparent flex flex-col gap-2">
             {/* Segmented Recording Progress Track */}
             <div className="w-full max-w-4xl mx-auto h-1.5 bg-white/20 rounded-full overflow-hidden">
               <div
@@ -2221,8 +2221,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
           )}
 
           {/* BOTTOM SHUTTER & MEDIA CONTROLS */}
-          <div className="relative z-20 pb-safe px-6 pb-5 pt-2 bg-gradient-to-t from-black/90 via-black/45 to-transparent">
-            <div className="max-w-lg mx-auto flex items-center justify-between">
+          <div className="shrink-0 relative z-30 px-5 sm:px-6 pt-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-black/95 via-black/65 to-transparent">
+            <div className="max-w-lg mx-auto flex items-center justify-between gap-3">
               <input
                 type="file"
                 ref={galleryInputRef}
@@ -2234,11 +2234,11 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 <button
                   type="button"
                   onClick={handleDiscardTake}
-                  className="min-w-[48px] min-h-[48px] px-3 rounded-2xl bg-white/15 hover:bg-rose-600/80 border border-white/20 flex flex-col items-center justify-center cursor-pointer active:scale-95 transition-colors text-white"
+                  className="shrink-0 min-w-[58px] min-h-[52px] px-3 py-1.5 rounded-2xl bg-slate-900/95 hover:bg-rose-700 border border-white/30 flex flex-col items-center justify-center cursor-pointer active:scale-95 transition-colors text-white shadow-lg"
                   title="Discard & Retake"
                 >
-                  <Trash2 className="w-5 h-5" />
-                  <span className="text-[9px] font-bold mt-0.5 whitespace-nowrap">
+                  <Trash2 className="w-5 h-5 text-white shrink-0" />
+                  <span className="text-[10px] font-bold text-white mt-0.5 whitespace-nowrap">
                     {isHindi ? 'रीटेक' : 'Retake'}
                   </span>
                 </button>
@@ -2247,11 +2247,12 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                   type="button"
                   disabled={isRecording}
                   onClick={() => galleryInputRef.current?.click()}
-                  className="min-w-[48px] min-h-[48px] px-3 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/20 flex flex-col items-center justify-center cursor-pointer active:scale-95 transition-colors text-white disabled:opacity-40"
+                  className="shrink-0 min-w-[58px] min-h-[52px] px-3 py-1.5 rounded-2xl bg-slate-900/95 hover:bg-slate-800 border border-white/35 flex flex-col items-center justify-center cursor-pointer active:scale-95 transition-colors text-white shadow-lg disabled:opacity-40"
                   title="Choose from Gallery"
+                  aria-label={isHindi ? 'गैलरी से चुनें' : 'Choose from Gallery'}
                 >
-                  <ImageIcon className="w-5 h-5" />
-                  <span className="text-[9px] font-bold mt-0.5 whitespace-nowrap">
+                  <ImageIcon className="w-5 h-5 text-white shrink-0" />
+                  <span className="text-[10px] font-bold text-white mt-0.5 whitespace-nowrap">
                     {isHindi ? 'गैलरी' : 'Gallery'}
                   </span>
                 </button>

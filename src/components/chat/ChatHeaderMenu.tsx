@@ -20,6 +20,7 @@ import {
   UsersRound,
   ChevronRight,
   ArrowLeft,
+  Download,
 } from 'lucide-react';
 import { ChatMessage, ChatSession } from '../../types';
 import { UserAvatar } from '../UserAvatar';
@@ -246,6 +247,8 @@ interface ChatThreeDotMenuProps {
   onOpenBackground: () => void;
   onToggleShortcut: () => void;
   onClearHistory?: () => void;
+  autoSavePhotos?: boolean;
+  onToggleAutoSavePhotos?: () => void;
 }
 
 export const ChatThreeDotMenu: React.FC<ChatThreeDotMenuProps> = ({
@@ -269,6 +272,8 @@ export const ChatThreeDotMenu: React.FC<ChatThreeDotMenuProps> = ({
   onOpenBackground,
   onToggleShortcut,
   onClearHistory,
+  autoSavePhotos = true,
+  onToggleAutoSavePhotos,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [showMoreSubmenu, setShowMoreSubmenu] = useState(false);
@@ -400,6 +405,25 @@ export const ChatThreeDotMenu: React.FC<ChatThreeDotMenuProps> = ({
           onToggleShortcut();
         },
       },
+      ...(onToggleAutoSavePhotos
+        ? [
+            {
+              id: 'autosave',
+              label: isHindi
+                ? `फ़ोटो ऑटो-सेव: ${autoSavePhotos ? 'चालू' : 'बंद'}`
+                : `Auto-save photos: ${autoSavePhotos ? 'ON' : 'OFF'}`,
+              icon: (
+                <Download
+                  className={`w-4 h-4 ${autoSavePhotos ? 'text-emerald-600 dark:text-emerald-400' : 'opacity-70'}`}
+                />
+              ),
+              onClick: () => {
+                onClose();
+                onToggleAutoSavePhotos();
+              },
+            },
+          ]
+        : []),
     ];
 
     return (
@@ -540,6 +564,25 @@ export const ChatThreeDotMenu: React.FC<ChatThreeDotMenuProps> = ({
         onToggleShortcut();
       },
     },
+    ...(!isPocket && onToggleAutoSavePhotos
+      ? [
+          {
+            id: 'autosave',
+            label: isHindi
+              ? `फ़ोटो ऑटो-सेव: ${autoSavePhotos ? 'चालू' : 'बंद'}`
+              : `Auto-save photos: ${autoSavePhotos ? 'ON' : 'OFF'}`,
+            icon: (
+              <Download
+                className={`w-4 h-4 ${autoSavePhotos ? 'text-emerald-600 dark:text-emerald-400' : 'opacity-70'}`}
+              />
+            ),
+            onClick: () => {
+              onClose();
+              onToggleAutoSavePhotos();
+            },
+          },
+        ]
+      : []),
   ];
 
   return (

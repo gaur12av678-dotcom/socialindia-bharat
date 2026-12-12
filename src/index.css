@@ -615,7 +615,12 @@ button.si-create-sticker-btn :is(span, svg) {
   .wa-modal-pop,
   .wa-backdrop-fade,
   .wa-reply-slide,
-  .wa-send-pop {
+  .wa-send-pop,
+  .wa-react-bar-pop,
+  .wa-react-emoji-pop,
+  .wa-react-badge-pop,
+  .wa-react-burst,
+  .wa-react-bubble-nudge {
     animation: none !important;
     transition: none !important;
   }
@@ -1077,5 +1082,100 @@ button.si-create-sticker-btn :is(span, svg) {
     max-height: 72px;
   }
 }
+
+/* ============================================
+   WHATSAPP-STYLE CHAT REACTION ANIMATIONS
+   ============================================ */
+.wa-react-bar-pop {
+  animation: wa-react-bar-pop 230ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.wa-react-emoji-pop {
+  animation: wa-react-emoji-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.wa-react-badge-pop {
+  animation: wa-react-badge-pop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.wa-react-burst {
+  animation: wa-react-burst 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.wa-react-bubble-nudge {
+  animation: wa-react-bubble-nudge 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes wa-react-bar-pop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.76);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wa-react-emoji-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.45);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes wa-react-badge-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.45) translate3d(0, 4px, 0);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.16) translate3d(0, -1px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes wa-react-burst {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 6px, 0) scale(0.4) rotate(-10deg);
+  }
+  28% {
+    opacity: 1;
+    transform: translate3d(-50%, -18px, 0) scale(1.35) rotate(8deg);
+  }
+  65% {
+    opacity: 0.95;
+    transform: translate3d(-50%, -34px, 0) scale(1.15) rotate(-4deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -52px, 0) scale(0.85) rotate(0deg);
+  }
+}
+
+@keyframes wa-react-bubble-nudge {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(0.955);
+  }
+  75% {
+    transform: scale(1.025);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 
 

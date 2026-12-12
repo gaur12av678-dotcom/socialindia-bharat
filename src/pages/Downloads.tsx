@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { DownloadedVideo } from '../types';
 import { downloadService } from '../services/downloadService';
-import { playbackProgressService } from '../services/playbackProgressService';
 import { useRouter } from '../hooks/useRouter';
 import { useApp } from '../context/AppContext';
 import { formatDuration, formatTimeAgo } from '../utils/videoUtils';
@@ -16,8 +15,7 @@ import {
   MoreVertical,
   X,
   HardDrive,
-  RefreshCw,
-  Download
+  RefreshCw
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 
@@ -37,7 +35,6 @@ export const Downloads: React.FC = () => {
   const [storageModalOpen, setStorageModalOpen] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [isClearingAll, setIsClearingAll] = useState(false);
-  const [progressVersion, setProgressVersion] = useState(0);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const createdThumbUrlsRef = useRef<string[]>([]);
 
@@ -81,20 +78,15 @@ export const Downloads: React.FC = () => {
     const handleDownloadsChanged = () => {
       void loadDownloads();
     };
-    const handleProgressUpdated = () => {
-      setProgressVersion((v) => v + 1);
-    };
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
 
     window.addEventListener('socialindia:downloads_changed', handleDownloadsChanged);
-    window.addEventListener('socialindia:playback-progress-updated', handleProgressUpdated);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
     return () => {
       window.removeEventListener('socialindia:downloads_changed', handleDownloadsChanged);
-      window.removeEventListener('socialindia:playback-progress-updated', handleProgressUpdated);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       revokeThumbUrls();
@@ -142,16 +134,6 @@ export const Downloads: React.FC = () => {
     }
   };
 
-  const handleExportToDevice = async (item: DownloadedVideo) => {
-    setActiveRowMenuId(null);
-    try {
-      await downloadService.exportToDevice(item);
-      addToast(isHindi ? 'डिवाइस पर सेव हो रहा है...' : 'Saving video to your device...', 'success');
-    } catch {
-      addToast(isHindi ? 'फ़ाइल एक्सपोर्ट नहीं हो सकी।' : 'Could not export video file.', 'error');
-    }
-  };
-
   const handleClearAllDownloads = async () => {
     setIsClearingAll(true);
     try {
@@ -173,7 +155,7 @@ export const Downloads: React.FC = () => {
     if (item.isShort) {
       navigate('shorts', item.videoId);
     } else {
-      navigate('watch', item.videoId);
+      navigate('watch', item.videoId, { resume: '0' });
     }
   };
 
@@ -366,14 +348,12 @@ export const Downloads: React.FC = () => {
           </h2>
 
           {downloads.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+            <div className="flex items-center gap-2 overflow-x-auto scrollbar-none">
               <button
                 type="button"
                 onClick={() => setFilter('all')}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
-                  filter === 'all'
-                    ? 'bg-[#0f0f0f] text-white dark:bg-white dark:text-[#0f0f0f]'
-                    : 'bg-slate-100 dark:bg-[#272727] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#3f3f3f]'
+                className={`px-3.5 py-1.5 rounded-lg text-xs border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                  filter === 'all' ? 'si-chip-active' : 'si-chip-inactive'
                 }`}
               >
                 {isHindi ? `सभी (${downloads.length})` : `All (${downloads.length})`}
@@ -381,10 +361,8 @@ export const Downloads: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setFilter('videos')}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
-                  filter === 'videos'
-                    ? 'bg-[#0f0f0f] text-white dark:bg-white dark:text-[#0f0f0f]'
-                    : 'bg-slate-100 dark:bg-[#272727] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#3f3f3f]'
+                className={`px-3.5 py-1.5 rounded-lg text-xs border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                  filter === 'videos' ? 'si-chip-active' : 'si-chip-inactive'
                 }`}
               >
                 {isHindi ? `वीडियो (${videosCount})` : `Videos (${videosCount})`}
@@ -392,10 +370,8 @@ export const Downloads: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setFilter('shorts')}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
-                  filter === 'shorts'
-                    ? 'bg-[#0f0f0f] text-white dark:bg-white dark:text-[#0f0f0f]'
-                    : 'bg-slate-100 dark:bg-[#272727] text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#3f3f3f]'
+                className={`px-3.5 py-1.5 rounded-lg text-xs border transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                  filter === 'shorts' ? 'si-chip-active' : 'si-chip-inactive'
                 }`}
               >
                 {isHindi ? `क्लिप्स (${clipsCount})` : `Clips (${clipsCount})`}
@@ -454,10 +430,9 @@ export const Downloads: React.FC = () => {
             ) : null}
           </div>
         ) : (
-          <div className="space-y-3.5" data-progress-version={progressVersion}>
+          <div className="space-y-3.5">
             {filteredDownloads.map((item) => {
               const thumbSrc = thumbnailUrls[item.videoId] || item.thumbnailUrl;
-              const progressPct = playbackProgressService.getProgressPercent(item.videoId, item.duration);
               const isMenuOpen = activeRowMenuId === item.videoId;
 
               return (
@@ -466,7 +441,7 @@ export const Downloads: React.FC = () => {
                   onClick={() => handlePlayDownloaded(item)}
                   className="flex items-start gap-3 sm:gap-4 rounded-xl hover:bg-slate-50 dark:hover:bg-white/[0.04] p-1 -mx-1 transition-colors cursor-pointer group relative"
                 >
-                  {/* 16:9 Thumbnail + Duration + Red Resume Bar (YouTube Mobile Layout) */}
+                  {/* 16:9 Thumbnail + Duration */}
                   <div className="relative w-40 sm:w-48 aspect-video rounded-xl overflow-hidden bg-slate-900 shrink-0">
                     {thumbSrc ? (
                       <img
@@ -492,16 +467,6 @@ export const Downloads: React.FC = () => {
                       <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-white text-[10px] font-bold tracking-tight">
                         {formatDuration(item.duration)}
                       </span>
-                    )}
-
-                    {/* YouTube-style Watch Progress Red Bar */}
-                    {progressPct > 0 && (
-                      <div className="absolute bottom-0 inset-x-0 h-[3px] bg-white/30">
-                        <div
-                          className="h-full bg-[#ff0000]"
-                          style={{ width: `${Math.min(100, Math.max(4, progressPct))}%` }}
-                        />
-                      </div>
                     )}
                   </div>
 
@@ -554,14 +519,6 @@ export const Downloads: React.FC = () => {
                         >
                           <Play className="w-4 h-4" />
                           <span>{isHindi ? 'चलाएं' : 'Play'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleExportToDevice(item)}
-                          className="w-full px-3.5 py-2.5 text-left hover:bg-slate-100 dark:hover:bg-white/10 flex items-center gap-3 font-medium cursor-pointer"
-                        >
-                          <Download className="w-4 h-4" />
-                          <span>{isHindi ? 'डिवाइस में सेव करें (.mp4)' : 'Save to device (.mp4)'}</span>
                         </button>
                         <div className="h-px bg-slate-100 dark:bg-white/10 my-1" />
                         <button

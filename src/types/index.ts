@@ -461,12 +461,13 @@ export interface ChatMessage {
     text: string;
     mediaType?: 'image' | 'video' | 'sticker' | 'gif' | 'audio';
   };
-  deliveryStatus?: 'uploading' | 'sending';
+  deliveryStatus?: 'uploading' | 'sending' | 'pending';
   uploadProgress?: number;
   clientTempId?: string;
   createdAt: any;
   editedAt?: string;
   read: boolean;
+  reactions?: Record<string, string[]>;
 }
 
 export interface ChatSession {
@@ -487,6 +488,7 @@ export interface ChatSession {
   participantIds?: string[];
   lastMessage?: string;
   lastMessageTime?: any;
+  lastMessagePending?: boolean;
   unreadCount: number;
 }
 

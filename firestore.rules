@@ -437,7 +437,18 @@ match /adminSettings/{docId} {
             exists(/databases/$(database)/documents/conversations/$(convId)) &&
             request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participants &&
             resource.data.senderId == request.auth.uid &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt']))
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])) ||
+          (
+            (convId == 'grp_official_creator_club' || (
+              exists(/databases/$(database)/documents/conversations/$(convId)) &&
+              (
+                get(/databases/$(database)/documents/conversations/$(convId)).data.get('isOfficialCommunity', false) == true ||
+                request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participants
+              )
+            )) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']) &&
+            request.resource.data.reactions is map
+          )
         );
         allow delete: if isSignedIn() && (
           (convId == 'grp_official_creator_club' && isOfficialSocialIndiaActor()) ||
@@ -506,13 +517,19 @@ match /adminSettings/{docId} {
         allow create: if isGroupMember() &&
           request.resource.data.senderId == request.auth.uid &&
           request.resource.data.text is string;
-        allow update: if isGroupMember() &&
-          resource.data.senderId == request.auth.uid &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'text', 'editedAt'
-          ]) &&
-          request.resource.data.text is string &&
-          request.resource.data.editedAt is timestamp;
+        allow update: if isGroupMember() && (
+          (
+            resource.data.senderId == request.auth.uid &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'text', 'editedAt'
+            ]) &&
+            request.resource.data.text is string &&
+            request.resource.data.editedAt is timestamp
+          ) || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']) &&
+            request.resource.data.reactions is map
+          )
+        );
         allow delete: if isGroupMember() &&
           resource.data.senderId == request.auth.uid;
       }
@@ -543,6 +560,12 @@ match /adminSettings/{docId} {
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt']) &&
           request.resource.data.text is string &&
           request.resource.data.editedAt is timestamp
+        ) ||
+        (
+          (resource.data.senderId == request.auth.uid ||
+           resource.data.receiverId == request.auth.uid) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions']) &&
+          request.resource.data.reactions is map
         )
       );
 

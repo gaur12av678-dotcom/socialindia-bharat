@@ -319,50 +319,21 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     };
   }, [currentUser?.uid]);
 
-  // Online / Offline connectivity listener (YouTube-style bottom status bar)
-  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
-  const [showBackOnlineBanner, setShowBackOnlineBanner] = useState(false);
-  const wasOfflineRef = useRef(!isOnline);
-  const backOnlineTimerRef = useRef<number | null>(null);
-
+  // Flush any queued offline chat messages automatically when returning online
   useEffect(() => {
     const handleOnline = () => {
-      setIsOnline(true);
-      if (wasOfflineRef.current) {
-        wasOfflineRef.current = false;
-        setShowBackOnlineBanner(true);
-        if (backOnlineTimerRef.current) {
-          window.clearTimeout(backOnlineTimerRef.current);
-        }
-        backOnlineTimerRef.current = window.setTimeout(() => {
-          setShowBackOnlineBanner(false);
-          backOnlineTimerRef.current = null;
-        }, 2500);
+      if (activeUid) {
+        void chatService.flushOutbox(activeUid);
       }
     };
-    const handleOffline = () => {
-      wasOfflineRef.current = true;
-      setShowBackOnlineBanner(false);
-      if (backOnlineTimerRef.current) {
-        window.clearTimeout(backOnlineTimerRef.current);
-        backOnlineTimerRef.current = null;
-      }
-      setIsOnline(false);
-    };
-
+    if (typeof navigator !== 'undefined' && navigator.onLine && activeUid) {
+      void chatService.flushOutbox(activeUid);
+    }
     window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-
     return () => {
       window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-      if (backOnlineTimerRef.current) {
-        window.clearTimeout(backOnlineTimerRef.current);
-      }
     };
-  }, []);
-
-  const hasBottomConnectivityBar = !isOnline || showBackOnlineBanner;
+  }, [activeUid]);
 
   // Global Admin Announcement Broadcast state
   const [announcement, setAnnouncement] = useState<{ active: boolean; message: string; type: string; linkText?: string; linkUrl?: string } | null>(null);
@@ -1868,13 +1839,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </aside>
 
         {/* CONTENT VIEWPORT */}
-        <main className={`flex-1 min-w-0 ${isChatPage ? 'pb-0 overflow-hidden' : isShortsPage ? `${hasBottomConnectivityBar ? 'pb-7 md:pb-8' : 'pb-0 md:pb-8'} overflow-hidden md:overflow-x-clip md:overflow-y-visible` : isWatchPage ? `${hasBottomConnectivityBar ? 'pb-8' : 'pb-0 md:pb-8'} overflow-x-clip overflow-y-visible` : shouldHideBottomNav ? `${hasBottomConnectivityBar ? 'pb-8' : 'pb-0 md:pb-8'} overflow-x-clip overflow-y-visible` : `${hasBottomConnectivityBar ? 'pb-[98px] md:pb-10' : 'pb-20 md:pb-8'} overflow-x-clip overflow-y-visible`}`}>
+        <main className={`flex-1 min-w-0 ${isChatPage ? 'pb-0 overflow-hidden' : isShortsPage ? 'pb-0 md:pb-8 overflow-hidden md:overflow-x-clip md:overflow-y-visible' : isWatchPage ? 'pb-0 md:pb-8 overflow-x-clip overflow-y-visible' : shouldHideBottomNav ? 'pb-0 md:pb-8 overflow-x-clip overflow-y-visible' : 'pb-20 md:pb-8 overflow-x-clip overflow-y-visible'}`}>
           {children}
         </main>
       </div>
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <nav className={`${shouldHideBottomNav ? 'hidden' : 'block md:hidden'} fixed ${hasBottomConnectivityBar ? 'bottom-7' : 'bottom-0 pb-safe'} left-0 right-0 z-40 select-none transition-colors duration-200 ${
+      <nav className={`${shouldHideBottomNav ? 'hidden' : 'block md:hidden'} fixed bottom-0 pb-safe left-0 right-0 z-40 select-none transition-colors duration-200 ${
         isShortsPage
           ? 'border-t border-white/10 bg-[#080a0f]/98 text-white shadow-[0_-4px_16px_rgba(0,0,0,0.22)]'
           : 'border-t border-slate-200/80 bg-white/98 text-slate-900 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] dark:border-slate-800/90 dark:bg-[#0e0f12]/98 dark:text-slate-100'
@@ -1988,39 +1959,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
         </div>
       </nav>
-
-      {/* YOUTUBE-STYLE SLIM PERSISTENT CONNECTIVITY BAR AT BOTTOM */}
-      {hasBottomConnectivityBar && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed bottom-0 left-0 right-0 z-50 h-7 pb-safe px-3 flex items-center justify-center gap-2 text-[11px] font-medium tracking-tight transition-colors select-none ${
-            isOnline
-              ? 'bg-[#0f9d58] text-white'
-              : 'bg-[#212121] text-white border-t border-white/10'
-          }`}
-        >
-          {isOnline ? (
-            <span>{isHindi ? 'फिर से ऑनलाइन' : 'Back online'}</span>
-          ) : (
-            <>
-              <span>{isHindi ? 'कोई कनेक्शन नहीं' : 'No connection'}</span>
-              {!isDownloadsPage && (
-                <>
-                  <span className="opacity-45">•</span>
-                  <button
-                    type="button"
-                    onClick={() => navigate('downloads')}
-                    className="font-semibold text-[#3ea6ff] hover:underline cursor-pointer"
-                  >
-                    {isHindi ? 'डाउनलोड्स' : 'Downloads'}
-                  </button>
-                </>
-              )}
-            </>
-          )}
-        </div>
-      )}
 
       {/* TOAST PANEL */}
       <ToastContainer />

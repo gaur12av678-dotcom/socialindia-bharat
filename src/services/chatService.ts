@@ -20,6 +20,10 @@ import { db, auth } from '../firebase';
 import { ChatMessage, ChatSession, User } from '../types';
 import { userService } from './userService';
 import {
+  autoSaveIncomingChatImages,
+  AutoSaveChatMessageCandidate,
+} from '../utils/mediaDownloadShare';
+import {
   OFFICIAL_SOCIALINDIA_UID,
   OFFICIAL_CREATOR_COMMUNITY_ID,
   OFFICIAL_CREATOR_COMMUNITY_NAME,
@@ -115,6 +119,98 @@ const memoryMessagesCache = new Map<string, ChatMessage[]>();
 const warmedChatUids = new Set<string>();
 const warmedChatPromises = new Map<string, Promise<void>>();
 const legacyDiscoveryCompletedUids = new Set<string>();
+
+export interface OfflineQueuedMessage {
+  clientTempId: string;
+  userId: string;
+  targetId: string;
+  chatKind: 'direct' | 'group' | 'pocket';
+  senderDisplayName: string;
+  text: string;
+  mediaUrl?: string;
+  mediaType?: 'image' | 'video' | 'sticker' | 'gif' | 'audio';
+  mediaDuration?: number;
+  waveform?: number[];
+  replyTo?: ChatMessage['replyTo'];
+  createdAt: string;
+}
+
+const outboxMemoryCache = new Map<string, OfflineQueuedMessage[]>();
+const flushingOutboxPromises = new Map<string, Promise<void>>();
+
+const getOutboxStorageKey = (userId: string) => `socialindia_chat_outbox_${userId}`;
+
+const getOfflineMediaPreviewLabel = (mediaType?: ChatMessage['mediaType']): string => {
+  switch (mediaType) {
+    case 'image': return '📷 Photo';
+    case 'video': return '🎥 Video';
+    case 'audio': return '🎤 Voice message';
+    case 'sticker': return '🌟 Sticker';
+    case 'gif': return '🎞️ GIF';
+    default: return 'Attachment';
+  }
+};
+
+export const normalizeMessageReactions = (raw: unknown): Record<string, string[]> | undefined => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const result: Record<string, string[]> = {};
+  for (const [emoji, uids] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanEmoji = emoji.trim();
+    if (!cleanEmoji || !Array.isArray(uids)) continue;
+    const uniqueUids = Array.from(new Set(uids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)));
+    if (uniqueUids.length > 0) {
+      result[cleanEmoji] = uniqueUids;
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+};
+
+export const computeNextMessageReactions = (
+  currentReactions: Record<string, string[]> | undefined,
+  userId: string,
+  emoji: string
+): Record<string, string[]> => {
+  const cleanEmoji = emoji.trim();
+  const next: Record<string, string[]> = {};
+  let hadSameReaction = false;
+
+  if (currentReactions && typeof currentReactions === 'object') {
+    for (const [key, list] of Object.entries(currentReactions)) {
+      if (!Array.isArray(list)) continue;
+      if (key === cleanEmoji && list.includes(userId)) {
+        hadSameReaction = true;
+      }
+      const filtered = list.filter(id => id !== userId);
+      if (filtered.length > 0) {
+        next[key] = filtered;
+      }
+    }
+  }
+
+  if (!hadSameReaction && cleanEmoji) {
+    next[cleanEmoji] = [...(next[cleanEmoji] || []), userId];
+  }
+
+  return next;
+};
+
+const toPendingChatMessage = (item: OfflineQueuedMessage): ChatMessage => ({
+  id: item.clientTempId,
+  clientTempId: item.clientTempId,
+  senderId: item.userId,
+  receiverId: item.chatKind === 'pocket' ? item.userId : item.targetId,
+  ...(item.chatKind === 'group' ? { groupId: item.targetId } : {}),
+  senderDisplayName: item.senderDisplayName,
+  text: item.text,
+  ...(item.mediaUrl ? { mediaUrl: item.mediaUrl } : {}),
+  ...(item.mediaType ? { mediaType: item.mediaType } : {}),
+  ...(typeof item.mediaDuration === 'number' ? { mediaDuration: item.mediaDuration } : {}),
+  ...(Array.isArray(item.waveform) ? { waveform: item.waveform } : {}),
+  ...(item.replyTo ? { replyTo: item.replyTo } : {}),
+  deliveryStatus: 'pending',
+  createdAt: item.createdAt,
+  read: false,
+});
 
 const unreadCacheByUser = new Map<string, { bySender: Record<string, number>; total: number }>();
 const sharedUnreadSubscriptions = new Map<
@@ -569,6 +665,320 @@ export const chatService = {
     }
   },
 
+  isNetworkOrOfflineError(err: unknown): boolean {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+    const code = String((err as any)?.code || '').toLowerCase();
+    const msg = String((err as any)?.message || '').toLowerCase();
+    return (
+      code === 'unavailable' ||
+      code === 'deadline-exceeded' ||
+      code === 'network-request-failed' ||
+      code === 'aborted' ||
+      msg.includes('offline') ||
+      msg.includes('network') ||
+      msg.includes('failed to fetch') ||
+      msg.includes('client is offline') ||
+      msg.includes('unavailable')
+    );
+  },
+
+  getOutboxMessages(userId: string, targetId?: string): OfflineQueuedMessage[] {
+    if (!userId) return [];
+    let list = outboxMemoryCache.get(userId);
+    if (!list) {
+      try {
+        const raw = localStorage.getItem(getOutboxStorageKey(userId));
+        list = unsealLocalJson<OfflineQueuedMessage[]>(`outbox:${userId}`, raw) || [];
+      } catch {
+        list = [];
+      }
+      outboxMemoryCache.set(userId, list);
+    }
+    return targetId ? list.filter(item => item.targetId === targetId) : list;
+  },
+
+  saveOutboxMessages(userId: string, items: OfflineQueuedMessage[]): void {
+    if (!userId) return;
+    outboxMemoryCache.set(userId, items);
+    try {
+      localStorage.setItem(
+        getOutboxStorageKey(userId),
+        sealLocalJson(`outbox:${userId}`, items)
+      );
+    } catch {
+      // Ignore storage quota errors; memory cache retains queued items for current session
+    }
+  },
+
+  mergeMessagesWithOutbox(userId: string, targetId: string, messages: ChatMessage[]): ChatMessage[] {
+    const outbox = this.getOutboxMessages(userId, targetId);
+    if (outbox.length === 0) return messages;
+
+    const confirmedTempIds = new Set<string>();
+    const confirmedIds = new Set<string>();
+    for (const m of messages) {
+      if (m.deliveryStatus !== 'pending') {
+        if (m.id) confirmedIds.add(m.id);
+        if (m.clientTempId) confirmedTempIds.add(m.clientTempId);
+      }
+    }
+
+    const combined: ChatMessage[] = messages.filter(m => {
+      if (m.deliveryStatus !== 'pending') return true;
+      return !confirmedIds.has(m.id) && !(m.clientTempId && confirmedTempIds.has(m.clientTempId));
+    });
+
+    for (const item of outbox) {
+      if (confirmedTempIds.has(item.clientTempId) || confirmedIds.has(item.clientTempId)) continue;
+      if (!combined.some(m => m.id === item.clientTempId || m.clientTempId === item.clientTempId)) {
+        combined.push(toPendingChatMessage(item));
+      }
+    }
+
+    return combined.sort(
+      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    );
+  },
+
+  applyOutboxToSessions(userId: string, sessions: ChatSession[]): ChatSession[] {
+    const outbox = this.getOutboxMessages(userId);
+    if (outbox.length === 0) {
+      return sessions.map(s => (s.lastMessagePending ? { ...s, lastMessagePending: false } : s));
+    }
+
+    const latestByTarget = new Map<string, OfflineQueuedMessage>();
+    for (const item of outbox) {
+      const prev = latestByTarget.get(item.targetId);
+      if (!prev || new Date(item.createdAt).getTime() >= new Date(prev.createdAt).getTime()) {
+        latestByTarget.set(item.targetId, item);
+      }
+    }
+
+    const updated = sessions.map(s => {
+      const pendingItem = latestByTarget.get(s.userId);
+      if (!pendingItem) {
+        return s.lastMessagePending ? { ...s, lastMessagePending: false } : s;
+      }
+      const pendingTime = new Date(pendingItem.createdAt).getTime();
+      const existingTime = s.lastMessageTime ? new Date(s.lastMessageTime).getTime() : 0;
+      if (pendingTime >= existingTime) {
+        return {
+          ...s,
+          lastMessage: pendingItem.text || getOfflineMediaPreviewLabel(pendingItem.mediaType),
+          lastMessageTime: pendingItem.createdAt,
+          lastMessagePending: true,
+        };
+      }
+      return { ...s, lastMessagePending: true };
+    });
+
+    return updated.sort((a, b) => {
+      if (a.lastMessageTime && b.lastMessageTime) {
+        return new Date(b.lastMessageTime).getTime() - new Date(a.lastMessageTime).getTime();
+      }
+      if (a.lastMessageTime) return -1;
+      if (b.lastMessageTime) return 1;
+      return a.displayName.localeCompare(b.displayName);
+    });
+  },
+
+  enqueueOfflineMessage(userId: string, item: OfflineQueuedMessage): ChatMessage {
+    const existingOutbox = this.getOutboxMessages(userId);
+    const nextOutbox = existingOutbox.some(q => q.clientTempId === item.clientTempId)
+      ? existingOutbox
+      : [...existingOutbox, item];
+    this.saveOutboxMessages(userId, nextOutbox);
+
+    const pendingMsg = toPendingChatMessage(item);
+    const cachedMsgs = this.getCachedMessages(userId, item.targetId);
+    const nextMsgs = this.mergeMessagesWithOutbox(userId, item.targetId, [
+      ...cachedMsgs.filter(m => m.id !== item.clientTempId && m.clientTempId !== item.clientTempId),
+      pendingMsg,
+    ]);
+    this.setCachedMessages(userId, item.targetId, nextMsgs);
+
+    const cachedSessions = this.getCachedSessions(userId);
+    if (cachedSessions.length > 0) {
+      const nextSessions = this.applyOutboxToSessions(userId, cachedSessions);
+      this.setCachedSessions(userId, nextSessions);
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('socialindia:chat-outbox-updated', {
+          detail: { userId, targetId: item.targetId, clientTempId: item.clientTempId },
+        })
+      );
+    }
+
+    return pendingMsg;
+  },
+
+  removeOutboxMessage(userId: string, clientTempId: string): void {
+    if (!userId || !clientTempId) return;
+    const existingOutbox = this.getOutboxMessages(userId);
+    const removedItem = existingOutbox.find(q => q.clientTempId === clientTempId);
+    const nextOutbox = existingOutbox.filter(q => q.clientTempId !== clientTempId);
+    this.saveOutboxMessages(userId, nextOutbox);
+
+    if (removedItem) {
+      const cachedMsgs = this.getCachedMessages(userId, removedItem.targetId).filter(
+        m => m.id !== clientTempId && m.clientTempId !== clientTempId
+      );
+      this.setCachedMessages(userId, removedItem.targetId, cachedMsgs);
+      const cachedSessions = this.getCachedSessions(userId);
+      if (cachedSessions.length > 0) {
+        this.setCachedSessions(userId, this.applyOutboxToSessions(userId, cachedSessions));
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('socialindia:chat-outbox-updated', {
+            detail: { userId, targetId: removedItem.targetId, clientTempId },
+          })
+        );
+      }
+    }
+  },
+
+  async flushOutbox(userId: string): Promise<void> {
+    if (!userId) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+    const inflight = flushingOutboxPromises.get(userId);
+    if (inflight) return inflight;
+
+    const runner = (async () => {
+      while (true) {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) break;
+        const queue = this.getOutboxMessages(userId);
+        if (queue.length === 0) break;
+
+        const item = queue[0];
+        try {
+          let outboundMediaUrl = item.mediaUrl;
+          if (outboundMediaUrl && outboundMediaUrl.startsWith('data:')) {
+            if (item.mediaType === 'audio') {
+              const blob = await fetch(outboundMediaUrl).then(r => r.blob());
+              outboundMediaUrl = await this.uploadChatAudio(blob);
+            } else if (
+              item.mediaType === 'image' ||
+              item.mediaType === 'video' ||
+              (outboundMediaUrl.length > 650_000 && (item.mediaType === 'gif' || item.mediaType === 'sticker'))
+            ) {
+              const blob = await fetch(outboundMediaUrl).then(r => r.blob());
+              const ext =
+                blob.type === 'image/gif' ? 'gif'
+                : blob.type === 'image/webp' ? 'webp'
+                : blob.type.startsWith('video/') ? 'mp4'
+                : 'jpg';
+              const uploadFile = new File([blob], `offline_${item.mediaType || 'media'}_${Date.now()}.${ext}`, {
+                type: blob.type || (item.mediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
+              });
+              const uploaded = await this.uploadChatMedia(uploadFile);
+              outboundMediaUrl = uploaded.url;
+            }
+          }
+
+          const audioMeta =
+            item.mediaType === 'audio' && typeof item.mediaDuration === 'number'
+              ? { duration: item.mediaDuration, waveform: item.waveform || [] }
+              : undefined;
+
+          const sentId =
+            item.chatKind === 'pocket'
+              ? await this.sendPocketMessage(
+                  item.userId,
+                  item.text,
+                  outboundMediaUrl,
+                  item.mediaType,
+                  item.replyTo,
+                  item.clientTempId,
+                  audioMeta
+                )
+              : item.chatKind === 'group'
+                ? await this.sendGroupMessage(
+                    item.targetId,
+                    item.userId,
+                    item.senderDisplayName,
+                    item.text,
+                    outboundMediaUrl,
+                    item.mediaType,
+                    item.replyTo,
+                    item.clientTempId,
+                    audioMeta
+                  )
+                : await this.sendMessage(
+                    item.userId,
+                    item.targetId,
+                    item.text,
+                    outboundMediaUrl,
+                    item.mediaType,
+                    item.replyTo,
+                    item.clientTempId,
+                    audioMeta
+                  );
+
+          const remaining = this.getOutboxMessages(userId).filter(
+            q => q.clientTempId !== item.clientTempId
+          );
+          this.saveOutboxMessages(userId, remaining);
+
+          const cachedMsgs = this.getCachedMessages(userId, item.targetId);
+          const alreadyHasReal = Boolean(
+            sentId &&
+            cachedMsgs.some(
+              m => m.id === sentId || (m.id !== item.clientTempId && m.clientTempId === item.clientTempId && m.deliveryStatus !== 'pending')
+            )
+          );
+          const nextMsgs = alreadyHasReal
+            ? cachedMsgs.filter(m => m.id !== item.clientTempId)
+            : cachedMsgs.map(m =>
+                m.id === item.clientTempId || m.clientTempId === item.clientTempId
+                  ? {
+                      ...m,
+                      id: sentId || m.id,
+                      ...(outboundMediaUrl ? { mediaUrl: outboundMediaUrl } : {}),
+                      deliveryStatus: undefined,
+                      uploadProgress: undefined,
+                    }
+                  : m
+              );
+          this.setCachedMessages(userId, item.targetId, nextMsgs);
+
+          const cachedSessions = this.getCachedSessions(userId);
+          if (cachedSessions.length > 0) {
+            this.setCachedSessions(userId, this.applyOutboxToSessions(userId, cachedSessions));
+          }
+
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('socialindia:chat-outbox-synced', {
+                detail: {
+                  userId,
+                  targetId: item.targetId,
+                  clientTempId: item.clientTempId,
+                  sentId: sentId || item.clientTempId,
+                  mediaUrl: outboundMediaUrl,
+                },
+              })
+            );
+          }
+        } catch (err) {
+          if (this.isNetworkOrOfflineError(err) || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+            break;
+          }
+          // Permanent failure (e.g. restricted permissions): drop from queue so other messages can send
+          this.removeOutboxMessage(userId, item.clientTempId);
+        }
+      }
+    })().finally(() => {
+      flushingOutboxPromises.delete(userId);
+    });
+
+    flushingOutboxPromises.set(userId, runner);
+    return runner;
+  },
+
   getCachedUnreadBySender(currentUserId: string): { bySender: Record<string, number>; total: number } {
     if (!currentUserId) return { bySender: {}, total: 0 };
     const mem = unreadCacheByUser.get(currentUserId);
@@ -966,7 +1376,9 @@ export const chatService = {
     };
     let officialMeta: OfficialCommunityMeta = defaultMeta;
     let officialCommunitySession: ChatSession = buildOfficialCommunitySession(defaultMeta);
-    let convGroupSessions: ChatSession[] = [];
+    let convGroupSessions: ChatSession[] = this.getCachedSessions(currentUserId).filter(
+      s => s.isGroup && !isOfficialCreatorCommunity(s)
+    );
     let dedicatedGroupSessions: ChatSession[] = [];
     let legacyDiscoveryStarted = false;
 
@@ -1032,7 +1444,7 @@ export const chatService = {
         void migrateLegacyCreatorClubMessagesIfAdmin(currentUserId, legacyCreatorClubMatch.userId);
       }
 
-      const merged = [...directMap.values(), ...groupMap.values()].sort((a, b) => {
+      const sortedBase = [...directMap.values(), ...groupMap.values()].sort((a, b) => {
         if (a.lastMessageTime && b.lastMessageTime) {
           return new Date(b.lastMessageTime).getTime() -
             new Date(a.lastMessageTime).getTime();
@@ -1041,6 +1453,7 @@ export const chatService = {
         if (b.lastMessageTime) return 1;
         return a.displayName.localeCompare(b.displayName);
       });
+      const merged = this.applyOutboxToSessions(currentUserId, sortedBase);
       this.setCachedSessions(currentUserId, merged);
       callback(merged);
     };
@@ -1219,6 +1632,15 @@ export const chatService = {
             }
 
             if (unsubscribed) return;
+            if (
+              snapshot.metadata.fromCache &&
+              nextDirectSessions.length === 0 &&
+              nextConvGroups.length === 0 &&
+              (directSessions.length > 0 || convGroupSessions.length > 0 || legacyDirectSessions.length > 0)
+            ) {
+              publishSessions();
+              return;
+            }
             convGroupSessions = nextConvGroups;
             directSessions = nextDirectSessions;
             publishSessions();
@@ -1333,13 +1755,16 @@ export const chatService = {
               })
             );
             if (unsubscribed) return;
+            if (snapshot.metadata.fromCache && nextGroups.length === 0 && dedicatedGroupSessions.length > 0) {
+              return;
+            }
             dedicatedGroupSessions = nextGroups;
             publishSessions();
           } catch {}
         })();
       },
       () => {
-        dedicatedGroupSessions = [];
+        publishSessions();
       }
     );
 
@@ -1862,7 +2287,8 @@ export const chatService = {
             editedAt: data.editedAt?.toDate
               ? data.editedAt.toDate().toISOString()
               : data.editedAt || undefined,
-            read: false
+            read: false,
+            ...(normalizeMessageReactions(data.reactions) ? { reactions: normalizeMessageReactions(data.reactions) } : {})
           } as ChatMessage;
         })
       );
@@ -1899,13 +2325,20 @@ export const chatService = {
                   if (unsubscribed || legacySnap.empty) return;
                   const legacyMsgs = (await mapAndDecryptSnapshot(legacySnap)).reverse();
                   if (unsubscribed) return;
-                  this.setCachedMessages(cacheOwnerId, groupId, legacyMsgs);
-                  callback(legacyMsgs);
+                  const mergedLegacy = this.mergeMessagesWithOutbox(cacheOwnerId, groupId, legacyMsgs);
+                  this.setCachedMessages(cacheOwnerId, groupId, mergedLegacy);
+                  callback(mergedLegacy);
                 } catch {}
               });
             }
-            this.setCachedMessages(cacheOwnerId, groupId, mapped);
-            callback(mapped);
+            const existingCached = this.getCachedMessages(cacheOwnerId, groupId);
+            if (snapshot.metadata.fromCache && mapped.length === 0 && existingCached.length > 0) {
+              callback(this.mergeMessagesWithOutbox(cacheOwnerId, groupId, existingCached));
+              return;
+            }
+            const merged = this.mergeMessagesWithOutbox(cacheOwnerId, groupId, mapped);
+            this.setCachedMessages(cacheOwnerId, groupId, merged);
+            callback(merged);
           })();
         },
         error => {
@@ -1914,7 +2347,7 @@ export const chatService = {
             attachCollectionListener('conversations');
             return;
           }
-          callback(this.getCachedMessages(cacheOwnerId, groupId));
+          callback(this.mergeMessagesWithOutbox(cacheOwnerId, groupId, this.getCachedMessages(cacheOwnerId, groupId)));
         }
       );
     };
@@ -2047,7 +2480,8 @@ export const chatService = {
           ? raw.editedAt.toDate().toISOString()
           : raw?.editedAt || undefined,
         ...(raw?.clientTempId ? { clientTempId: String(raw.clientTempId) } : {}),
-        read: true
+        read: true,
+        ...(normalizeMessageReactions(raw?.reactions) ? { reactions: normalizeMessageReactions(raw?.reactions) } : {})
       };
     };
 
@@ -2058,9 +2492,10 @@ export const chatService = {
       if (fromSubcollection) {
         for (const msg of subcollectionMessages) mergedMap.set(msg.id, msg);
       }
-      const merged = [...mergedMap.values()].sort(
+      const sorted = [...mergedMap.values()].sort(
         (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
       );
+      const merged = this.mergeMessagesWithOutbox(userId, pocketKey, sorted);
       this.setCachedMessages(userId, pocketKey, merged);
       callback(merged);
     };
@@ -2075,12 +2510,17 @@ export const chatService = {
               ? snapshot.data().messages
               : [];
             fallbackMessages = await Promise.all(rawList.map(normalizeStoredPocketMsg));
+            const existingCached = this.getCachedMessages(userId, pocketKey);
+            if (snapshot.metadata.fromCache && fallbackMessages.length === 0 && existingCached.length > 0) {
+              callback(this.mergeMessagesWithOutbox(userId, pocketKey, existingCached));
+              return;
+            }
             publishMerged(false);
           })();
         },
         () => {
           if (!unsubscribed) {
-            callback(this.getCachedMessages(userId, pocketKey));
+            callback(this.mergeMessagesWithOutbox(userId, pocketKey, this.getCachedMessages(userId, pocketKey)));
           }
         }
       );
@@ -2116,6 +2556,16 @@ export const chatService = {
           );
           if (unsubscribed) return;
           subcollectionMessages = decoded.reverse();
+          const existingCached = this.getCachedMessages(userId, pocketKey);
+          if (
+            snapshot.metadata.fromCache &&
+            subcollectionMessages.length === 0 &&
+            fallbackMessages.length === 0 &&
+            existingCached.length > 0
+          ) {
+            callback(this.mergeMessagesWithOutbox(userId, pocketKey, existingCached));
+            return;
+          }
           publishMerged(true);
         })();
       },
@@ -2481,7 +2931,9 @@ export const chatService = {
   // Listen only to messages exchanged between the selected two users (decrypted via E2EE).
   listenToMessages(userA: string, userB: string, callback: (messages: ChatMessage[]) => void) {
     const messagesCol = collection(db, 'chats');
-    const cachedMsgs = this.getCachedMessages(userA, userB).filter(m => !m.id.startsWith('temp_'));
+    const cachedMsgs = this.getCachedMessages(userA, userB).filter(
+      m => !m.id.startsWith('temp_') && m.deliveryStatus !== 'pending'
+    );
     const messagesByPair = new Map<string, ChatMessage[]>([
       [`${userA}_${userB}`, cachedMsgs.filter(m => m.senderId === userA && m.receiverId === userB)],
       [`${userB}_${userA}`, cachedMsgs.filter(m => m.senderId === userB && m.receiverId === userA)],
@@ -2505,11 +2957,12 @@ export const chatService = {
       const unique = Array.from(
         new Map(merged.map(message => [message.id, message])).values()
       );
+      const withOutbox = this.mergeMessagesWithOutbox(userA, userB, unique);
 
       if (persistCache) {
-        this.setCachedMessages(userA, userB, unique);
+        this.setCachedMessages(userA, userB, withOutbox);
       }
-      callback(unique);
+      callback(withOutbox);
     };
 
     const createListener = (senderId: string, receiverId: string) => {
@@ -2560,7 +3013,8 @@ export const chatService = {
                   editedAt: data.editedAt?.toDate
                     ? data.editedAt.toDate().toISOString()
                     : data.editedAt || undefined,
-                  read: Boolean(data.read)
+                  read: Boolean(data.read),
+                  ...(normalizeMessageReactions(data.reactions) ? { reactions: normalizeMessageReactions(data.reactions) } : {})
                 } as ChatMessage;
               })
             );
@@ -2582,9 +3036,7 @@ export const chatService = {
           })();
         },
         () => {
-          if (messagesByPair.size === 0) {
-            callback(this.getCachedMessages(userA, userB));
-          }
+          publishMessages(false);
         }
       );
     };
@@ -2810,6 +3262,7 @@ export const chatService = {
       const handleSnapshot = (snapshot: any) => {
         const countsBySender: Record<string, number> = {};
         let totalUnread = 0;
+        const incomingImageCandidates: AutoSaveChatMessageCandidate[] = [];
 
         for (const docSnap of snapshot.docs) {
           const data = docSnap.data();
@@ -2817,7 +3270,26 @@ export const chatService = {
           if (data.read !== true && senderId && senderId !== currentUserId) {
             countsBySender[senderId] = (countsBySender[senderId] || 0) + 1;
             totalUnread += 1;
+            if (typeof data.mediaUrl === 'string' && data.mediaUrl) {
+              const createdAtIso = data.createdAt?.toDate
+                ? data.createdAt.toDate().toISOString()
+                : typeof data.createdAt === 'string'
+                  ? data.createdAt
+                  : new Date().toISOString();
+              incomingImageCandidates.push({
+                id: docSnap.id,
+                senderId,
+                mediaUrl: data.mediaUrl,
+                mediaType: data.mediaType || undefined,
+                createdAt: createdAtIso,
+                read: false,
+              });
+            }
           }
+        }
+
+        if (incomingImageCandidates.length > 0 && !snapshot.metadata?.fromCache) {
+          autoSaveIncomingChatImages(incomingImageCandidates, currentUserId);
         }
 
         const nextCache = { bySender: countsBySender, total: totalUnread };
@@ -2939,5 +3411,94 @@ export const chatService = {
     } catch (err) {
       console.warn('Firestore markAsRead failed:', err);
     }
+  },
+
+  async toggleMessageReaction(options: {
+    messageId: string;
+    userId: string;
+    emoji: string;
+    isPocket?: boolean;
+    isGroup?: boolean;
+    groupId?: string;
+    partnerId?: string;
+    currentReactions?: Record<string, string[]>;
+  }): Promise<Record<string, string[]>> {
+    const {
+      messageId,
+      userId,
+      emoji,
+      isPocket = false,
+      isGroup = false,
+      groupId,
+      partnerId,
+      currentReactions,
+    } = options;
+
+    if (!messageId || !userId || !emoji.trim()) {
+      return currentReactions || {};
+    }
+
+    const nextReactions = computeNextMessageReactions(currentReactions, userId, emoji);
+    const cacheTargetId = isPocket ? `pocket_${userId}` : isGroup ? groupId : partnerId;
+
+    if (cacheTargetId) {
+      const cached = this.getCachedMessages(userId, cacheTargetId).map(m =>
+        m.id === messageId
+          ? { ...m, reactions: Object.keys(nextReactions).length > 0 ? nextReactions : undefined }
+          : m
+      );
+      this.setCachedMessages(userId, cacheTargetId, cached);
+    }
+
+    if (messageId.startsWith('temp_')) {
+      return nextReactions;
+    }
+
+    if (isPocket) {
+      if (!messageId.startsWith('pocket_')) {
+        try {
+          await updateDoc(doc(db, 'users', userId, 'pocketMessages', messageId), {
+            reactions: nextReactions,
+          });
+          return nextReactions;
+        } catch {
+          // Fall through to private pocket doc fallback
+        }
+      }
+      const privatePocketRef = doc(db, 'users', userId, 'private', 'pocket');
+      const snap = await getDoc(privatePocketRef);
+      const currentList: ChatMessage[] =
+        snap.exists() && Array.isArray(snap.data()?.messages) ? snap.data().messages : [];
+      if (currentList.length > 0) {
+        const nextList = currentList.map(m =>
+          m.id === messageId ? { ...m, reactions: nextReactions } : m
+        );
+        await setDoc(privatePocketRef, { messages: nextList, updatedAt: Timestamp.now() }, { merge: true });
+      }
+      return nextReactions;
+    }
+
+    if (isGroup && groupId) {
+      const colName = groupId.startsWith('grp_') ? 'conversations' : 'groupChats';
+      const tryReact = async (targetCol: 'conversations' | 'groupChats') => {
+        const messageRef = doc(db, targetCol, groupId, 'messages', messageId);
+        await updateDoc(messageRef, { reactions: nextReactions });
+      };
+      try {
+        await tryReact(colName);
+      } catch (err) {
+        if (colName === 'groupChats' && isPermissionDeniedError(err)) {
+          await tryReact('conversations');
+        } else {
+          throw err;
+        }
+      }
+      return nextReactions;
+    }
+
+    await updateDoc(doc(db, 'chats', messageId), {
+      reactions: nextReactions,
+    });
+    return nextReactions;
   }
 };
