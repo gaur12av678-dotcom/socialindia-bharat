@@ -17,6 +17,7 @@ import { liveBroadcastService } from '../services/liveBroadcastService';
 import { useTranslation } from '../i18n';
 import { isUserVerified } from '../utils/userUtils';
 import { openShareModal } from './ShareModal';
+import { MediaActionMenu, MediaActionMenuItem } from './MediaActionMenu';
 import { 
   MoreVertical, 
   Share2, 
@@ -88,7 +89,6 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
   });
   const [showMenu, setShowMenu] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
-  const [openMenuUpward, setOpenMenuUpward] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   // Dynamic live stream status - reacts immediately when live stream ends
@@ -162,13 +162,6 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
     window.addEventListener('socialindia:close-card-menus', handleCloseAllMenus);
     return () => window.removeEventListener('socialindia:close-card-menus', handleCloseAllMenus);
   }, [video.videoId]);
-
-  useEffect(() => {
-    if (!showMenu) return;
-    const handleOutsideClick = () => setShowMenu(false);
-    window.addEventListener('click', handleOutsideClick);
-    return () => window.removeEventListener('click', handleOutsideClick);
-  }, [showMenu]);
 
   useEffect(() => {
     if (!video.creatorId) return;
@@ -428,6 +421,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
         <div className="relative shrink-0">
           <button
             ref={menuButtonRef}
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               const nextOpen = !showMenu;
@@ -435,31 +429,37 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                 window.dispatchEvent(new CustomEvent('socialindia:close-card-menus', {
                   detail: { videoId: video.videoId }
                 }));
-                if (menuButtonRef.current) {
-                  const rect = menuButtonRef.current.getBoundingClientRect();
-                  const spaceBelow = window.innerHeight - rect.bottom;
-                  setOpenMenuUpward(spaceBelow < 230 && rect.top > 230);
-                } else {
-                  setOpenMenuUpward(false);
-                }
               }
               setShowMenu(nextOpen);
             }}
-            className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+            className="w-9 h-9 -mr-1.5 -mt-1 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 cursor-pointer transition-colors"
             title={isHindi ? 'वीडियो विकल्प' : 'Video options'}
+            aria-label={isHindi ? 'वीडियो विकल्प' : 'Video options'}
+            aria-haspopup="menu"
+            aria-expanded={showMenu}
           >
-            <MoreVertical className="w-4 h-4" />
+            <MoreVertical className="w-[18px] h-[18px]" />
           </button>
 
-          {/* 3-Dots Dropdown Popover */}
-          {showMenu && (
-            <div 
-              onClick={(e) => e.stopPropagation()}
-              className={`absolute right-0 ${openMenuUpward ? 'bottom-8' : 'top-7'} w-52 bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl py-1.5 z-[70] text-xs animate-in fade-in`}
-            >
-              <button
-                onClick={() => {
-                  const shareUrl = `${window.location.origin}/${video.isShort ? 'shorts' : 'watch'}/${encodeURIComponent(video.videoId)}`;
+          <MediaActionMenu
+            isOpen={showMenu}
+            onClose={() => setShowMenu(false)}
+            anchorRef={menuButtonRef}
+            ariaLabel={isHindi ? 'वीडियो विकल्प' : 'Video options'}
+            cancelLabel={isHindi ? 'रद्द करें' : 'Cancel'}
+            media={{
+              title: video.title,
+              subtitle: video.creatorDisplayName || video.creatorUsername,
+              thumbnailUrl: video.thumbnailUrl,
+              isShort: Boolean(video.isShort),
+            }}
+            items={[
+              {
+                id: 'share',
+                label: t('action_share', 'Share'),
+                icon: <Share2 className="w-4 h-4" />,
+                onClick: () => {
+                  const shareUrl = `${window.location.origin}/${video.isShort ? 'clips' : 'watch'}/${encodeURIComponent(video.videoId)}`;
                   openShareModal({
                     url: shareUrl,
                     title: video.title,
@@ -475,15 +475,17 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                     creatorDisplayName: video.creatorDisplayName,
                   });
                   setShowMenu(false);
-                }}
-                className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
-              >
-                <Share2 className="w-3.5 h-3.5 text-blue-500" />
-                <span>{t('action_share', 'Share')}</span>
-              </button>
-
-              <button
-                onClick={async () => {
+                },
+              },
+              {
+                id: 'download',
+                label: downloadState?.status === 'downloading'
+                  ? (isHindi ? 'डाउनलोड हो रहा है' : 'Downloading')
+                  : t('action_download', 'Download'),
+                sublabel: downloadState?.status === 'downloading' ? `${downloadState.progress}%` : undefined,
+                icon: <ArrowDownToLine className={`w-4 h-4 ${downloadState?.status === 'downloading' ? 'animate-bounce' : ''}`} />,
+                disabled: downloadState?.status === 'downloading',
+                onClick: async () => {
                   setShowMenu(false);
                   try {
                     await downloadService.downloadVideo(video);
@@ -491,20 +493,13 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                   } catch {
                     addToast(isHindi ? 'वीडियो डाउनलोड नहीं हो सका।' : 'Could not download this video.', 'error');
                   }
-                }}
-                disabled={downloadState?.status === 'downloading'}
-                className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer disabled:opacity-60"
-              >
-                <ArrowDownToLine className={`w-3.5 h-3.5 text-emerald-500 ${downloadState?.status === 'downloading' ? 'animate-bounce' : ''}`} />
-                <span>
-                  {downloadState?.status === 'downloading'
-                    ? (isHindi ? `डाउनलोड हो रहा है (${downloadState.progress}%)` : `Downloading (${downloadState.progress}%)`)
-                    : t('action_download', 'Download')}
-                </span>
-              </button>
-
-              <button
-                onClick={() => {
+                },
+              },
+              {
+                id: 'playlist',
+                label: isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to Playlist',
+                icon: <Bookmark className="w-4 h-4" />,
+                onClick: () => {
                   setShowMenu(false);
                   if (!currentUser) {
                     addToast(isHindi ? 'वीडियो सहेजने के लिए कृपया साइन इन करें' : 'Please sign in to save videos', 'info');
@@ -512,15 +507,13 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                     return;
                   }
                   setPlaylistModalOpen(true);
-                }}
-                className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
-              >
-                <Bookmark className="w-3.5 h-3.5 text-purple-500" />
-                <span>{isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to Playlist'}</span>
-              </button>
-
-              <button
-                onClick={() => {
+                },
+              },
+              {
+                id: 'watch-later',
+                label: isHindi ? 'बाद में देखें (Watch Later)' : 'Save to Watch Later',
+                icon: <Clock className="w-4 h-4" />,
+                onClick: () => {
                   setShowMenu(false);
                   if (!currentUser) {
                     addToast(isHindi ? 'वीडियो सहेजने के लिए कृपया साइन इन करें' : 'Please sign in to save videos', 'info');
@@ -530,19 +523,15 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                   savedVideoService.saveVideo(currentUser.uid, video);
                   playlistService.syncVideoInSavedPlaylist(currentUser.uid, video, true).catch(console.warn);
                   addToast(isHindi ? 'बाद में देखने के लिए सहेजा गया!' : 'Saved to Watch Later!', 'success');
-                }}
-                className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
-              >
-                <Clock className="w-3.5 h-3.5 text-amber-500" />
-                <span>{isHindi ? 'बाद में देखें (Watch Later)' : 'Save to Watch Later'}</span>
-              </button>
-
-              {!hideNotInterested && (
-                <>
-                  <div className="h-px bg-slate-100 dark:bg-slate-700 my-1" />
-
-                  <button
-                    onClick={() => {
+                },
+              },
+              ...(!hideNotInterested
+                ? [{
+                    id: 'not-interested',
+                    label: isHindi ? 'रुचि नहीं है' : 'Not interested',
+                    icon: <Ban className="w-4 h-4" />,
+                    dividerBefore: true,
+                    onClick: () => {
                       recommendationService.markNotInterested(video, currentUser?.uid);
                       addToast(
                         isHindi
@@ -551,16 +540,11 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                         'info'
                       );
                       setShowMenu(false);
-                    }}
-                    className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-500 font-medium cursor-pointer"
-                  >
-                    <Ban className="w-3.5 h-3.5 text-slate-400" />
-                    <span>{isHindi ? 'रुचि नहीं है' : 'Not interested'}</span>
-                  </button>
-                </>
-              )}
-            </div>
-          )}
+                    },
+                  } satisfies MediaActionMenuItem]
+                : []),
+            ]}
+          />
         </div>
       </div>
 

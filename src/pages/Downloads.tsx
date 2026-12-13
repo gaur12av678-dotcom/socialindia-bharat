@@ -18,6 +18,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
+import { MediaActionMenu } from '../components/MediaActionMenu';
 
 export const Downloads: React.FC = () => {
   const { navigate } = useRouter();
@@ -37,6 +38,7 @@ export const Downloads: React.FC = () => {
   const [isClearingAll, setIsClearingAll] = useState(false);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const createdThumbUrlsRef = useRef<string[]>([]);
+  const rowMenuAnchorRef = useRef<HTMLButtonElement | null>(null);
 
   const revokeThumbUrls = () => {
     createdThumbUrlsRef.current.forEach((url) => {
@@ -497,40 +499,19 @@ export const Downloads: React.FC = () => {
                   <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        rowMenuAnchorRef.current = e.currentTarget;
                         setHeaderMenuOpen(false);
                         setActiveRowMenuId(isMenuOpen ? null : item.videoId);
                       }}
-                      className="p-2 -mr-1.5 rounded-full hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 cursor-pointer"
+                      className="w-10 h-10 -mr-2 rounded-full flex items-center justify-center hover:bg-slate-200/70 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 cursor-pointer active:scale-95 transition-colors"
                       aria-label={isHindi ? 'वीडियो विकल्प' : 'Video options'}
+                      aria-haspopup="menu"
+                      aria-expanded={isMenuOpen}
                     >
-                      <MoreVertical className="w-4 h-4" />
+                      <MoreVertical className="w-[18px] h-[18px]" />
                     </button>
-
-                    {isMenuOpen && (
-                      <div className="absolute right-0 top-9 w-52 bg-white dark:bg-[#212121] border border-slate-200 dark:border-white/10 rounded-xl shadow-2xl py-1.5 z-40 text-xs sm:text-sm">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveRowMenuId(null);
-                            handlePlayDownloaded(item);
-                          }}
-                          className="w-full px-3.5 py-2.5 text-left hover:bg-slate-100 dark:hover:bg-white/10 flex items-center gap-3 font-medium cursor-pointer"
-                        >
-                          <Play className="w-4 h-4" />
-                          <span>{isHindi ? 'चलाएं' : 'Play'}</span>
-                        </button>
-                        <div className="h-px bg-slate-100 dark:bg-white/10 my-1" />
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(item.videoId, item.title)}
-                          className="w-full px-3.5 py-2.5 text-left hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 flex items-center gap-3 font-semibold cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                          <span>{isHindi ? 'डाउनलोड से हटाएं' : 'Delete from downloads'}</span>
-                        </button>
-                      </div>
-                    )}
                   </div>
                 </div>
               );
@@ -538,6 +519,49 @@ export const Downloads: React.FC = () => {
           </div>
         )}
       </div>
+
+      {(() => {
+        const activeDownloadedItem = activeRowMenuId
+          ? filteredDownloads.find((item) => item.videoId === activeRowMenuId)
+          : null;
+        if (!activeDownloadedItem) return null;
+        return (
+          <MediaActionMenu
+            isOpen={true}
+            onClose={() => setActiveRowMenuId(null)}
+            anchorRef={rowMenuAnchorRef}
+            ariaLabel={isHindi ? 'वीडियो विकल्प' : 'Video options'}
+            cancelLabel={isHindi ? 'रद्द करें' : 'Cancel'}
+            media={{
+              title: activeDownloadedItem.title,
+              subtitle: activeDownloadedItem.creatorDisplayName || activeDownloadedItem.creatorUsername,
+              thumbnailUrl: thumbnailUrls[activeDownloadedItem.videoId] || activeDownloadedItem.thumbnailUrl,
+              isShort: Boolean(activeDownloadedItem.isShort),
+            }}
+            items={[
+              {
+                id: 'play',
+                label: isHindi ? 'चलाएं' : 'Play',
+                icon: <Play className="w-4 h-4" />,
+                onClick: () => {
+                  setActiveRowMenuId(null);
+                  handlePlayDownloaded(activeDownloadedItem);
+                },
+              },
+              {
+                id: 'delete',
+                label: isHindi ? 'डाउनलोड से हटाएं' : 'Delete from downloads',
+                icon: <Trash2 className="w-4 h-4" />,
+                tone: 'danger',
+                dividerBefore: true,
+                onClick: () => {
+                  void handleDelete(activeDownloadedItem.videoId, activeDownloadedItem.title);
+                },
+              },
+            ]}
+          />
+        );
+      })()}
 
       {/* OFFLINE STORAGE & SETTINGS MODAL */}
       {storageModalOpen && (

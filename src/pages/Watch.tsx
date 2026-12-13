@@ -24,6 +24,7 @@ import { AdSenseSlot } from '../components/ads/AdSenseSlot';
 import { ExternalBannerAd } from '../components/ads/ExternalBannerAd';
 import { CustomVideoPlayer } from '../components/CustomVideoPlayer';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
+import { MediaActionMenu } from '../components/MediaActionMenu';
 import { UserAvatar } from '../components/UserAvatar';
 import { parseVideoUrl, formatViews, formatTimeAgo, formatDuration, formatSubscribers, getInitials, prewarmVideoPlayback } from '../utils/videoUtils';
 import { liveBroadcastService } from '../services/liveBroadcastService';
@@ -127,6 +128,8 @@ export const Watch: React.FC = () => {
   const [isPostingComment, setIsPostingComment] = useState(false);
   const [showMoreActions, setShowMoreActions] = useState(false);
   const [activeRelatedMenuId, setActiveRelatedMenuId] = useState<string | null>(null);
+  const moreActionsBtnRef = useRef<HTMLButtonElement>(null);
+  const relatedMenuAnchorRef = useRef<HTMLButtonElement | null>(null);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('All');
   const [savedWatchLaterMap, setSavedWatchLaterMap] = useState<Record<string, boolean>>({});
   const [notInterestedVersion, setNotInterestedVersion] = useState(0);
@@ -2199,88 +2202,94 @@ export const Watch: React.FC = () => {
                 {/* 3-Dots More Button (YouTube Style) */}
                 <div className="relative shrink-0">
                   <button
+                    ref={moreActionsBtnRef}
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       setShowMoreActions(!showMoreActions);
                     }}
-                    className={`rounded-full w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center transition-colors cursor-pointer shadow-xs ${
+                    className={`rounded-full w-10 h-10 sm:w-9 sm:h-9 flex items-center justify-center transition-colors cursor-pointer shadow-xs ${
                       showMoreActions 
                         ? 'bg-blue-600 text-white' 
                         : 'bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700/80 text-slate-800 dark:text-slate-100'
                     }`}
                     title={isHindi ? 'अधिक विकल्प' : 'More actions'}
+                    aria-label={isHindi ? 'अधिक विकल्प' : 'More actions'}
+                    aria-haspopup="menu"
+                    aria-expanded={showMoreActions}
                   >
-                    <MoreHorizontal className="w-4 h-4" />
+                    <MoreHorizontal className="w-[18px] h-[18px]" />
                   </button>
                 </div>
               </div>
 
-              {/* YouTube-Style Floating 3-Dots Dropdown Menu (Screenshot 3 Matching) */}
-              {showMoreActions && (
-                <>
-                  <div 
-                    onClick={() => setShowMoreActions(false)}
-                    className="fixed inset-0 z-40 bg-black/10 backdrop-blur-[0.5px]"
-                  />
-                  <div 
-                    onClick={(e) => e.stopPropagation()}
-                    className="absolute right-0 top-full mt-2 w-60 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700/80 rounded-2xl shadow-2xl py-2 z-50 text-xs animate-in fade-in space-y-0.5"
-                  >
-                    {/* 1. Download */}
-                    <button
-                      onClick={() => {
-                        handleDownloadToggle();
-                        setShowMoreActions(false);
-                      }}
-                      className="w-full px-4 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-3 text-left text-slate-800 dark:text-slate-100 font-bold cursor-pointer transition-colors"
-                    >
-                      <ArrowDownToLine className="w-4 h-4 text-emerald-500 shrink-0" />
-                      <span>{t('action_download', 'Download')}</span>
-                    </button>
-
-                    {/* 3. Save to Playlist */}
-                    <button
-                      onClick={() => {
-                        setSaveModalVideo(video);
-                        setPlaylistModalOpen(true);
-                        setShowMoreActions(false);
-                      }}
-                      className="w-full px-4 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-3 text-left text-slate-800 dark:text-slate-100 font-bold cursor-pointer transition-colors"
-                    >
-                      <Bookmark className="w-4 h-4 text-purple-500 shrink-0" />
-                      <span>{isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to Playlist'}</span>
-                    </button>
-
-                    {/* 4. Copy Link */}
-                    <button
-                      onClick={() => {
-                        handleShare();
-                        setShowMoreActions(false);
-                      }}
-                      className="w-full px-4 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-3 text-left text-slate-800 dark:text-slate-100 font-bold cursor-pointer transition-colors"
-                    >
-                      <Share2 className="w-4 h-4 text-blue-500 shrink-0" />
-                      <span>{isHindi ? 'वीडियो लिंक कॉपी करें' : 'Copy video link'}</span>
-                    </button>
-
-                    <div className="h-px bg-slate-100 dark:bg-slate-700/60 my-1" />
-
-                    {/* 5. Report */}
-                    <button
-                      onClick={() => {
-                        setReportType('video');
-                        setReportTargetId(video.videoId);
-                        setReportModalOpen(true);
-                        setShowMoreActions(false);
-                      }}
-                      className="w-full px-4 py-2.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-3 text-left text-rose-600 dark:text-rose-400 font-bold cursor-pointer transition-colors"
-                    >
-                      <Flag className="w-4 h-4 shrink-0" />
-                      <span>{t('action_report', 'Report')}</span>
-                    </button>
-                  </div>
-                </>
-              )}
+              <MediaActionMenu
+                isOpen={showMoreActions}
+                onClose={() => setShowMoreActions(false)}
+                anchorRef={moreActionsBtnRef}
+                ariaLabel={isHindi ? 'अधिक विकल्प' : 'More actions'}
+                cancelLabel={isHindi ? 'रद्द करें' : 'Cancel'}
+                media={{
+                  title: video.title,
+                  subtitle: video.creatorDisplayName || video.creatorUsername,
+                  thumbnailUrl: video.thumbnailUrl,
+                  isShort: Boolean(video.isShort),
+                }}
+                items={[
+                  {
+                    id: 'download',
+                    label: downloadProgress !== null
+                      ? (isHindi ? 'डाउनलोड हो रहा है' : 'Downloading')
+                      : isDownloaded
+                      ? (isHindi ? 'ऑफ़लाइन सहेजा गया' : 'Downloaded')
+                      : t('action_download', 'Download'),
+                    sublabel: downloadProgress !== null ? `${downloadProgress}%` : undefined,
+                    icon: downloadProgress !== null
+                      ? <Loader2 className="w-4 h-4 animate-spin" />
+                      : isDownloaded
+                      ? <CheckCircle2 className="w-4 h-4" />
+                      : <ArrowDownToLine className="w-4 h-4" />,
+                    tone: isDownloaded ? 'positive' : 'default',
+                    disabled: downloadProgress !== null,
+                    onClick: () => {
+                      handleDownloadToggle();
+                      setShowMoreActions(false);
+                    },
+                  },
+                  {
+                    id: 'playlist',
+                    label: isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to Playlist',
+                    icon: <Bookmark className="w-4 h-4" />,
+                    onClick: () => {
+                      setSaveModalVideo(video);
+                      setPlaylistModalOpen(true);
+                      setShowMoreActions(false);
+                    },
+                  },
+                  {
+                    id: 'copy-link',
+                    label: isHindi ? 'वीडियो लिंक कॉपी करें' : 'Copy video link',
+                    icon: <Share2 className="w-4 h-4" />,
+                    onClick: () => {
+                      handleShare();
+                      setShowMoreActions(false);
+                    },
+                  },
+                  {
+                    id: 'report',
+                    label: t('action_report', 'Report'),
+                    icon: <Flag className="w-4 h-4" />,
+                    tone: 'danger',
+                    dividerBefore: true,
+                    onClick: () => {
+                      setReportType('video');
+                      setReportTargetId(video.videoId);
+                      setReportModalOpen(true);
+                      setShowMoreActions(false);
+                    },
+                  },
+                ]}
+              />
             </div>
           </div>
         </div>
@@ -3273,117 +3282,132 @@ export const Watch: React.FC = () => {
                     {/* 3-Dots Menu Button (⋮) */}
                     <div className="relative shrink-0">
                       <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
+                          relatedMenuAnchorRef.current = e.currentTarget;
                           setActiveRelatedMenuId(activeRelatedMenuId === v.videoId ? null : v.videoId);
                         }}
-                        className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
-                        title="Action menu"
+                        className="w-9 h-9 -mr-1.5 -mt-1 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 cursor-pointer transition-colors"
+                        title={isHindi ? 'वीडियो विकल्प' : 'Video options'}
+                        aria-label={isHindi ? 'वीडियो विकल्प' : 'Video options'}
+                        aria-haspopup="menu"
+                        aria-expanded={activeRelatedMenuId === v.videoId}
                       >
-                        <MoreVertical className="w-4 h-4" />
+                        <MoreVertical className="w-[18px] h-[18px]" />
                       </button>
-
-                      {/* 3-Dots Dropdown Popover */}
-                      {activeRelatedMenuId === v.videoId && (
-                        <div 
-                          onClick={(e) => e.stopPropagation()}
-                          className="absolute right-0 top-7 w-48 bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl py-1.5 z-[70] text-xs animate-in fade-in"
-                        >
-                      <button
-                        onClick={() => {
-                          const shareUrl = `${window.location.origin}/#/watch/${v.videoId}`;
-                          openShareModal({
-                            url: shareUrl,
-                            title: v.title,
-                            description: v.description,
-                            thumbnailUrl: v.thumbnailUrl,
-                            mediaType: 'video',
-                            videoId: v.videoId,
-                            videoUrl: v.videoUrl,
-                            isShort: v.isShort,
-                            isPaid: v.isPaid,
-                            creatorId: v.creatorId,
-                            creatorUsername: v.creatorUsername,
-                            creatorDisplayName: v.creatorDisplayName,
-                          });
-                          setActiveRelatedMenuId(null);
-                        }}
-                        className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
-                      >
-                        <Share2 className="w-3.5 h-3.5 text-blue-500" />
-                        <span>{t('action_share', 'Share')}</span>
-                      </button>
-
-                      <button
-                        onClick={async () => {
-                          setActiveRelatedMenuId(null);
-                          try {
-                            await downloadService.downloadVideo(v);
-                            addToast(isHindi ? 'वीडियो डाउनलोड्स में सहेजा गया!' : 'Video saved to Downloads!', 'success');
-                          } catch {
-                            addToast(isHindi ? 'वीडियो डाउनलोड नहीं हो सका।' : 'Could not download this video.', 'error');
-                          }
-                        }}
-                        className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
-                      >
-                        <ArrowDownToLine className="w-3.5 h-3.5 text-emerald-500" />
-                        <span>{t('action_download', 'Download')}</span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          if (!currentUser) {
-                            setActiveRelatedMenuId(null);
-                            addToast(isHindi ? 'वीडियो सहेजने के लिए कृपया साइन इन करें' : 'Please sign in to save videos', 'info');
-                            navigate('signin');
-                            return;
-                          }
-                          setSaveModalVideo(v);
-                          setPlaylistModalOpen(true);
-                          setActiveRelatedMenuId(null);
-                        }}
-                        className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
-                      >
-                        <Bookmark className="w-3.5 h-3.5 text-purple-500" />
-                        <span>{isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to Playlist'}</span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          handleWatchLaterToggle(v);
-                        }}
-                        className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
-                      >
-                        <Clock className="w-3.5 h-3.5 text-amber-500" />
-                        <span>{(savedWatchLaterMap[v.videoId] || (currentUser ? savedVideoService.isSavedSync(currentUser.uid, v.videoId) : false)) ? (isHindi ? 'बाद में देखें से हटाएं' : 'Remove Watch Later') : (isHindi ? 'बाद में देखें में सहेजें' : 'Save to Watch Later')}</span>
-                      </button>
-
-                      <div className="h-px bg-slate-100 dark:bg-slate-700 my-1" />
-
-                      <button
-                        onClick={() => {
-                          recommendationService.markNotInterested(v, currentUser?.uid);
-                          addToast(
-                            isHindi
-                              ? 'यह वीडियो 1 महीने के लिए होम और सुझाव फ़ीड से हटा दिया गया है।'
-                              : 'Removed from Home & recommendations for 30 days.',
-                            'info'
-                          );
-                          setActiveRelatedMenuId(null);
-                        }}
-                        className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-500 font-medium cursor-pointer"
-                      >
-                        <Ban className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{isHindi ? 'रुचि नहीं है' : 'Not interested'}</span>
-                      </button>
-                      </div>
-                    )}
-                  </div>
+                    </div>
                   </div>
                 </div>
               );
           })
           )}
+
+          {(() => {
+            const activeRelatedVideo = activeRelatedMenuId
+              ? displayedSidebarVideos.find((item) => item.videoId === activeRelatedMenuId)
+              : null;
+            if (!activeRelatedVideo) return null;
+            const isSavedLater =
+              savedWatchLaterMap[activeRelatedVideo.videoId] ||
+              (currentUser ? savedVideoService.isSavedSync(currentUser.uid, activeRelatedVideo.videoId) : false);
+            return (
+              <MediaActionMenu
+                isOpen={true}
+                onClose={() => setActiveRelatedMenuId(null)}
+                anchorRef={relatedMenuAnchorRef}
+                ariaLabel={isHindi ? 'वीडियो विकल्प' : 'Video options'}
+                cancelLabel={isHindi ? 'रद्द करें' : 'Cancel'}
+                media={{
+                  title: activeRelatedVideo.title,
+                  subtitle: activeRelatedVideo.creatorDisplayName || activeRelatedVideo.creatorUsername,
+                  thumbnailUrl: activeRelatedVideo.thumbnailUrl,
+                  isShort: Boolean(activeRelatedVideo.isShort),
+                }}
+                items={[
+                  {
+                    id: 'share',
+                    label: t('action_share', 'Share'),
+                    icon: <Share2 className="w-4 h-4" />,
+                    onClick: () => {
+                      const shareUrl = `${window.location.origin}/#/watch/${activeRelatedVideo.videoId}`;
+                      openShareModal({
+                        url: shareUrl,
+                        title: activeRelatedVideo.title,
+                        description: activeRelatedVideo.description,
+                        thumbnailUrl: activeRelatedVideo.thumbnailUrl,
+                        mediaType: 'video',
+                        videoId: activeRelatedVideo.videoId,
+                        videoUrl: activeRelatedVideo.videoUrl,
+                        isShort: activeRelatedVideo.isShort,
+                        isPaid: activeRelatedVideo.isPaid,
+                        creatorId: activeRelatedVideo.creatorId,
+                        creatorUsername: activeRelatedVideo.creatorUsername,
+                        creatorDisplayName: activeRelatedVideo.creatorDisplayName,
+                      });
+                      setActiveRelatedMenuId(null);
+                    },
+                  },
+                  {
+                    id: 'download',
+                    label: t('action_download', 'Download'),
+                    icon: <ArrowDownToLine className="w-4 h-4" />,
+                    onClick: async () => {
+                      setActiveRelatedMenuId(null);
+                      try {
+                        await downloadService.downloadVideo(activeRelatedVideo);
+                        addToast(isHindi ? 'वीडियो डाउनलोड्स में सहेजा गया!' : 'Video saved to Downloads!', 'success');
+                      } catch {
+                        addToast(isHindi ? 'वीडियो डाउनलोड नहीं हो सका।' : 'Could not download this video.', 'error');
+                      }
+                    },
+                  },
+                  {
+                    id: 'playlist',
+                    label: isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to Playlist',
+                    icon: <Bookmark className="w-4 h-4" />,
+                    onClick: () => {
+                      if (!currentUser) {
+                        setActiveRelatedMenuId(null);
+                        addToast(isHindi ? 'वीडियो सहेजने के लिए कृपया साइन इन करें' : 'Please sign in to save videos', 'info');
+                        navigate('signin');
+                        return;
+                      }
+                      setSaveModalVideo(activeRelatedVideo);
+                      setPlaylistModalOpen(true);
+                      setActiveRelatedMenuId(null);
+                    },
+                  },
+                  {
+                    id: 'watch-later',
+                    label: isSavedLater
+                      ? (isHindi ? 'बाद में देखें से हटाएं' : 'Remove Watch Later')
+                      : (isHindi ? 'बाद में देखें में सहेजें' : 'Save to Watch Later'),
+                    icon: <Clock className="w-4 h-4" />,
+                    onClick: () => {
+                      handleWatchLaterToggle(activeRelatedVideo);
+                    },
+                  },
+                  {
+                    id: 'not-interested',
+                    label: isHindi ? 'रुचि नहीं है' : 'Not interested',
+                    icon: <Ban className="w-4 h-4" />,
+                    dividerBefore: true,
+                    onClick: () => {
+                      recommendationService.markNotInterested(activeRelatedVideo, currentUser?.uid);
+                      addToast(
+                        isHindi
+                          ? 'यह वीडियो 1 महीने के लिए होम और सुझाव फ़ीड से हटा दिया गया है।'
+                          : 'Removed from Home & recommendations for 30 days.',
+                        'info'
+                      );
+                      setActiveRelatedMenuId(null);
+                    },
+                  },
+                ]}
+              />
+            );
+          })()}
 
           {/* Infinite Scroll Sentinel & Loader */}
           {hasMoreSidebarVideos && (

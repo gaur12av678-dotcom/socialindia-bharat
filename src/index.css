@@ -211,6 +211,8 @@ html.dark .si-watch-ambient-header {
 
 @utility animate-slide-in { animation: slideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 @utility animate-zoom-in { animation: zoomIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+@utility pt-safe { padding-top: env(safe-area-inset-top); }
+@utility pb-safe { padding-bottom: env(safe-area-inset-bottom); }
 @utility safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
 
 @keyframes slideIn {
@@ -1176,6 +1178,116 @@ button.si-create-sticker-btn :is(span, svg) {
     transform: scale(1);
   }
 }
+
+/* ============================================
+   CLIPS STUDIO DARK WORKSPACE CONTRAST LOCK
+   ============================================ */
+html.light .si-shorts-studio input,
+html.light .si-shorts-studio textarea,
+html.light .si-shorts-studio select,
+html:not(.dark) .si-shorts-studio input,
+html:not(.dark) .si-shorts-studio textarea,
+html:not(.dark) .si-shorts-studio select {
+  color: inherit !important;
+}
+
+html.light .si-shorts-studio input::placeholder,
+html.light .si-shorts-studio textarea::placeholder,
+html:not(.dark) .si-shorts-studio input::placeholder,
+html:not(.dark) .si-shorts-studio textarea::placeholder {
+  color: rgba(255, 255, 255, 0.48) !important;
+}
+
+html .si-shorts-studio button.si-studio-btn-surface,
+html:not(.dark) .si-shorts-studio button.si-studio-btn-surface,
+html.dark .si-shorts-studio button.si-studio-btn-surface {
+  background-color: #1b1f29 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f8fafc !important;
+  -webkit-text-fill-color: #f8fafc !important;
+}
+
+html .si-shorts-studio button.si-studio-btn-surface:hover,
+html:not(.dark) .si-shorts-studio button.si-studio-btn-surface:hover,
+html.dark .si-shorts-studio button.si-studio-btn-surface:hover {
+  background-color: #252b38 !important;
+  border-color: rgba(255, 255, 255, 0.24) !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
+html .si-shorts-studio button.si-studio-btn-surface :is(span, svg),
+html:not(.dark) .si-shorts-studio button.si-studio-btn-surface :is(span, svg),
+html.dark .si-shorts-studio button.si-studio-btn-surface :is(span, svg) {
+  color: inherit !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+
+html .si-shorts-studio button.si-studio-btn-light,
+html:not(.dark) .si-shorts-studio button.si-studio-btn-light,
+html.dark .si-shorts-studio button.si-studio-btn-light {
+  background-color: #ffffff !important;
+  border-color: #ffffff !important;
+  color: #090a0d !important;
+  -webkit-text-fill-color: #090a0d !important;
+}
+
+html .si-shorts-studio button.si-studio-btn-light:hover,
+html:not(.dark) .si-shorts-studio button.si-studio-btn-light:hover,
+html.dark .si-shorts-studio button.si-studio-btn-light:hover {
+  background-color: #e2e8f0 !important;
+  border-color: #e2e8f0 !important;
+  color: #090a0d !important;
+  -webkit-text-fill-color: #090a0d !important;
+}
+
+html .si-shorts-studio button.si-studio-btn-light :is(span, svg),
+html:not(.dark) .si-shorts-studio button.si-studio-btn-light :is(span, svg),
+html.dark .si-shorts-studio button.si-studio-btn-light :is(span, svg) {
+  color: #090a0d !important;
+  -webkit-text-fill-color: #090a0d !important;
+}
+
+html .si-shorts-studio button.si-studio-btn-primary,
+html:not(.dark) .si-shorts-studio button.si-studio-btn-primary,
+html.dark .si-shorts-studio button.si-studio-btn-primary {
+  background-color: #2563eb !important;
+  border-color: #3b82f6 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
+html .si-shorts-studio button.si-studio-btn-primary:hover,
+html:not(.dark) .si-shorts-studio button.si-studio-btn-primary:hover,
+html.dark .si-shorts-studio button.si-studio-btn-primary:hover {
+  background-color: #1d4ed8 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
+html .si-shorts-studio button.si-studio-btn-primary :is(span, svg),
+html:not(.dark) .si-shorts-studio button.si-studio-btn-primary :is(span, svg),
+html.dark .si-shorts-studio button.si-studio-btn-primary :is(span, svg) {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
+html .si-shorts-studio button.si-studio-btn-accent,
+html:not(.dark) .si-shorts-studio button.si-studio-btn-accent,
+html.dark .si-shorts-studio button.si-studio-btn-accent {
+  background-color: #e11d48 !important;
+  border-color: #fb7185 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
+html .si-shorts-studio button.si-studio-btn-accent :is(span, svg),
+html:not(.dark) .si-shorts-studio button.si-studio-btn-accent :is(span, svg),
+html.dark .si-shorts-studio button.si-studio-btn-accent :is(span, svg) {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
 
 
 

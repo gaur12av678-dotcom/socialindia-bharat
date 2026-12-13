@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import type { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
 import { useRouter } from '../hooks/useRouter';
 import { videoService } from '../services/videoService';
 import { recommendationService } from '../services/recommendationService';
 import { openShareModal } from '../components/ShareModal';
+import { MediaActionMenu, MediaActionMenuItem } from '../components/MediaActionMenu';
 import { userService } from '../services/userService';
 import { likeService } from '../services/likeService';
 import { commentService } from '../services/commentService';
@@ -63,7 +65,9 @@ import {
   ThumbsUp,
   ThumbsDown,
   WifiOff,
-  FileText
+  FileText,
+  Ban,
+  RotateCcw
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { paidVideoService } from '../services/paidVideoService';
@@ -1222,12 +1226,16 @@ export const Shorts: React.FC = () => {
     []
   );
   const allShortsPoolRef = useRef<Video[]>(initialCachedShorts);
+  const nextCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const hasMoreServerShortsRef = useRef<boolean>(true);
   const isExpandingRef = useRef(false);
+  const expandPromiseRef = useRef<Promise<boolean> | null>(null);
   const userNavigatedRef = useRef(false);
   const swipeAnimTimerRef = useRef<number | null>(null);
   const mediaSettleTimerRef = useRef<number | null>(null);
   const clipSyncVersionRef = useRef(0);
   const offlineBlobUrlsRef = useRef<string[]>([]);
+  const optionsButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     stopAllMediaPlayback();
@@ -1298,6 +1306,9 @@ export const Shorts: React.FC = () => {
   const shortMediaRef = useRef<ShortVideoMediaHandle | null>(null);
   const playerStageRef = useRef<HTMLDivElement | null>(null);
   const [shorts, setShorts] = useState<Video[]>(initialSeed.list);
+  const shortsRef = useRef<Video[]>(initialSeed.list);
+  shortsRef.current = shorts;
+  const [feedExhausted, setFeedExhausted] = useState(false);
   const [loading, setLoading] = useState<boolean>(() => initialSeed.list.length === 0);
   const [currentIndex, setCurrentIndex] = useState(initialSeed.idx);
   const [settledVideoId, setSettledVideoId] = useState<string>(() => initialSeed.list[initialSeed.idx]?.videoId || '');
@@ -1534,10 +1545,27 @@ export const Shorts: React.FC = () => {
         return;
       }
 
-      // Chunked fetch (limit: 25) prevents UI lag and network choking
-      const data = await videoService.getVideos({ isShort: true, limit: 25 });
-      const hydratedData = data;
-      allShortsPoolRef.current = hydratedData;
+      // Paginated fetch (limit: 30) prevents UI lag while allowing full catalog swipe without repeating
+      const page = await videoService.getVideosPage({ isShort: true, limit: 30 });
+      const hydratedData = page.videos;
+      nextCursorRef.current = page.lastDoc;
+      hasMoreServerShortsRef.current = page.hasMore;
+      setFeedExhausted(false);
+
+      const poolMap = new Map<string, Video>();
+      hydratedData.forEach(item => {
+        if (item?.videoId) poolMap.set(item.videoId, item);
+      });
+      allShortsPoolRef.current = Array.from(poolMap.values());
+
+      const dedupeList = (list: Video[]): Video[] => {
+        const seen = new Set<string>();
+        return list.filter(item => {
+          if (!item?.videoId || seen.has(item.videoId)) return false;
+          seen.add(item.videoId);
+          return true;
+        });
+      };
 
       if (hydratedData.length > 0) {
         const ranked = recommendationService.getShortsRecommendations({
@@ -1549,14 +1577,20 @@ export const Shorts: React.FC = () => {
         // Keep currently loaded queue intact while hydrating fresh metadata & appending unseen clips
         if (hasInitialShorts) {
           setShorts(prev => {
-            if (prev.length === 0) return ranked.slice(0, 8);
+            if (prev.length === 0) {
+              const initial = dedupeList(ranked.slice(0, 8));
+              shortsRef.current = initial;
+              return initial;
+            }
             const mergedPrev = prev.map(item => {
               const live = hydratedData.find(h => h.videoId === item.videoId);
               return live ? applyOfflineMediaWithMap(live) : item;
             });
             const existingIds = new Set(mergedPrev.map(s => s.videoId));
             const newTail = ranked.filter(s => !existingIds.has(s.videoId)).slice(0, 8);
-            return newTail.length > 0 ? [...mergedPrev, ...newTail] : mergedPrev;
+            const next = dedupeList(newTail.length > 0 ? [...mergedPrev, ...newTail] : mergedPrev);
+            shortsRef.current = next;
+            return next;
           });
           return;
         }
@@ -1566,28 +1600,38 @@ export const Shorts: React.FC = () => {
           const target = hydratedData.find(s => s.videoId === targetShortId);
           if (target) {
             const others = ranked.filter(s => s.videoId !== targetShortId).slice(0, 8);
-            setShorts([target, ...others]);
+            const next = dedupeList([target, ...others]);
+            shortsRef.current = next;
+            setShorts(next);
             if (!userNavigatedRef.current) setCurrentIndex(0);
           } else {
             const singleShort = await videoService.getVideo(targetShortId);
             if (singleShort && singleShort.isShort) {
               const others = ranked.filter(s => s.videoId !== singleShort.videoId).slice(0, 8);
-              setShorts([singleShort, ...others]);
+              const next = dedupeList([singleShort, ...others]);
+              shortsRef.current = next;
+              setShorts(next);
               if (!userNavigatedRef.current) setCurrentIndex(0);
             } else {
               const offlineShortMap = await getOfflineShortMap();
               const offlineTarget = offlineShortMap.get(targetShortId);
               if (offlineTarget) {
                 const others = ranked.filter(s => s.videoId !== offlineTarget.videoId).slice(0, 8);
-                setShorts([offlineTarget, ...others]);
+                const next = dedupeList([offlineTarget, ...others]);
+                shortsRef.current = next;
+                setShorts(next);
               } else {
-                setShorts(ranked.slice(0, 8));
+                const next = dedupeList(ranked.slice(0, 8));
+                shortsRef.current = next;
+                setShorts(next);
               }
               if (!userNavigatedRef.current) setCurrentIndex(0);
             }
           }
         } else {
-          setShorts(ranked.slice(0, 8));
+          const next = dedupeList(ranked.slice(0, 8));
+          shortsRef.current = next;
+          setShorts(next);
           if (!userNavigatedRef.current) setCurrentIndex(0);
         }
       } else {
@@ -1727,7 +1771,7 @@ export const Shorts: React.FC = () => {
 
   const activeShort = shorts[currentIndex];
   const isAtStart = currentIndex <= 0;
-  const isAtEnd = Boolean(scopedCreatorId) && currentIndex >= Math.max(0, shorts.length - 1);
+  const isAtEnd = (Boolean(scopedCreatorId) || feedExhausted) && currentIndex >= Math.max(0, shorts.length - 1);
 
   // Sync document title and social/SEO metadata with active Clip
   useEffect(() => {
@@ -2055,60 +2099,140 @@ export const Shorts: React.FC = () => {
   const expandShortsQueue = async (advance = false) => {
     if (scopedCreatorId) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine && allShortsPoolRef.current.length === 0) return;
-    if (isExpandingRef.current) return;
-    isExpandingRef.current = true;
-    try {
-      let pool = allShortsPoolRef.current;
-      if (!pool || pool.length === 0) {
-        pool = await videoService.getVideos({ isShort: true, limit: 25 });
-        allShortsPoolRef.current = pool;
-      }
 
-      if (pool.length > 0) {
-        const currentIds = new Set(shorts.map(s => s.videoId));
-        // Remaining unshown candidates from pool
-        const remaining = pool.filter(s => !currentIds.has(s.videoId));
+    const advanceToNextClip = () => {
+      stopAllClipMediaImmediately();
+      userNavigatedRef.current = true;
+      if (!userMuted && autoMutedByPolicy) setAutoMutedByPolicy(false);
+      if (swipeAnimTimerRef.current) window.clearTimeout(swipeAnimTimerRef.current);
+      setSwipeDirection('up');
+      setIsMediaReady(false);
+      setCurrentIndex(prev => prev + 1);
+      setIsPlaying(true);
+      swipeAnimTimerRef.current = window.setTimeout(() => {
+        setSwipeDirection(null);
+        swipeAnimTimerRef.current = null;
+      }, 110);
+    };
+
+    if (isExpandingRef.current && expandPromiseRef.current) {
+      if (advance) {
+        const added = await expandPromiseRef.current;
+        if (added && shortsRef.current.length > currentIndex + 1) {
+          advanceToNextClip();
+        } else if (!hasMoreServerShortsRef.current) {
+          addToast(
+            isHindi ? 'आपने सभी उपलब्ध क्लिप्स देख ली हैं।' : "You've watched all available clips.",
+            'info'
+          );
+        }
+      }
+      return;
+    }
+
+    isExpandingRef.current = true;
+    const runExpansion = (async (): Promise<boolean> => {
+      try {
+        const currentIds = new Set(shortsRef.current.map(s => s.videoId));
+        const notInterestedIds = recommendationService.getNotInterestedIds(currentUser?.uid);
+
+        const mergeIntoPool = (incoming: Video[]) => {
+          const map = new Map<string, Video>();
+          allShortsPoolRef.current.forEach(item => {
+            if (item?.videoId) map.set(item.videoId, item);
+          });
+          incoming.forEach(item => {
+            if (item?.videoId) map.set(item.videoId, item);
+          });
+          allShortsPoolRef.current = Array.from(map.values());
+        };
+
+        const getUnseenCandidates = () =>
+          allShortsPoolRef.current.filter(
+            s => s?.videoId && !currentIds.has(s.videoId) && !notInterestedIds.has(s.videoId)
+          );
+
+        if (allShortsPoolRef.current.length === 0) {
+          const firstPage = await videoService.getVideosPage({ isShort: true, limit: 30 });
+          nextCursorRef.current = firstPage.lastDoc;
+          hasMoreServerShortsRef.current = firstPage.hasMore;
+          if (firstPage.videos.length > 0) {
+            mergeIntoPool(firstPage.videos);
+          }
+        }
+
+        let remaining = getUnseenCandidates();
+
+        // Fetch deeper pages from Firestore until we have unseen clips or exhaust the catalog
+        while (remaining.length < 6 && hasMoreServerShortsRef.current && (typeof navigator === 'undefined' || navigator.onLine)) {
+          const page = await videoService.getVideosPage({
+            isShort: true,
+            limit: 30,
+            afterDoc: nextCursorRef.current,
+          });
+          nextCursorRef.current = page.lastDoc;
+          hasMoreServerShortsRef.current = page.hasMore;
+          if (page.videos.length > 0) {
+            mergeIntoPool(page.videos);
+            remaining = getUnseenCandidates();
+          }
+          if (!page.lastDoc || !page.hasMore || page.videos.length === 0) {
+            hasMoreServerShortsRef.current = false;
+            break;
+          }
+        }
 
         let nextBatch: Video[] = [];
         if (remaining.length > 0) {
-          nextBatch = recommendationService.getShortsRecommendations({
-            allShorts: remaining,
-            userUid: currentUser?.uid,
-            limit: 6
-          });
-        }
-
-        // If all pool items have been shown, dynamically generate fresh rotated recommendations
-        if (nextBatch.length === 0) {
-          nextBatch = recommendationService.getShortsRecommendations({
-            allShorts: pool,
-            userUid: currentUser?.uid,
-            limit: 6
-          });
+          nextBatch = recommendationService
+            .getShortsRecommendations({
+              allShorts: remaining,
+              userUid: currentUser?.uid,
+              limit: 6,
+            })
+            .filter(s => !currentIds.has(s.videoId));
         }
 
         if (nextBatch.length > 0) {
-          setShorts(prev => [...prev, ...nextBatch]);
-          if (advance) {
-            stopAllClipMediaImmediately();
-            userNavigatedRef.current = true;
-            if (!userMuted && autoMutedByPolicy) setAutoMutedByPolicy(false);
-            if (swipeAnimTimerRef.current) window.clearTimeout(swipeAnimTimerRef.current);
-            setSwipeDirection('up');
-            setIsMediaReady(false);
-            setCurrentIndex(prev => prev + 1);
-            setIsPlaying(true);
-            swipeAnimTimerRef.current = window.setTimeout(() => {
-              setSwipeDirection(null);
-              swipeAnimTimerRef.current = null;
-            }, 110);
-          }
+          setFeedExhausted(false);
+          setShorts(prev => {
+            const seen = new Set<string>();
+            const merged = [...prev, ...nextBatch].filter(item => {
+              if (!item?.videoId || seen.has(item.videoId)) return false;
+              seen.add(item.videoId);
+              return true;
+            });
+            shortsRef.current = merged;
+            return merged;
+          });
+          return true;
         }
+
+        if (!hasMoreServerShortsRef.current) {
+          setFeedExhausted(true);
+        }
+        return false;
+      } catch (e) {
+        console.warn('Could not expand shorts queue:', e);
+        return false;
+      } finally {
+        isExpandingRef.current = false;
+        expandPromiseRef.current = null;
       }
-    } catch (e) {
-      console.warn('Could not expand shorts queue:', e);
-    } finally {
-      isExpandingRef.current = false;
+    })();
+
+    expandPromiseRef.current = runExpansion;
+    const added = await runExpansion;
+
+    if (advance) {
+      if (added) {
+        advanceToNextClip();
+      } else if (!hasMoreServerShortsRef.current) {
+        addToast(
+          isHindi ? 'आपने सभी उपलब्ध क्लिप्स देख ली हैं।' : "You've watched all available clips.",
+          'info'
+        );
+      }
     }
   };
 
@@ -2127,7 +2251,14 @@ export const Shorts: React.FC = () => {
         swipeAnimTimerRef.current = null;
       }, 110);
     } else if (!scopedCreatorId && shorts.length > 0) {
-      expandShortsQueue(true);
+      if (feedExhausted) {
+        addToast(
+          isHindi ? 'आपने सभी उपलब्ध क्लिप्स देख ली हैं।' : "You've watched all available clips.",
+          'info'
+        );
+        return;
+      }
+      void expandShortsQueue(true);
     }
   };
 
@@ -2148,13 +2279,28 @@ export const Shorts: React.FC = () => {
     }
   };
 
+  const handleReplayFromStart = () => {
+    if (shorts.length === 0) return;
+    stopAllClipMediaImmediately();
+    userNavigatedRef.current = true;
+    setSwipeDirection('down');
+    setIsMediaReady(false);
+    setCurrentIndex(0);
+    setIsPlaying(true);
+    if (swipeAnimTimerRef.current) window.clearTimeout(swipeAnimTimerRef.current);
+    swipeAnimTimerRef.current = window.setTimeout(() => {
+      setSwipeDirection(null);
+      swipeAnimTimerRef.current = null;
+    }, 110);
+  };
+
   // Background infinite buffer: disabled when browsing a single creator's profile clips
   useEffect(() => {
-    if (scopedCreatorId) return;
+    if (scopedCreatorId || feedExhausted) return;
     if (shorts.length > 0 && currentIndex >= shorts.length - 3) {
-      expandShortsQueue(false);
+      void expandShortsQueue(false);
     }
-  }, [currentIndex, shorts.length, scopedCreatorId]);
+  }, [currentIndex, shorts.length, scopedCreatorId, feedExhausted]);
 
   // Pre-warm the next short's poster image for zero-latency instant transition
   useEffect(() => {
@@ -2165,21 +2311,30 @@ export const Shorts: React.FC = () => {
     }
   }, [currentIndex, shorts]);
 
+  const hasOpenOverlay = optionsMenuOpen || showComments || showDescriptionModal || playlistModalOpen || soundDetailsModalOpen || soundModalOpen;
+
   // Touch Swipe (Mobile / Tablet)
   const touchStartY = useRef<number | null>(null);
   const touchEndY = useRef<number | null>(null);
   const lastWheelTime = useRef<number>(0);
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    if (hasOpenOverlay) return;
     touchStartY.current = e.touches[0].clientY;
     touchEndY.current = null;
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
+    if (hasOpenOverlay) return;
     touchEndY.current = e.touches[0].clientY;
   };
 
   const handleTouchEnd = () => {
+    if (hasOpenOverlay) {
+      touchStartY.current = null;
+      touchEndY.current = null;
+      return;
+    }
     if (touchStartY.current !== null && touchEndY.current !== null) {
       const diffY = touchStartY.current - touchEndY.current;
       const minSwipeDistance = 35; // Sensitive YouTube-like mobile swipe threshold
@@ -2197,6 +2352,7 @@ export const Shorts: React.FC = () => {
 
   // Mouse Wheel Scroll (Web)
   const handleWheel = (e: React.WheelEvent) => {
+    if (hasOpenOverlay) return;
     const now = Date.now();
     if (now - lastWheelTime.current < 240) return;
     if (Math.abs(e.deltaY) >= 28) {
@@ -2212,6 +2368,7 @@ export const Shorts: React.FC = () => {
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (hasOpenOverlay) return;
       if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
       if (e.key === 'ArrowDown' || e.key === 'j') {
         e.preventDefault();
@@ -2226,7 +2383,7 @@ export const Shorts: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentIndex, shorts.length]);
+  }, [currentIndex, shorts.length, hasOpenOverlay, feedExhausted]);
 
   const handleLikeToggle = async () => {
     if (!currentUser) {
@@ -2914,99 +3071,155 @@ export const Shorts: React.FC = () => {
             </div>
 
             <button
+              ref={optionsButtonRef}
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 setOptionsMenuOpen(!optionsMenuOpen);
               }}
-              className="w-8.5 h-8.5 bg-black/55 rounded-full flex items-center justify-center text-white border border-white/15 hover:bg-black/75 transition-colors cursor-pointer shadow-lg active:scale-95"
-              title="More options"
-              aria-label="More options"
+              className="w-10 h-10 md:w-9 md:h-9 bg-black/55 backdrop-blur-md rounded-full flex items-center justify-center text-white border border-white/15 hover:bg-black/75 transition-colors cursor-pointer shadow-lg active:scale-95"
+              title={isHindi ? 'क्लिप विकल्प' : 'Clip options'}
+              aria-label={isHindi ? 'क्लिप विकल्प' : 'Clip options'}
+              aria-haspopup="menu"
+              aria-expanded={optionsMenuOpen}
             >
-              <MoreVertical className="w-4 h-4 text-white" />
+              <MoreVertical className="w-[18px] h-[18px] text-white" />
             </button>
 
-            {/* Options Dropdown Menu */}
-            {optionsMenuOpen && (
-              <div 
-                onClick={(e) => e.stopPropagation()}
-              className="absolute top-12 right-0 w-60 bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/15 rounded-2xl p-2 shadow-2xl z-50 text-slate-900 dark:text-white animate-zoom-in"
-              >
-                <button
-                  onClick={() => {
+            <MediaActionMenu
+              isOpen={optionsMenuOpen}
+              onClose={() => setOptionsMenuOpen(false)}
+              anchorRef={optionsButtonRef}
+              ariaLabel={isHindi ? 'क्लिप विकल्प' : 'Clip options'}
+              cancelLabel={isHindi ? 'रद्द करें' : 'Cancel'}
+              media={{
+                title: activeShort.title,
+                subtitle: activeShort.creatorDisplayName || `@${activeShort.creatorUsername}`,
+                thumbnailUrl: activeShort.thumbnailUrl,
+                isShort: true,
+              }}
+              items={[
+                {
+                  id: 'description',
+                  label: isHindi ? 'विवरण' : 'Description',
+                  icon: <FileText className="w-4 h-4" />,
+                  onClick: () => {
                     setOptionsMenuOpen(false);
                     setShowDescriptionModal(true);
-                  }}
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl text-left text-xs font-bold transition-colors cursor-pointer"
-                >
-                  <FileText className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                  <span>{isHindi ? 'विवरण' : 'Description'}</span>
-                </button>
-
-                <button
-                  onClick={() => {
+                  },
+                },
+                {
+                  id: 'download',
+                  label: downloadProgress !== null
+                    ? (isHindi ? 'डाउनलोड हो रहा है' : 'Downloading')
+                    : isDownloaded
+                    ? (isHindi ? 'ऑफ़लाइन डाउनलोड किया गया' : 'Downloaded Offline')
+                    : (isHindi ? 'क्लिप डाउनलोड करें' : 'Download Clip'),
+                  sublabel: downloadProgress !== null ? `${downloadProgress}%` : undefined,
+                  icon: downloadProgress !== null
+                    ? <Loader2 className="w-4 h-4 animate-spin" />
+                    : isDownloaded
+                    ? <CheckCircle2 className="w-4 h-4" />
+                    : <ArrowDownToLine className="w-4 h-4" />,
+                  tone: isDownloaded ? 'positive' : 'default',
+                  disabled: downloadProgress !== null,
+                  onClick: () => {
                     setOptionsMenuOpen(false);
                     handleDownloadShort();
-                  }}
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl text-left text-xs font-bold transition-colors cursor-pointer"
-                >
-                  {downloadProgress !== null ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
-                      <span>{isHindi ? `डाउनलोड हो रहा है (${downloadProgress}%)` : `Downloading (${downloadProgress}%)`}</span>
-                    </>
-                  ) : isDownloaded ? (
-                    <>
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                      <span className="text-emerald-400">{isHindi ? 'ऑफ़लाइन डाउनलोड किया गया' : 'Downloaded Offline'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <ArrowDownToLine className="w-4 h-4 text-blue-400" />
-                      <span>{isHindi ? 'क्लिप डाउनलोड करें' : 'Download Clip'}</span>
-                    </>
-                  )}
-                </button>
-
-                {currentUser?.uid && (currentUser.uid === activeShort.creatorId || currentUser.uid === (activeShort as any).userId) && (
-                  <button
-                    onClick={() => {
-                      setOptionsMenuOpen(false);
-                      downloadService.exportToDevice(activeShort);
-                      addToast(isHindi ? 'MP4 डिवाइस में सहेजा जा रहा है...' : 'Saving MP4 to device...', 'success');
-                    }}
-                    className="w-full flex items-center gap-3 px-3.5 py-2.5 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl text-left text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    <Save className="w-4 h-4 text-amber-400" />
-                    <span>{isHindi ? 'फ़ोन / पीसी में सहेजें' : 'Save to Phone / PC'}</span>
-                  </button>
-                )}
-
-                <button
-                  onClick={() => {
+                  },
+                },
+                ...(currentUser?.uid && (currentUser.uid === activeShort.creatorId || currentUser.uid === (activeShort as any).userId)
+                  ? [{
+                      id: 'save-device',
+                      label: isHindi ? 'फ़ोन / पीसी में सहेजें' : 'Save to Phone / PC',
+                      icon: <Save className="w-4 h-4" />,
+                      onClick: () => {
+                        setOptionsMenuOpen(false);
+                        downloadService.exportToDevice(activeShort);
+                        addToast(isHindi ? 'MP4 डिवाइस में सहेजा जा रहा है...' : 'Saving MP4 to device...', 'success');
+                      },
+                    } satisfies MediaActionMenuItem]
+                  : []),
+                {
+                  id: 'playlist',
+                  label: isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to Playlist',
+                  icon: <Bookmark className="w-4 h-4" />,
+                  onClick: () => {
+                    setOptionsMenuOpen(false);
+                    if (!currentUser) {
+                      addToast(isHindi ? 'क्लिप सहेजने के लिए कृपया साइन इन करें' : 'Please sign in to save clips', 'info');
+                      navigate('signin');
+                      return;
+                    }
+                    setPlaylistModalOpen(true);
+                  },
+                },
+                {
+                  id: 'copy-link',
+                  label: isHindi ? 'क्लिप लिंक कॉपी करें' : 'Copy Clip Link',
+                  icon: <Copy className="w-4 h-4" />,
+                  onClick: () => {
                     setOptionsMenuOpen(false);
                     handleShare();
-                  }}
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 hover:bg-slate-100 dark:hover:bg-white/10 rounded-xl text-left text-xs font-bold transition-colors cursor-pointer"
-                >
-                  <Copy className="w-4 h-4 text-slate-500 dark:text-slate-300" />
-                  <span>{isHindi ? 'क्लिप लिंक कॉपी करें' : 'Copy Clip Link'}</span>
-                </button>
-
-                <div className="h-px bg-slate-200 dark:bg-white/10 my-1" />
-
-                <button
-                  onClick={() => {
+                  },
+                },
+                ...(!scopedCreatorId
+                  ? [{
+                      id: 'not-interested',
+                      label: isHindi ? 'रुचि नहीं है' : 'Not interested',
+                      icon: <Ban className="w-4 h-4" />,
+                      dividerBefore: true,
+                      onClick: () => {
+                        setOptionsMenuOpen(false);
+                        const removedId = activeShort.videoId;
+                        recommendationService.markNotInterested(activeShort, currentUser?.uid);
+                        allShortsPoolRef.current = allShortsPoolRef.current.filter(s => s.videoId !== removedId);
+                        const nextList = shorts.filter(s => s.videoId !== removedId);
+                        shortsRef.current = nextList;
+                        setShorts(nextList);
+                        if (nextList.length > 0 && currentIndex >= nextList.length) {
+                          setCurrentIndex(nextList.length - 1);
+                        }
+                        addToast(
+                          isHindi ? 'यह क्लिप आपके फ़ीड से हटा दी गई है।' : 'Removed from your Clips feed.',
+                          'info'
+                        );
+                        if (nextList.length - currentIndex <= 3 && !feedExhausted) {
+                          void expandShortsQueue(false);
+                        }
+                      },
+                    } satisfies MediaActionMenuItem]
+                  : []),
+                {
+                  id: 'report',
+                  label: isHindi ? 'क्लिप की रिपोर्ट करें' : 'Report Clip',
+                  icon: <Flag className="w-4 h-4" />,
+                  tone: 'danger',
+                  dividerBefore: Boolean(scopedCreatorId),
+                  onClick: () => {
                     setOptionsMenuOpen(false);
                     addToast(isHindi ? 'समीक्षा के लिए रिपोर्ट भेजी गई।' : 'Report submitted for review.', 'info');
-                  }}
-                  className="w-full flex items-center gap-3 px-3.5 py-2 hover:bg-rose-50 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl text-left text-xs font-bold transition-colors cursor-pointer"
-                >
-                  <Flag className="w-4 h-4" />
-                  <span>{isHindi ? 'क्लिप की रिपोर्ट करें' : 'Report Clip'}</span>
-                </button>
-              </div>
-            )}
+                  },
+                },
+              ]}
+            />
           </div>
+
+          {feedExhausted && !scopedCreatorId && currentIndex >= Math.max(0, shorts.length - 1) && shorts.length > 1 && (
+            <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleReplayFromStart();
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-black/65 hover:bg-black/85 backdrop-blur-md border border-white/20 text-white text-xs font-medium flex items-center gap-1.5 shadow-lg cursor-pointer whitespace-nowrap transition-colors active:scale-95"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'सभी क्लिप्स देख लीं · फिर से देखें' : 'All caught up · Watch again'}</span>
+              </button>
+            </div>
+          )}
 
           {/* TAP TO UNMUTE PROMPT (when browser autoplay policy forced muted playback) */}
           {autoMutedByPolicy && !userMuted && isPlaying && !isShortLocked && (

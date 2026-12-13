@@ -998,8 +998,13 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   const handleGallerySelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('video/')) {
-      addToast('Please select a valid video file from your gallery.', 'error');
+    const isVideoMime = file.type.startsWith('video/');
+    const isVideoExt = /\.(mp4|mov|webm|mkv|m4v|3gp|avi)$/i.test(file.name || '');
+    if (!isVideoMime && !isVideoExt) {
+      addToast(
+        isHindi ? 'कृपया गैलरी से एक मान्य वीडियो फ़ाइल चुनें।' : 'Please select a valid video file from your gallery.',
+        'error'
+      );
       return;
     }
     setIsSourcePortrait916(false);
@@ -1652,9 +1657,10 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
             setTrimStart(0);
             setTrimEnd(videoDuration);
           }}
-          className="text-xs font-semibold text-slate-300 hover:text-white underline cursor-pointer"
+          className="si-studio-btn-surface min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
         >
-          {isHindi ? 'ट्रिम रीसेट करें' : 'Reset trim range'}
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>{isHindi ? 'ट्रिम रीसेट करें' : 'Reset trim range'}</span>
         </button>
       )}
     </div>
@@ -1662,7 +1668,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
 
   const renderAudioControls = () => (
     <div className="space-y-3">
-      <div className="p-3 bg-white/[0.04] rounded-xl border border-white/10 space-y-2">
+      <div className="p-3 bg-[#171b24] rounded-xl border border-white/12 space-y-2.5">
         <div className="flex items-center justify-between text-xs font-semibold">
           <span className="text-slate-200">{isHindi ? 'मूल वीडियो ऑडियो' : 'Original Clip Audio'}</span>
           <span className="text-white font-mono tabular-nums">{videoVolume}%</span>
@@ -1679,12 +1685,12 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
             max={100}
             value={videoVolume}
             onChange={(e) => setVideoVolume(parseInt(e.target.value, 10))}
-            className="flex-1 accent-blue-500 cursor-pointer"
+            className="flex-1 accent-blue-500 cursor-pointer h-6"
           />
           <button
             type="button"
             onClick={() => setVideoVolume((v) => (v === 0 ? 100 : 0))}
-            className="text-[11px] font-semibold text-slate-200 hover:text-white px-2.5 py-1 rounded-lg bg-white/10 cursor-pointer whitespace-nowrap shrink-0"
+            className="si-studio-btn-surface min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
           >
             {videoVolume === 0 ? (isHindi ? 'अनम्यूट' : 'Unmute') : (isHindi ? 'म्यूट' : 'Mute')}
           </button>
@@ -1692,12 +1698,12 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       </div>
 
       {selectedSound ? (
-        <div className="p-3 bg-white/[0.04] rounded-xl border border-rose-500/30 space-y-2">
+        <div className="p-3 bg-[#171b24] rounded-xl border border-rose-500/35 space-y-2.5">
           <div className="flex items-center justify-between text-xs font-semibold gap-2">
             <span className="text-rose-200 truncate">{selectedSound.title}</span>
             <span className="text-rose-300 font-mono tabular-nums shrink-0">{soundVolume}%</span>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <Music className="w-4 h-4 text-rose-400 shrink-0" />
             <input
               type="range"
@@ -1705,19 +1711,19 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
               max={100}
               value={soundVolume}
               onChange={(e) => setSoundVolume(parseInt(e.target.value, 10))}
-              className="flex-1 accent-rose-500 cursor-pointer"
+              className="flex-1 accent-rose-500 cursor-pointer h-6"
             />
             <button
               type="button"
               onClick={() => setSoundModalOpen(true)}
-              className="text-[11px] font-semibold text-white px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 cursor-pointer whitespace-nowrap shrink-0"
+              className="si-studio-btn-surface min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
             >
               {isHindi ? 'बदलें' : 'Swap'}
             </button>
             <button
               type="button"
               onClick={() => setSelectedSound(null)}
-              className="text-[11px] font-semibold text-rose-300 hover:text-rose-200 px-2 py-1 rounded-lg bg-rose-950/60 cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-[#3b121c] hover:bg-[#4c1724] border border-rose-500/40 text-xs font-semibold text-rose-200 cursor-pointer whitespace-nowrap shrink-0"
             >
               {isHindi ? 'हटाएं' : 'Remove'}
             </button>
@@ -1727,7 +1733,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         <button
           type="button"
           onClick={() => setSoundModalOpen(true)}
-          className="w-full py-3 bg-white/[0.04] hover:bg-white/[0.08] rounded-xl border border-dashed border-white/20 text-xs font-semibold text-slate-200 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+          className="si-studio-btn-surface w-full min-h-[44px] py-3 px-4 rounded-xl border border-dashed text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
         >
           <Plus className="w-4 h-4 text-rose-400" />
           <span>{isHindi ? 'म्यूज़िक लाइब्रेरी से साउंड जोड़ें' : 'Add Track from Sound Library'}</span>
@@ -1749,7 +1755,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
           >
             <div
               className={`w-14 h-16 md:w-full md:h-16 rounded-xl overflow-hidden border transition-all relative bg-slate-800 ${
-                isSelected ? 'border-blue-500 ring-2 ring-blue-500/70' : 'border-white/15 opacity-80 hover:opacity-100'
+                isSelected ? 'border-blue-500 ring-2 ring-blue-500/70' : 'border-white/15 opacity-85 hover:opacity-100'
               }`}
             >
               {thumbnailPreviewUrl ? (
@@ -1766,7 +1772,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 />
               )}
               {isSelected && (
-                <div className="absolute inset-0 bg-black/25 flex items-center justify-center">
+                <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
                   <Check className="w-4 h-4 text-white stroke-[3]" />
                 </div>
               )}
@@ -1793,10 +1799,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
               key={spd}
               type="button"
               onClick={() => setPlaybackSpeed(spd)}
-              className={`py-2 rounded-lg text-xs font-mono font-bold border transition-colors cursor-pointer ${
-                playbackSpeed === spd
-                  ? 'bg-blue-600 text-white border-blue-500'
-                  : 'bg-white/[0.04] text-slate-300 border-white/10 hover:bg-white/10'
+              className={`min-h-[44px] py-2 rounded-xl text-xs font-mono font-bold border transition-colors cursor-pointer ${
+                playbackSpeed === spd ? 'si-studio-btn-primary' : 'si-studio-btn-surface'
               }`}
             >
               {spd}x
@@ -1813,10 +1817,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
           <button
             type="button"
             onClick={() => setFitMode('contain')}
-            className={`py-2 px-3 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 cursor-pointer ${
-              fitMode === 'contain'
-                ? 'bg-blue-600 text-white border-blue-500'
-                : 'bg-white/[0.04] text-slate-300 border-white/10 hover:bg-white/10'
+            className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 cursor-pointer ${
+              fitMode === 'contain' ? 'si-studio-btn-primary' : 'si-studio-btn-surface'
             }`}
           >
             <Minimize className="w-3.5 h-3.5" />
@@ -1825,10 +1827,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
           <button
             type="button"
             onClick={() => setFitMode('cover')}
-            className={`py-2 px-3 rounded-lg text-xs font-semibold border flex items-center justify-center gap-1.5 cursor-pointer ${
-              fitMode === 'cover'
-                ? 'bg-blue-600 text-white border-blue-500'
-                : 'bg-white/[0.04] text-slate-300 border-white/10 hover:bg-white/10'
+            className={`min-h-[44px] py-2 px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 cursor-pointer ${
+              fitMode === 'cover' ? 'si-studio-btn-primary' : 'si-studio-btn-surface'
             }`}
           >
             <Maximize className="w-3.5 h-3.5" />
@@ -1840,7 +1840,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   );
 
   const renderStickersControls = () => (
-    <div className="grid grid-cols-6 gap-2 max-h-48 overflow-y-auto scrollbar-none p-0.5">
+    <div className="grid grid-cols-6 gap-2 max-h-44 overflow-y-auto scrollbar-none p-0.5">
       {STICKER_SHEET_ITEMS.map((sticker) => (
         <button
           key={sticker}
@@ -1851,7 +1851,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
               setEditTab('none');
             }
           }}
-          className="h-11 rounded-xl bg-white/[0.06] hover:bg-white/15 border border-white/10 text-xl flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
+          className="si-studio-btn-surface h-12 rounded-xl border text-xl flex items-center justify-center cursor-pointer active:scale-90 transition-transform"
         >
           {sticker}
         </button>
@@ -1864,33 +1864,33 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       <button
         type="button"
         onClick={openTextEditorForNew}
-        className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+        className="si-studio-btn-primary w-full min-h-[44px] py-2.5 px-4 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
       >
         <Type className="w-4 h-4" />
         <span>{isHindi ? 'नया टेक्स्ट जोड़ें' : 'Add New Text Overlay'}</span>
       </button>
 
       {overlays.length > 0 ? (
-        <div className="space-y-2 max-h-56 overflow-y-auto scrollbar-none">
+        <div className="space-y-2 max-h-52 overflow-y-auto scrollbar-none">
           {overlays.map((ov) => (
             <div
               key={ov.id}
               onClick={() => setSelectedOverlayId(ov.id)}
               className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border cursor-pointer transition-colors ${
                 selectedOverlayId === ov.id
-                  ? 'bg-blue-600/15 border-blue-500/60'
-                  : 'bg-white/[0.04] border-white/10 hover:bg-white/[0.07]'
+                  ? 'bg-blue-600/20 border-blue-500/60'
+                  : 'bg-[#171b24] border-white/12 hover:bg-[#1e232f]'
               }`}
             >
               <span className="text-xs font-semibold text-white truncate flex-1">{ov.text}</span>
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     openTextEditorForExisting(ov);
                   }}
-                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                  className="si-studio-btn-surface min-w-[36px] min-h-[36px] rounded-lg border flex items-center justify-center cursor-pointer"
                   title="Edit"
                 >
                   <Pencil className="w-3.5 h-3.5" />
@@ -1901,7 +1901,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                     e.stopPropagation();
                     handleDeleteOverlay(ov.id);
                   }}
-                  className="p-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 cursor-pointer"
+                  className="min-w-[36px] min-h-[36px] rounded-lg bg-[#3b121c] hover:bg-[#4c1724] border border-rose-500/40 text-rose-200 flex items-center justify-center cursor-pointer"
                   title="Delete"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -1923,7 +1923,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       className={`fixed inset-0 h-[100dvh] max-h-[100dvh] z-50 flex flex-col font-sans select-none overflow-hidden ${
         phase === 'details'
           ? 'bg-slate-50 dark:bg-[#0b0d11] text-slate-900 dark:text-[#f1f1f1]'
-          : 'bg-[#090a0d] text-white'
+          : 'si-shorts-studio bg-[#090a0d] text-white'
       }`}
     >
       {/* ======================================================== */}
@@ -2078,7 +2078,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                     <button
                       type="button"
                       onClick={() => galleryInputRef.current?.click()}
-                      className="w-full py-2.5 px-4 bg-white/10 hover:bg-white/15 text-white border border-white/15 text-xs font-bold rounded-xl cursor-pointer flex items-center justify-center gap-2 transition-colors"
+                      className="si-studio-btn-surface w-full min-h-[44px] py-2.5 px-4 border text-xs font-bold rounded-xl cursor-pointer flex items-center justify-center gap-2 transition-colors"
                     >
                       <ImageIcon className="w-4 h-4" />
                       <span>{isHindi ? 'गैलरी से वीडियो चुनें' : 'Choose from Gallery'}</span>
@@ -2212,10 +2212,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                     key={f.id}
                     type="button"
                     onClick={() => setActiveFilterId(f.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                      activeFilterId === f.id
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                      activeFilterId === f.id ? 'si-studio-btn-primary' : 'si-studio-btn-surface'
                     }`}
                   >
                     {f.name}
@@ -2312,20 +2310,20 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       {phase === 'edit' && (
         <div className="relative w-full h-full flex flex-col bg-[#090a0d] text-white overflow-hidden select-none">
           {/* TOP EDITOR HEADER BAR */}
-          <div className="relative z-30 pt-safe px-3 sm:px-5 py-2.5 bg-[#0f1116] border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="relative z-30 pt-[max(0.625rem,env(safe-area-inset-top))] px-3 sm:px-5 pb-2.5 bg-[#0f1117] border-b border-white/10 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   setPhase('record');
                   startCamera(facingMode);
                 }}
-                className="min-w-[44px] min-h-[40px] px-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white flex items-center justify-center gap-1.5 cursor-pointer transition-colors border border-white/10 shrink-0"
-                title={isHindi ? 'कैमरा पर वापस जाएं' : 'Back to Camera'}
+                className="si-studio-btn-surface min-w-[44px] min-h-[40px] px-2.5 rounded-xl border flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-transform shrink-0"
+                title={isHindi ? 'वापस जाएं' : 'Back'}
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span className="hidden sm:inline text-xs font-semibold whitespace-nowrap">
-                  {isHindi ? 'कैमरा' : 'Camera'}
+                  {isHindi ? 'पीछे' : 'Back'}
                 </span>
               </button>
 
@@ -2341,37 +2339,39 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
               </div>
             </div>
 
-            {/* Central Sound Selector Button */}
-            <button
-              type="button"
-              onClick={() => setSoundModalOpen(true)}
-              className="min-h-[40px] px-3.5 py-1.5 bg-white/10 hover:bg-white/15 rounded-full text-xs font-semibold text-white flex items-center gap-2 cursor-pointer transition-colors border border-white/15 max-w-[200px] sm:max-w-[260px]"
-            >
-              <Music className={`w-3.5 h-3.5 shrink-0 ${selectedSound ? 'text-rose-400' : 'text-slate-300'}`} />
-              <span className="truncate">
-                {selectedSound ? selectedSound.title : (isHindi ? 'साउंड जोड़ें' : 'Add sound')}
-              </span>
-              {selectedSound && (
-                <span
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedSound(null);
-                  }}
-                  className="ml-1 text-white/60 hover:text-white text-sm"
-                  title="Remove sound"
-                >
-                  ×
+            {/* Central Sound Selector Group (No nested clickable span inside button) */}
+            <div className="flex items-center justify-center min-w-0 flex-1 max-w-[210px] sm:max-w-[270px] gap-1">
+              <button
+                type="button"
+                onClick={() => setSoundModalOpen(true)}
+                className="si-studio-btn-surface min-h-[40px] px-3.5 py-1.5 rounded-full border text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors min-w-0 max-w-full"
+              >
+                <Music className={`w-3.5 h-3.5 shrink-0 ${selectedSound ? 'text-rose-400' : 'text-slate-300'}`} />
+                <span className="truncate">
+                  {selectedSound ? selectedSound.title : (isHindi ? 'साउंड जोड़ें' : 'Add sound')}
                 </span>
+              </button>
+              {selectedSound && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedSound(null)}
+                  className="si-studio-btn-surface w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer shrink-0"
+                  title={isHindi ? 'साउंड हटाएं' : 'Remove sound'}
+                  aria-label={isHindi ? 'साउंड हटाएं' : 'Remove sound'}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               )}
-            </button>
+            </div>
 
             <div className="flex items-center gap-2 shrink-0">
               {overlays.length > 0 && (
                 <button
                   type="button"
                   onClick={handleUndoOverlay}
-                  className="min-w-[40px] min-h-[40px] px-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white flex items-center justify-center cursor-pointer border border-white/10"
+                  className="si-studio-btn-surface min-w-[40px] min-h-[40px] px-2.5 rounded-xl border flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
                   title={isHindi ? 'अंतिम ओवरले हटाएं' : 'Undo Overlay'}
+                  aria-label={isHindi ? 'अंतिम ओवरले हटाएं' : 'Undo Overlay'}
                 >
                   <Undo2 className="w-4 h-4" />
                 </button>
@@ -2380,7 +2380,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
               <button
                 type="button"
                 onClick={() => setPhase('details')}
-                className="min-h-[40px] px-4 sm:px-5 py-2 rounded-xl bg-white text-slate-950 hover:bg-slate-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform whitespace-nowrap shrink-0"
+                className="si-studio-btn-light min-h-[40px] px-3.5 sm:px-5 py-2 rounded-xl border font-bold text-xs sm:text-sm flex items-center gap-1 cursor-pointer active:scale-95 transition-transform whitespace-nowrap shrink-0 shadow-sm"
               >
                 <span>{isHindi ? 'आगे बढ़ें' : 'Next'}</span>
                 <ChevronRight className="w-4 h-4 stroke-[2.5]" />
@@ -2426,10 +2426,35 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 {/* Play Overlay when Paused */}
                 {!isVideoPlaying && (
                   <div className="absolute inset-0 flex items-center justify-center bg-black/25 pointer-events-none">
-                    <div className="w-16 h-16 rounded-full bg-black/70 text-white flex items-center justify-center border border-white/20">
-                      <Play className="w-7 h-7 ml-1 fill-current" />
+                    <div className="w-14 h-14 rounded-full bg-black/75 text-white flex items-center justify-center border border-white/25 shadow-lg">
+                      <Play className="w-6 h-6 ml-0.5 fill-current" />
                     </div>
                   </div>
+                )}
+
+                {/* Quick Fit / Fill 9:16 Framing Button for Gallery & Camera Clips */}
+                {editTab === 'none' && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setFitMode((prev) => (prev === 'contain' ? 'cover' : 'contain'));
+                    }}
+                    className="si-studio-btn-surface md:hidden absolute bottom-3 left-3 z-20 min-h-[36px] px-3 py-1.5 rounded-full border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-lg active:scale-95 transition-transform"
+                    title={isHindi ? 'फ्रेमिंग बदलें' : 'Toggle 9:16 Fit / Fill'}
+                  >
+                    {fitMode === 'contain' ? (
+                      <>
+                        <Maximize className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'फ़िल 9:16' : 'Fill 9:16'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Minimize className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'फ़िट फ्रेम' : 'Fit Frame'}</span>
+                      </>
+                    )}
+                  </button>
                 )}
 
                 {/* Unified Pointer-Draggable Text & Sticker Overlays */}
@@ -2466,7 +2491,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                     >
                       <span>{ov.text}</span>
                       {isSelected && (
-                        <div className="absolute -top-3.5 right-0 flex items-center gap-1">
+                        <div className="absolute -top-4 right-0 flex items-center gap-1.5">
                           <button
                             type="button"
                             onPointerDown={(e) => e.stopPropagation()}
@@ -2474,10 +2499,10 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                               e.stopPropagation();
                               openTextEditorForExisting(ov);
                             }}
-                            className="w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-md cursor-pointer"
+                            className="si-studio-btn-primary w-7 h-7 rounded-full border flex items-center justify-center shadow-md cursor-pointer"
                             title="Edit text"
                           >
-                            <Pencil className="w-3 h-3" />
+                            <Pencil className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
@@ -2486,7 +2511,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                               e.stopPropagation();
                               handleDeleteOverlay(ov.id);
                             }}
-                            className="w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-md cursor-pointer"
+                            className="si-studio-btn-accent w-7 h-7 rounded-full border flex items-center justify-center shadow-md cursor-pointer"
                             title="Delete overlay"
                           >
                             <X className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -2497,51 +2522,10 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                   );
                 })}
               </div>
-
-              {/* MOBILE FLOATING VERTICAL TOOL STACK */}
-              <div className="md:hidden absolute top-3 right-3 z-25 flex flex-col items-center gap-2.5">
-                {[
-                  { id: 'trim' as const, icon: Scissors, label: isHindi ? 'ट्रिम' : 'Trim', active: editTab === 'trim' },
-                  { id: 'text' as const, icon: Type, label: isHindi ? 'टेक्स्ट' : 'Text', active: false, action: openTextEditorForNew },
-                  { id: 'filter' as const, icon: Sparkles, label: isHindi ? 'फ़िल्टर' : 'Filter', active: editTab === 'filter' || activeFilterId !== 'normal' },
-                  { id: 'sound' as const, icon: Volume2, label: isHindi ? 'ऑडियो' : 'Audio', active: editTab === 'sound' || Boolean(selectedSound) },
-                  { id: 'speed' as const, icon: Gauge, label: `${playbackSpeed}x`, active: editTab === 'speed' || playbackSpeed !== 1 },
-                  { id: 'stickers' as const, icon: Smile, label: isHindi ? 'स्टिकर' : 'Sticker', active: editTab === 'stickers' },
-                ].map((tool) => {
-                  const IconComp = tool.icon;
-                  return (
-                    <button
-                      key={tool.id}
-                      type="button"
-                      onClick={() => {
-                        if (tool.action) {
-                          tool.action();
-                        } else {
-                          setEditTab((prev) => (prev === tool.id ? 'none' : tool.id));
-                        }
-                      }}
-                      className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-90 transition-transform"
-                    >
-                      <div
-                        className={`w-11 h-11 rounded-full flex items-center justify-center border shadow-md ${
-                          tool.active
-                            ? 'bg-blue-600 text-white border-blue-400'
-                            : 'bg-black/70 text-white border-white/15'
-                        }`}
-                      >
-                        <IconComp className="w-5 h-5" />
-                      </div>
-                      <span className="text-[10px] font-semibold text-white drop-shadow whitespace-nowrap">
-                        {tool.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
             </div>
 
             {/* DESKTOP NLE INSPECTOR SIDEBAR (Hidden on Mobile) */}
-            <aside className="hidden md:flex w-[360px] lg:w-[400px] shrink-0 border-l border-white/10 bg-[#111318] flex-col">
+            <aside className="hidden md:flex w-[360px] lg:w-[400px] shrink-0 border-l border-white/10 bg-[#111319] flex-col">
               {/* Segmented Tool Selector Tabs */}
               <div className="p-3 border-b border-white/10 grid grid-cols-3 gap-1.5 bg-[#0d0f14]">
                 {[
@@ -2559,10 +2543,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                       key={tab.id}
                       type="button"
                       onClick={() => setEditTab(tab.id)}
-                      className={`py-2 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                        active
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] hover:text-white'
+                      className={`min-h-[40px] py-2 px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                        active ? 'si-studio-btn-primary' : 'si-studio-btn-surface'
                       }`}
                     >
                       <IconComp className="w-3.5 h-3.5 shrink-0" />
@@ -2587,7 +2569,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 <button
                   type="button"
                   onClick={toggleEditPlayback}
-                  className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-white font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="si-studio-btn-surface min-h-[38px] px-3.5 py-2 rounded-lg border font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
                   {isVideoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   <span>{isVideoPlaying ? (isHindi ? 'रोकें' : 'Pause') : (isHindi ? 'चलाएं' : 'Play')}</span>
@@ -2599,27 +2581,70 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
             </aside>
           </div>
 
-          {/* MOBILE BOTTOM SCRUBBER & SLIDE-UP TOOL DRAWERS */}
-          <div className="md:hidden relative z-30 shrink-0 bg-[#111318] border-t border-white/10 pb-safe">
-            {editTab === 'none' ? (
-              <div className="px-4 py-3 space-y-2.5">
-                <div className="flex items-center gap-2.5 text-[11px] font-mono tabular-nums text-slate-300">
+          {/* MOBILE BOTTOM PRO STUDIO DOCK (Never Clipped, Always Visible) */}
+          <div className="md:hidden relative z-30 shrink-0 bg-[#111319] border-t border-white/10 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            {/* Active Tool Drawer Panel */}
+            {editTab !== 'none' && (
+              <div className="border-b border-white/10 bg-[#13161e]">
+                <div className="px-4 py-2.5 flex items-center justify-between border-b border-white/8">
+                  <span className="text-xs font-bold text-white flex items-center gap-2">
+                    <Sliders className="w-3.5 h-3.5 text-blue-400" />
+                    <span>
+                      {editTab === 'trim'
+                        ? (isHindi ? 'क्लिप ट्रिम करें' : 'Trim Timeline')
+                        : editTab === 'sound'
+                          ? (isHindi ? 'ऑडियो मिक्स' : 'Audio Mix')
+                          : editTab === 'filter'
+                            ? (isHindi ? 'फ़िल्टर चुनें' : 'Filters')
+                            : editTab === 'text'
+                              ? (isHindi ? 'टेक्स्ट लेयर्स' : 'Text Layers')
+                              : editTab === 'speed'
+                                ? (isHindi ? 'गति और फ्रेमिंग' : 'Speed & Frame')
+                                : (isHindi ? 'स्टिकर जोड़ें' : 'Stickers')}
+                    </span>
+                  </span>
                   <button
                     type="button"
-                    onClick={toggleEditPlayback}
-                    className="w-8 h-8 rounded-full bg-white/10 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                    onClick={() => setEditTab('none')}
+                    className="si-studio-btn-primary min-h-[34px] px-3.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 cursor-pointer active:scale-95 transition-transform"
                   >
-                    {isVideoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
+                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>{isHindi ? 'पूर्ण' : 'Done'}</span>
                   </button>
-                  <span>{videoCurrentTime.toFixed(1)}s</span>
-                  <div
-                    onPointerDown={(e) =>
-                      seekFilmstripFromElement(e.clientX, e.currentTarget, trimStart, trimEnd)
-                    }
-                    className="flex-1 h-2 bg-white/20 rounded-full overflow-hidden cursor-pointer"
-                  >
+                </div>
+
+                <div className="p-4 max-h-[35vh] overflow-y-auto">
+                  {editTab === 'trim' && renderTrimControls()}
+                  {editTab === 'sound' && renderAudioControls()}
+                  {editTab === 'filter' && renderFilterControls()}
+                  {editTab === 'text' && renderTextLayersList()}
+                  {editTab === 'speed' && renderSpeedAndFrameControls()}
+                  {editTab === 'stickers' && renderStickersControls()}
+                </div>
+              </div>
+            )}
+
+            {/* Compact Transport Scrubber (Visible when drawer is collapsed) */}
+            {editTab === 'none' && (
+              <div className="px-3.5 pt-2.5 pb-1.5 flex items-center gap-2.5 text-[11px] font-mono tabular-nums text-slate-300">
+                <button
+                  type="button"
+                  onClick={toggleEditPlayback}
+                  className="si-studio-btn-surface w-10 h-10 rounded-full border flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform"
+                  aria-label={isVideoPlaying ? 'Pause' : 'Play'}
+                >
+                  {isVideoPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
+                </button>
+                <span className="min-w-[34px] text-right">{videoCurrentTime.toFixed(1)}s</span>
+                <div
+                  onPointerDown={(e) =>
+                    seekFilmstripFromElement(e.clientX, e.currentTarget, trimStart, trimEnd)
+                  }
+                  className="flex-1 h-7 flex items-center cursor-pointer"
+                >
+                  <div className="w-full h-2 bg-[#232834] rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-blue-500"
+                      className="h-full bg-blue-500 rounded-full"
                       style={{
                         width: `${Math.min(
                           100,
@@ -2628,59 +2653,67 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                       }}
                     />
                   </div>
-                  <span>{trimmedDuration.toFixed(1)}s</span>
                 </div>
-
-                <div className="flex items-center gap-2 overflow-x-auto scrollbar-none">
-                  <span className="text-[11px] text-slate-400 font-semibold shrink-0">
-                    {isHindi ? 'जोड़ें:' : 'Quick:'}
-                  </span>
-                  {QUICK_EMOJIS.slice(0, 8).map((em) => (
-                    <button
-                      key={em}
-                      type="button"
-                      onClick={() => handleAddEmoji(em)}
-                      className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 text-base flex items-center justify-center shrink-0 cursor-pointer"
-                    >
-                      {em}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="p-4 space-y-3 max-h-[46vh] overflow-y-auto">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-white flex items-center gap-2">
-                    <Sliders className="w-4 h-4 text-blue-400" />
-                    <span>
-                      {editTab === 'trim'
-                        ? (isHindi ? 'क्लिप ट्रिम' : 'Trim Timeline')
-                        : editTab === 'sound'
-                          ? (isHindi ? 'ऑडियो मिक्स' : 'Audio Mix')
-                          : editTab === 'filter'
-                            ? (isHindi ? 'फ़िल्टर' : 'Filters')
-                            : editTab === 'speed'
-                              ? (isHindi ? 'गति और फ्रेमिंग' : 'Speed & Frame')
-                              : (isHindi ? 'स्टिकर' : 'Stickers')}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setEditTab('none')}
-                    className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center cursor-pointer"
-                    title="Done"
-                  >
-                    <Check className="w-4 h-4 stroke-[2.5]" />
-                  </button>
-                </div>
-
-                {editTab === 'trim' && renderTrimControls()}
-                {editTab === 'sound' && renderAudioControls()}
-                {editTab === 'filter' && renderFilterControls()}
-                {editTab === 'speed' && renderSpeedAndFrameControls()}
-                {editTab === 'stickers' && renderStickersControls()}
+                <span className="min-w-[34px] text-slate-400">{trimmedDuration.toFixed(1)}s</span>
               </div>
             )}
+
+            {/* Persistent Bottom Editor Tool Strip (All 6 Tools Always Accessible) */}
+            <div className="px-2.5 pt-1.5">
+              <div className="grid grid-cols-6 gap-1.5">
+                {[
+                  { id: 'trim' as const, icon: Scissors, label: isHindi ? 'ट्रिम' : 'Trim', active: editTab === 'trim' },
+                  { id: 'sound' as const, icon: Volume2, label: isHindi ? 'ऑडियो' : 'Audio', active: editTab === 'sound', highlight: Boolean(selectedSound) || videoVolume === 0 },
+                  {
+                    id: 'text' as const,
+                    icon: Type,
+                    label: isHindi ? 'टेक्स्ट' : 'Text',
+                    active: editTab === 'text',
+                    highlight: overlays.length > 0,
+                    onTap: () => {
+                      if (editTab === 'text') {
+                        setEditTab('none');
+                      } else if (overlays.length > 0) {
+                        setEditTab('text');
+                      } else {
+                        openTextEditorForNew();
+                      }
+                    },
+                  },
+                  { id: 'filter' as const, icon: Sparkles, label: isHindi ? 'फ़िल्टर' : 'Filter', active: editTab === 'filter', highlight: activeFilterId !== 'normal' },
+                  { id: 'speed' as const, icon: Gauge, label: playbackSpeed !== 1 ? `${playbackSpeed}x` : (isHindi ? 'गति' : 'Speed'), active: editTab === 'speed', highlight: playbackSpeed !== 1 },
+                  { id: 'stickers' as const, icon: Smile, label: isHindi ? 'स्टिकर' : 'Sticker', active: editTab === 'stickers' },
+                ].map((tool) => {
+                  const IconComp = tool.icon;
+                  return (
+                    <button
+                      key={tool.id}
+                      type="button"
+                      onClick={() => {
+                        if (tool.onTap) {
+                          tool.onTap();
+                        } else {
+                          setEditTab((prev) => (prev === tool.id ? 'none' : tool.id));
+                        }
+                      }}
+                      className={`min-h-[54px] px-1 py-1.5 rounded-xl border flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95 transition-transform ${
+                        tool.active ? 'si-studio-btn-primary' : 'si-studio-btn-surface'
+                      }`}
+                    >
+                      <div className="relative">
+                        <IconComp className="w-[18px] h-[18px]" />
+                        {!tool.active && tool.highlight && (
+                          <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-blue-400" />
+                        )}
+                      </div>
+                      <span className="text-[10px] font-semibold leading-none whitespace-nowrap">
+                        {tool.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -3023,7 +3056,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
             <button
               type="button"
               onClick={() => setFramePickerOpen(false)}
-              className="w-9 h-9 rounded-full bg-slate-100 dark:bg-white/10 flex items-center justify-center cursor-pointer"
+              className="w-9 h-9 rounded-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-white flex items-center justify-center cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -3078,7 +3111,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       {/* MODAL: TEXT OVERLAY TYPOGRAPHY STUDIO                    */}
       {/* ======================================================== */}
       {inputTextModalOpen && (
-        <div className="fixed inset-0 z-60 bg-black/90 flex flex-col justify-between p-4 pt-safe pb-safe">
+        <div className="fixed inset-0 z-60 si-shorts-studio bg-black/90 text-white flex flex-col justify-between p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
           <div className="flex items-center justify-between gap-2 max-w-2xl mx-auto w-full pt-1">
             <button
               type="button"
@@ -3087,14 +3120,14 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 setEditingOverlayId(null);
                 setInputTextModalOpen(false);
               }}
-              className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+              className="si-studio-btn-surface w-10 h-10 rounded-full border flex items-center justify-center cursor-pointer"
               title="Cancel"
             >
               <X className="w-5 h-5" />
             </button>
 
             {/* Style Mode Segmented Buttons */}
-            <div className="flex items-center gap-1 bg-white/10 p-1 rounded-xl border border-white/15">
+            <div className="flex items-center gap-1 bg-[#141720] p-1 rounded-xl border border-white/15">
               {[
                 { id: 'transparent', label: 'Classic' },
                 { id: 'boxed', label: 'Boxed' },
@@ -3104,8 +3137,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                   key={m.id}
                   type="button"
                   onClick={() => setNewTextBgMode(m.id as any)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    newTextBgMode === m.id ? 'bg-white text-black' : 'text-white/75 hover:text-white'
+                  className={`px-3 py-1 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                    newTextBgMode === m.id ? 'si-studio-btn-light' : 'si-studio-btn-surface'
                   }`}
                 >
                   {m.label}
@@ -3117,7 +3150,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
               type="button"
               onClick={handleSaveOverlayText}
               disabled={!newTextValue.trim()}
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white font-bold text-xs sm:text-sm cursor-pointer"
+              className="si-studio-btn-primary px-4 py-2 rounded-xl border disabled:opacity-40 font-bold text-xs sm:text-sm cursor-pointer"
             >
               {isHindi ? 'पूर्ण' : 'Done'}
             </button>
@@ -3160,7 +3193,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
           {/* Font, Size & Color Bar */}
           <div className="max-w-lg mx-auto w-full space-y-3 pb-2">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1 bg-white/10 p-1 rounded-xl">
+              <div className="flex items-center gap-1 bg-[#141720] p-1 rounded-xl border border-white/10">
                 {[
                   { id: 'sans', label: 'Sans' },
                   { id: 'display', label: 'Bold' },
@@ -3171,8 +3204,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                     key={fn.id}
                     type="button"
                     onClick={() => setNewTextFont(fn.id as any)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                      newTextFont === fn.id ? 'bg-white text-black' : 'text-white/75'
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${
+                      newTextFont === fn.id ? 'si-studio-btn-light' : 'si-studio-btn-surface'
                     }`}
                   >
                     {fn.label}
@@ -3180,14 +3213,14 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 ))}
               </div>
 
-              <div className="flex items-center gap-1 bg-white/10 p-1 rounded-xl">
+              <div className="flex items-center gap-1 bg-[#141720] p-1 rounded-xl border border-white/10">
                 {(['sm', 'md', 'lg'] as const).map((sz) => (
                   <button
                     key={sz}
                     type="button"
                     onClick={() => setNewTextSize(sz)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold uppercase cursor-pointer ${
-                      newTextSize === sz ? 'bg-white text-black' : 'text-white/75'
+                    className={`px-2.5 py-1 rounded-lg border text-xs font-mono font-bold uppercase cursor-pointer ${
+                      newTextSize === sz ? 'si-studio-btn-light' : 'si-studio-btn-surface'
                     }`}
                   >
                     {sz}
@@ -3217,8 +3250,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       {/* MODAL: MUSIC & SOUND TRACK SELECTOR                      */}
       {/* ======================================================== */}
       {soundModalOpen && (
-        <div className="fixed inset-0 z-60 bg-black/80 flex flex-col justify-end md:justify-center md:p-4">
-          <div className="w-full max-w-lg mx-auto bg-[#111318] rounded-t-3xl md:rounded-2xl border border-white/15 p-5 pb-8 md:pb-5 space-y-4 max-h-[82vh] flex flex-col">
+        <div className="fixed inset-0 z-60 si-shorts-studio bg-black/80 text-white flex flex-col justify-end md:justify-center md:p-4">
+          <div className="w-full max-w-lg mx-auto bg-[#111319] rounded-t-3xl md:rounded-2xl border border-white/15 p-5 pb-[max(2rem,env(safe-area-inset-bottom))] md:pb-5 space-y-4 max-h-[82vh] flex flex-col">
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <div className="flex items-center gap-2">
                 <Music className="w-4 h-4 text-rose-400" />
@@ -3236,7 +3269,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                   setPlayingPreviewSoundId(null);
                   setSoundModalOpen(false);
                 }}
-                className="w-8 h-8 rounded-full bg-white/10 text-white flex items-center justify-center cursor-pointer"
+                className="si-studio-btn-surface w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3249,13 +3282,13 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 value={soundSearchQuery}
                 onChange={(e) => setSoundSearchQuery(e.target.value)}
                 placeholder={isHindi ? 'म्यूजिक, फनी मीम, वायरल बीट्स खोजें...' : 'Search tracks, artists, or moods...'}
-                className="w-full pl-9 pr-8 py-2.5 bg-white/[0.06] border border-white/10 rounded-xl text-xs font-medium text-white placeholder-slate-400 focus:outline-none focus:border-rose-500"
+                className="w-full pl-9 pr-8 py-2.5 bg-[#1b1f29] border border-white/15 rounded-xl text-xs font-medium text-white placeholder-slate-400 focus:outline-none focus:border-rose-500"
               />
               {soundSearchQuery && (
                 <button
                   type="button"
                   onClick={() => setSoundSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-300 hover:text-white cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -3282,10 +3315,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                       setSoundCategory(cat.key);
                       setSoundSearchQuery('');
                     }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                      isActive
-                        ? 'bg-rose-500 text-white'
-                        : 'bg-white/[0.06] text-slate-300 border border-white/10 hover:bg-white/10'
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                      isActive ? 'si-studio-btn-accent' : 'si-studio-btn-surface'
                     }`}
                   >
                     {cat.label}
@@ -3403,10 +3434,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                           setSoundModalOpen(false);
                           addToast(`Selected: ${sound.title}`, 'success');
                         }}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer shrink-0 ${
-                          isSelected
-                            ? 'bg-rose-500 text-white'
-                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer shrink-0 ${
+                          isSelected ? 'si-studio-btn-accent' : 'si-studio-btn-surface'
                         }`}
                       >
                         {isSelected ? (isHindi ? 'चुना गया' : 'Selected') : (isHindi ? 'चुनें' : 'Use')}

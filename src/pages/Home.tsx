@@ -16,6 +16,7 @@ import { ActiveDownloadItem, downloadService } from '../services/downloadService
 import { savedVideoService } from '../services/savedVideoService';
 import { playlistService } from '../services/playlistService';
 import { openShareModal } from '../components/ShareModal';
+import { MediaActionMenu } from '../components/MediaActionMenu';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { FirstVideoEncourageCard } from '../components/FirstVideoEncourageCard';
 
@@ -92,8 +93,6 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
   const [imgFailed, setImgFailed] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
-  const [openMenuUpward, setOpenMenuUpward] = useState(false);
-  const [alignMenuLeft, setAlignMenuLeft] = useState(false);
   const [downloadState, setDownloadState] = useState<ActiveDownloadItem | undefined>(() =>
     downloadService.getDownloadState(short.videoId)
   );
@@ -131,13 +130,6 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
     window.addEventListener('socialindia:close-card-menus', handleCloseAllMenus);
     return () => window.removeEventListener('socialindia:close-card-menus', handleCloseAllMenus);
   }, [short.videoId]);
-
-  useEffect(() => {
-    if (!showMenu) return;
-    const handleOutsideClick = () => setShowMenu(false);
-    window.addEventListener('click', handleOutsideClick);
-    return () => window.removeEventListener('click', handleOutsideClick);
-  }, [showMenu]);
 
   const savedDuration = Number(short.duration);
   const displayDuration = Number.isFinite(savedDuration) && savedDuration > 0 ? savedDuration : 0;
@@ -274,33 +266,36 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
                 window.dispatchEvent(new CustomEvent('socialindia:close-card-menus', {
                   detail: { videoId: short.videoId }
                 }));
-                if (menuButtonRef.current) {
-                  const rect = menuButtonRef.current.getBoundingClientRect();
-                  const spaceBelow = window.innerHeight - rect.bottom;
-                  setOpenMenuUpward(spaceBelow < 230 && rect.top > 230);
-                  setAlignMenuLeft(rect.right < 220);
-                } else {
-                  setOpenMenuUpward(false);
-                  setAlignMenuLeft(false);
-                }
               }
               setShowMenu(nextOpen);
             }}
-            className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+            className="w-9 h-9 -mr-1.5 -mt-1 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 cursor-pointer transition-colors"
             title={isHindi ? 'क्लिप विकल्प' : 'Clip options'}
             aria-label={isHindi ? 'क्लिप विकल्प' : 'Clip options'}
+            aria-haspopup="menu"
+            aria-expanded={showMenu}
           >
-            <MoreVertical className="w-4 h-4" />
+            <MoreVertical className="w-[18px] h-[18px]" />
           </button>
 
-          {showMenu && (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className={`absolute ${alignMenuLeft ? 'left-0' : 'right-0'} ${openMenuUpward ? 'bottom-8' : 'top-7'} w-52 bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl py-1.5 z-[70] text-xs animate-in fade-in`}
-            >
-              <button
-                type="button"
-                onClick={() => {
+          <MediaActionMenu
+            isOpen={showMenu}
+            onClose={() => setShowMenu(false)}
+            anchorRef={menuButtonRef}
+            ariaLabel={isHindi ? 'क्लिप विकल्प' : 'Clip options'}
+            cancelLabel={isHindi ? 'रद्द करें' : 'Cancel'}
+            media={{
+              title: short.title,
+              subtitle: short.creatorDisplayName || short.creatorUsername,
+              thumbnailUrl: short.thumbnailUrl,
+              isShort: true,
+            }}
+            items={[
+              {
+                id: 'share',
+                label: t('action_share', 'Share'),
+                icon: <Share2 className="w-4 h-4" />,
+                onClick: () => {
                   const shareUrl = `${window.location.origin}/clips/${encodeURIComponent(short.videoId)}`;
                   openShareModal({
                     url: shareUrl,
@@ -317,16 +312,17 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
                     creatorDisplayName: short.creatorDisplayName,
                   });
                   setShowMenu(false);
-                }}
-                className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
-              >
-                <Share2 className="w-3.5 h-3.5 text-blue-500" />
-                <span>{t('action_share', 'Share')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={async () => {
+                },
+              },
+              {
+                id: 'download',
+                label: downloadState?.status === 'downloading'
+                  ? (isHindi ? 'डाउनलोड हो रहा है' : 'Downloading')
+                  : t('action_download', 'Download'),
+                sublabel: downloadState?.status === 'downloading' ? `${downloadState.progress}%` : undefined,
+                icon: <ArrowDownToLine className={`w-4 h-4 ${downloadState?.status === 'downloading' ? 'animate-bounce' : ''}`} />,
+                disabled: downloadState?.status === 'downloading',
+                onClick: async () => {
                   setShowMenu(false);
                   try {
                     await downloadService.downloadVideo(short);
@@ -334,21 +330,13 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
                   } catch {
                     addToast(isHindi ? 'क्लिप डाउनलोड नहीं हो सकी।' : 'Could not download this clip.', 'error');
                   }
-                }}
-                disabled={downloadState?.status === 'downloading'}
-                className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer disabled:opacity-60"
-              >
-                <ArrowDownToLine className={`w-3.5 h-3.5 text-emerald-500 ${downloadState?.status === 'downloading' ? 'animate-bounce' : ''}`} />
-                <span>
-                  {downloadState?.status === 'downloading'
-                    ? (isHindi ? `डाउनलोड हो रहा है (${downloadState.progress}%)` : `Downloading (${downloadState.progress}%)`)
-                    : t('action_download', 'Download')}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
+                },
+              },
+              {
+                id: 'playlist',
+                label: isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to Playlist',
+                icon: <Bookmark className="w-4 h-4" />,
+                onClick: () => {
                   setShowMenu(false);
                   if (!currentUserUid) {
                     addToast(isHindi ? 'वीडियो सहेजने के लिए कृपया साइन इन करें' : 'Please sign in to save videos', 'info');
@@ -356,16 +344,13 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
                     return;
                   }
                   setPlaylistModalOpen(true);
-                }}
-                className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
-              >
-                <Bookmark className="w-3.5 h-3.5 text-purple-500" />
-                <span>{isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to Playlist'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
+                },
+              },
+              {
+                id: 'watch-later',
+                label: isHindi ? 'बाद में देखें (Watch Later)' : 'Save to Watch Later',
+                icon: <Clock className="w-4 h-4" />,
+                onClick: () => {
                   setShowMenu(false);
                   if (!currentUserUid) {
                     addToast(isHindi ? 'वीडियो सहेजने के लिए कृपया साइन इन करें' : 'Please sign in to save videos', 'info');
@@ -375,18 +360,14 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
                   savedVideoService.saveVideo(currentUserUid, short);
                   playlistService.syncVideoInSavedPlaylist(currentUserUid, short, true).catch(console.warn);
                   addToast(isHindi ? 'बाद में देखने के लिए सहेजा गया!' : 'Saved to Watch Later!', 'success');
-                }}
-                className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-800 dark:text-slate-200 font-bold cursor-pointer"
-              >
-                <Clock className="w-3.5 h-3.5 text-amber-500" />
-                <span>{isHindi ? 'बाद में देखें (Watch Later)' : 'Save to Watch Later'}</span>
-              </button>
-
-              <div className="h-px bg-slate-100 dark:bg-slate-700 my-1" />
-
-              <button
-                type="button"
-                onClick={() => {
+                },
+              },
+              {
+                id: 'not-interested',
+                label: isHindi ? 'रुचि नहीं है' : 'Not interested',
+                icon: <Ban className="w-4 h-4" />,
+                dividerBefore: true,
+                onClick: () => {
                   recommendationService.markNotInterested(short, currentUserUid);
                   addToast(
                     isHindi
@@ -395,14 +376,10 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
                     'info'
                   );
                   setShowMenu(false);
-                }}
-                className="w-full px-3.5 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-2.5 text-left text-slate-500 font-medium cursor-pointer"
-              >
-                <Ban className="w-3.5 h-3.5 text-slate-400" />
-                <span>{isHindi ? 'रुचि नहीं है' : 'Not interested'}</span>
-              </button>
-            </div>
-          )}
+                },
+              },
+            ]}
+          />
         </div>
       </div>
       ) : (
