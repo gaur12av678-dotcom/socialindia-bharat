@@ -10,6 +10,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -112,6 +113,8 @@ public class MainActivity extends AppCompatActivity {
     // Fullscreen video playback state
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
+    private int preFullscreenOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+    private volatile boolean isLandscapeFullscreenLocked = false;
 
     // File Chooser state for uploads
     private ValueCallback<Uri[]> mFilePathCallback;
@@ -390,9 +393,19 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                // 1. If currently in fullscreen video mode, exit fullscreen
+                // 1. If currently in fullscreen video mode, exit fullscreen & restore portrait/sensor orientation
                 if (customView != null) {
                     hideCustomView();
+                    return;
+                }
+                if (isLandscapeFullscreenLocked) {
+                    exitImmersiveLandscape();
+                    if (webView != null) {
+                        webView.evaluateJavascript(
+                                "try{window.dispatchEvent(new CustomEvent('socialindia:exit-app-fullscreen'));}catch(e){}",
+                                null
+                        );
+                    }
                     return;
                 }
 
@@ -493,8 +506,36 @@ public class MainActivity extends AppCompatActivity {
     }
 
     // ==========================================
-    // Fullscreen Video Handling
+    // Fullscreen Video Handling (YouTube-style Auto Landscape in App)
     // ==========================================
+    private void enterImmersiveLandscape() {
+        if (!isLandscapeFullscreenLocked) {
+            preFullscreenOrientation = getRequestedOrientation();
+        }
+        isLandscapeFullscreenLocked = true;
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+
+        Window window = getWindow();
+        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        window.getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN |
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    private void exitImmersiveLandscape() {
+        isLandscapeFullscreenLocked = false;
+        setRequestedOrientation(
+                preFullscreenOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        ? ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        : preFullscreenOrientation
+        );
+
+        Window window = getWindow();
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+    }
+
     private void showCustomView(View view, WebChromeClient.CustomViewCallback callback) {
         if (customView != null) {
             callback.onCustomViewHidden();
@@ -509,13 +550,8 @@ public class MainActivity extends AppCompatActivity {
         fullscreenContainer.addView(view, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Hide System UI for immersive video playback
-        Window window = getWindow();
-        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_FULLSCREEN |
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        // Force horizontal landscape orientation & hide System UI for immersive video playback
+        enterImmersiveLandscape();
     }
 
     private void hideCustomView() {
@@ -532,10 +568,8 @@ public class MainActivity extends AppCompatActivity {
         customView = null;
         customViewCallback = null;
 
-        // Restore System UI
-        Window window = getWindow();
-        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        // Restore previous orientation & System UI
+        exitImmersiveLandscape();
     }
 
     // ==========================================
@@ -645,6 +679,21 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void downloadMedia(String url, String fileName, String mediaType) {
             saveMediaToAndroidGallery(url, fileName, mediaType, false);
+        }
+
+        @JavascriptInterface
+        public boolean isLandscapeFullscreenSupported() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public void enterLandscapeFullscreen() {
+            runOnUiThread(() -> enterImmersiveLandscape());
+        }
+
+        @JavascriptInterface
+        public void exitLandscapeFullscreen() {
+            runOnUiThread(() -> exitImmersiveLandscape());
         }
     }
 

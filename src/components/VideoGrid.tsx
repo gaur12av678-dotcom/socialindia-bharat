@@ -17,6 +17,8 @@ interface VideoGridProps {
   skeletonCount?: number;
   priorityCount?: number;
   hideNotInterested?: boolean;
+  showResumeBar?: boolean;
+  disableResume?: boolean;
 }
 
 const VideoGridComponent: React.FC<VideoGridProps> = ({
@@ -29,7 +31,9 @@ const VideoGridComponent: React.FC<VideoGridProps> = ({
   gridColsClass = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6',
   skeletonCount = 6,
   priorityCount = 3,
-  hideNotInterested = false
+  hideNotInterested = false,
+  showResumeBar = false,
+  disableResume = true
 }) => {
   const { navigate } = useRouter();
   const { currentUser } = useApp();
@@ -95,6 +99,8 @@ const VideoGridComponent: React.FC<VideoGridProps> = ({
             index={idx}
             priority={idx < priorityCount}
             hideNotInterested={hideNotInterested}
+            showResumeBar={showResumeBar}
+            disableResume={disableResume}
           />
         </React.Fragment>
       ))}

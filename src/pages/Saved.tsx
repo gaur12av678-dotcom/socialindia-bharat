@@ -234,7 +234,7 @@ export const SavedVideos: React.FC = () => {
                   onClick={(e) => {
                     if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
                     e.preventDefault();
-                    navigate('watch', item.videoId);
+                    navigate('watch', item.videoId, { resume: '0' });
                   }}
                   className="w-32 sm:w-44 aspect-video bg-slate-100 dark:bg-[#272727] rounded-xl overflow-hidden shrink-0 block cursor-pointer"
                 >
@@ -254,7 +254,7 @@ export const SavedVideos: React.FC = () => {
                       onClick={(e) => {
                         if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
                         e.preventDefault();
-                        navigate('watch', item.videoId);
+                        navigate('watch', item.videoId, { resume: '0' });
                       }}
                       className="block text-xs sm:text-sm font-extrabold text-slate-800 dark:text-slate-100 leading-snug line-clamp-2 group-hover:text-blue-600 transition-colors cursor-pointer"
                     >

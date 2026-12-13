@@ -7,9 +7,12 @@ interface SocialIndiaAndroidBridge {
   isGalleryAutoSaveSupported?: () => boolean;
   shareMedia?: (url: string, text?: string, mediaType?: string) => void;
   shareText?: (text: string, url?: string) => void;
+  isLandscapeFullscreenSupported?: () => boolean;
+  enterLandscapeFullscreen?: () => void;
+  exitLandscapeFullscreen?: () => void;
 }
 
-function getAndroidBridge(): SocialIndiaAndroidBridge | null {
+export function getAndroidBridge(): SocialIndiaAndroidBridge | null {
   if (typeof window === 'undefined') return null;
   return ((window as unknown as { SocialIndiaAndroid?: SocialIndiaAndroidBridge }).SocialIndiaAndroid) || null;
 }
@@ -18,6 +21,7 @@ export function isAndroidApkWebView(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   if (getAndroidBridge()) return true;
   const ua = navigator.userAgent || '';
+  if (/SocialIndiaApp\//i.test(ua)) return true;
   return /Android/i.test(ua) && /;\s*wv\b|Version\/\d+\.\d+/i.test(ua);
 }
 

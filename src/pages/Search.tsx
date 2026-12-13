@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { userService } from '../services/userService';
 import { subscriptionService } from '../services/subscriptionService';
-import { playbackProgressService } from '../services/playbackProgressService';
 import {
   formatSubscribers,
   formatViews,
@@ -248,9 +247,6 @@ const VideoSearchRow: React.FC<{ video: Video; priority?: boolean }> = React.mem
   const [imageLoaded, setImageLoaded] = useState(false);
   const [thumbFailed, setThumbFailed] = useState(false);
   const imageRef = useRef<HTMLImageElement>(null);
-  const [watchProgress] = useState<number>(() =>
-    playbackProgressService.getProgressPercent(video.videoId, video.duration)
-  );
 
   useEffect(() => {
     setThumbFailed(false);
@@ -279,7 +275,7 @@ const VideoSearchRow: React.FC<{ video: Video; priority?: boolean }> = React.mem
 
   return (
     <article
-      onClick={() => navigate('watch', video.videoId)}
+      onClick={() => navigate('watch', video.videoId, { resume: '0' })}
       className="flex flex-col sm:flex-row gap-3.5 sm:gap-5 py-2.5 sm:py-3 rounded-xl sm:hover:bg-slate-50/80 sm:dark:hover:bg-white/[0.03] sm:px-2 sm:-mx-2 transition-colors cursor-pointer group"
     >
       {/* 16:9 Thumbnail */}
@@ -319,15 +315,6 @@ const VideoSearchRow: React.FC<{ video: Video; priority?: boolean }> = React.mem
             {formatDuration(video.duration)}
           </span>
         )}
-
-        {watchProgress > 0 && (
-          <div className="absolute bottom-0 inset-x-0 h-[3px] bg-white/25">
-            <div
-              className="h-full bg-[#ff0000]"
-              style={{ width: `${Math.min(100, Math.max(3, watchProgress))}%` }}
-            />
-          </div>
-        )}
       </div>
 
       {/* Video Details (Zero-Pill Metadata Discipline) */}
@@ -338,7 +325,7 @@ const VideoSearchRow: React.FC<{ video: Video; priority?: boolean }> = React.mem
             e.stopPropagation();
             if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
               e.preventDefault();
-              navigate('watch', video.videoId);
+              navigate('watch', video.videoId, { resume: '0' });
             }
           }}
           className="block text-[15px] sm:text-[17px] font-semibold text-slate-900 dark:text-[#f1f1f1] line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-[#3ea6ff] transition-colors leading-snug"

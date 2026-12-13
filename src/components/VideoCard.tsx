@@ -51,9 +51,18 @@ interface VideoCardProps {
   index?: number;
   priority?: boolean;
   hideNotInterested?: boolean;
+  showResumeBar?: boolean;
+  disableResume?: boolean;
 }
 
-const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priority = false, hideNotInterested = false }) => {
+const VideoCardComponent: React.FC<VideoCardProps> = ({
+  video,
+  index = 0,
+  priority = false,
+  hideNotInterested = false,
+  showResumeBar = false,
+  disableResume = true,
+}) => {
   const { navigate } = useRouter();
   const { currentUser, addToast } = useApp();
   const { t, isHindi, formatTime } = useTranslation();
@@ -121,12 +130,18 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
     return () => window.removeEventListener('socialindia:live-stream-ended', handleStreamEnded);
   }, [video.videoId]);
 
-  // Watch progress percentage
+  // Watch progress percentage (only tracked when explicitly enabled)
   const [watchProgressPercent, setWatchProgressPercent] = useState<number>(() => {
+    if (!showResumeBar) return 0;
     return playbackProgressService.getProgressPercent(video.videoId, video.duration);
   });
 
   useEffect(() => {
+    if (!showResumeBar) {
+      setWatchProgressPercent(0);
+      return;
+    }
+    setWatchProgressPercent(playbackProgressService.getProgressPercent(video.videoId, video.duration));
     const onProgressUpdated = (e: any) => {
       if (!e.detail?.videoId || e.detail.videoId === video.videoId) {
         const nextPct = playbackProgressService.getProgressPercent(video.videoId, video.duration);
@@ -135,7 +150,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
     };
     window.addEventListener('socialindia:playback-progress-updated', onProgressUpdated);
     return () => window.removeEventListener('socialindia:playback-progress-updated', onProgressUpdated);
-  }, [video.videoId, video.duration]);
+  }, [showResumeBar, video.videoId, video.duration]);
 
   useEffect(() => {
     const handleCloseAllMenus = (e: Event) => {
@@ -224,7 +239,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
     if (video.isShort) {
       navigate('clips', video.videoId);
     } else {
-      navigate('watch', video.videoId);
+      navigate('watch', video.videoId, disableResume ? { resume: '0' } : undefined);
     }
   };
 
@@ -314,14 +329,14 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({ video, index = 0, priori
           </div>
         )}
 
-        {/* Watch Progress Bar */}
-        {watchProgressPercent > 0 && !video.isShort && !isLive && (
-          <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/25 overflow-hidden z-10 pointer-events-none">
-            <div 
-              className="h-full bg-red-600 transition-all duration-300"
-              style={{ width: `${watchProgressPercent}%` }}
-            />
-          </div>
+        {/* Watch Progress Bar (only when explicitly enabled) */}
+        {showResumeBar && watchProgressPercent > 0 && !video.isShort && !isLive && (
+          <progress
+            value={watchProgressPercent}
+            max={100}
+            aria-label="Watch progress"
+            className="absolute bottom-0 left-0 right-0 block w-full h-1 appearance-none overflow-hidden bg-white/25 z-10 pointer-events-none [&::-webkit-progress-bar]:bg-white/25 [&::-webkit-progress-value]:bg-red-600 [&::-moz-progress-bar]:bg-red-600"
+          />
         )}
 
         {/* Active Offline Download Overlay */}

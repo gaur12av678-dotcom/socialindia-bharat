@@ -74,7 +74,7 @@ export const LikedVideos: React.FC = () => {
     if (first.isShort) {
       navigate('shorts', first.videoId);
     } else {
-      navigate('watch', first.videoId);
+      navigate('watch', first.videoId, { resume: '0' });
     }
   };
 
@@ -218,7 +218,7 @@ export const LikedVideos: React.FC = () => {
                   if (video.isShort) {
                     navigate('shorts', video.videoId);
                   } else {
-                    navigate('watch', video.videoId);
+                    navigate('watch', video.videoId, { resume: '0' });
                   }
                 }}
                 className="relative block w-full sm:w-44 md:w-48 aspect-video rounded-xl overflow-hidden bg-slate-900 shrink-0 cursor-pointer"
@@ -263,7 +263,7 @@ export const LikedVideos: React.FC = () => {
                     if (video.isShort) {
                       navigate('shorts', video.videoId);
                     } else {
-                      navigate('watch', video.videoId);
+                      navigate('watch', video.videoId, { resume: '0' });
                     }
                   }}
                   className="block text-sm font-bold text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors cursor-pointer"

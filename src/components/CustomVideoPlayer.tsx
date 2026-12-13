@@ -17,6 +17,7 @@ import { liveBroadcastService } from '../services/liveBroadcastService';
 import { userService } from '../services/userService';
 import { UserAvatar } from './UserAvatar';
 import { isUserVerified } from '../utils/userUtils';
+import { getAndroidBridge, isAndroidApkWebView } from '../utils/mediaDownloadShare';
 import { 
   Play, 
   Pause, 
@@ -76,6 +77,7 @@ interface CustomVideoPlayerProps {
   viewerProfile?: User | null;
   activeAds?: AdCampaign[];
   videoAdsConfig?: VideoAdsConfig | null;
+  onFullscreenChange?: (isFullscreen: boolean) => void;
 }
 
 declare global {
@@ -116,6 +118,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   viewerProfile,
   activeAds,
   videoAdsConfig,
+  onFullscreenChange,
 }) => {
   const { navigate } = useRouter();
   const { t, isHindi } = useTranslation();
@@ -364,7 +367,17 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   volumeRef.current = volume;
   const ytAutoplayWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const isAppFallbackFullscreenRef = useRef(false);
+  const isAndroidApp = React.useMemo(() => isAndroidApkWebView(), []);
+  const [isViewportPortrait, setIsViewportPortrait] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false
+  );
+  const isCssLandscapeRotated = isAndroidApp && isFullscreen && isViewportPortrait;
   const [showControls, setShowControls] = useState(true);
+
+  useEffect(() => {
+    onFullscreenChange?.(isFullscreen);
+  }, [isFullscreen, onFullscreenChange]);
 
   // YouTube-Style Skippable Pre-Roll & Mid-Roll Video Ad State
   const [activePlayerAd, setActivePlayerAd] = useState<PlayableVideoAd | null>(null);
@@ -1086,9 +1099,13 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     scheduleControlsAutoHide(delayMs);
   }, [scheduleControlsAutoHide]);
 
-  const getTimelineRatioFromClientX = (clientX: number): number => {
+  const getTimelineRatioFromClientXY = (clientX: number, clientY: number): number => {
     if (!timelineRef.current) return 0;
     const rect = timelineRef.current.getBoundingClientRect();
+    if (isCssLandscapeRotated) {
+      if (!rect.height) return 0;
+      return Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    }
     if (!rect.width) return 0;
     return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
   };
@@ -1096,7 +1113,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const handleTimelineMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!timelineRef.current || !duration) return;
     if (Date.now() - lastTouchInputTimeRef.current < 700) return;
-    const pos = getTimelineRatioFromClientX(e.clientX);
+    const pos = getTimelineRatioFromClientXY(e.clientX, e.clientY);
     setHoverPercent(pos * 100);
     setHoverTime(pos * duration);
     isTimelineHoveredRef.current = true;
@@ -1122,7 +1139,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     setShowControls(true);
     const touch = e.touches[0];
     if (touch && duration) {
-      const pos = getTimelineRatioFromClientX(touch.clientX);
+      const pos = getTimelineRatioFromClientXY(touch.clientX, touch.clientY);
       const targetTime = pos * duration;
       setHoverPercent(pos * 100);
       setHoverTime(targetTime);
@@ -1137,7 +1154,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     if (!timelineRef.current || !duration) return;
     const touch = e.touches[0];
     if (!touch) return;
-    const pos = getTimelineRatioFromClientX(touch.clientX);
+    const pos = getTimelineRatioFromClientXY(touch.clientX, touch.clientY);
     const targetTime = pos * duration;
     setHoverPercent(pos * 100);
     setHoverTime(targetTime);
@@ -1165,7 +1182,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const handleTimelineSeekClick = (e: React.MouseEvent<HTMLDivElement>) => {
     e.stopPropagation();
     if (!timelineRef.current || !duration) return;
-    const pos = getTimelineRatioFromClientX(e.clientX);
+    const pos = getTimelineRatioFromClientXY(e.clientX, e.clientY);
     const targetTime = pos * duration;
     seekToGlobalTime(targetTime);
     keepControlsVisible(3200);
@@ -2038,55 +2055,138 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   };
 
   useEffect(() => {
-    const handleFullscreenChange = () => {
-      const isFull = !!document.fullscreenElement;
-      setIsFullscreen(isFull);
-      if (!isFull) {
-        if (window.screen && window.screen.orientation && typeof window.screen.orientation.unlock === 'function') {
-          try {
-            window.screen.orientation.unlock();
-          } catch (e) {}
-        }
+    const syncViewportOrientation = () => {
+      if (typeof window === 'undefined') return;
+      setIsViewportPortrait(window.innerHeight > window.innerWidth);
+    };
+    syncViewportOrientation();
+    window.addEventListener('resize', syncViewportOrientation);
+    window.addEventListener('orientationchange', syncViewportOrientation);
+    return () => {
+      window.removeEventListener('resize', syncViewportOrientation);
+      window.removeEventListener('orientationchange', syncViewportOrientation);
+    };
+  }, []);
+
+  useEffect(() => {
+    const releaseAppOrientation = () => {
+      if (!isAndroidApp) return;
+      const bridge = getAndroidBridge();
+      try {
+        bridge?.exitLandscapeFullscreen?.();
+      } catch {}
+      if (window.screen && window.screen.orientation && typeof window.screen.orientation.unlock === 'function') {
+        try {
+          window.screen.orientation.unlock();
+        } catch {}
       }
     };
+
+    const handleFullscreenChange = () => {
+      const isNativeFull = Boolean(document.fullscreenElement || (document as any).webkitFullscreenElement);
+      if (isNativeFull) {
+        isAppFallbackFullscreenRef.current = false;
+        setIsFullscreen(true);
+      } else if (!isAppFallbackFullscreenRef.current) {
+        setIsFullscreen(false);
+        releaseAppOrientation();
+      }
+    };
+
+    const handleAppExitFullscreen = () => {
+      isAppFallbackFullscreenRef.current = false;
+      setIsFullscreen(false);
+      releaseAppOrientation();
+      const hasNativeFull = Boolean(document.fullscreenElement || (document as any).webkitFullscreenElement);
+      if (hasNativeFull) {
+        try {
+          if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+          else if ((document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen();
+        } catch {}
+      }
+    };
+
     document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
-  }, []);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+    window.addEventListener('socialindia:exit-app-fullscreen', handleAppExitFullscreen);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
+      window.removeEventListener('socialindia:exit-app-fullscreen', handleAppExitFullscreen);
+      if (isAndroidApp && (isFullscreen || isAppFallbackFullscreenRef.current)) {
+        releaseAppOrientation();
+      }
+    };
+  }, [isAndroidApp, isFullscreen]);
 
   const toggleFullscreen = () => {
     if (!containerRef.current) return;
 
-    if (!document.fullscreenElement && !(document as any).webkitFullscreenElement) {
+    const nativeFullscreenEl = document.fullscreenElement || (document as any).webkitFullscreenElement;
+    const currentlyFullscreen = Boolean(nativeFullscreenEl) || isAppFallbackFullscreenRef.current || isFullscreen;
+    const bridge = isAndroidApp ? getAndroidBridge() : null;
+
+    if (!currentlyFullscreen) {
+      if (isAndroidApp) {
+        try {
+          bridge?.enterLandscapeFullscreen?.();
+        } catch {}
+        if (window.screen && window.screen.orientation && typeof (window.screen.orientation as any).lock === 'function') {
+          (window.screen.orientation as any).lock('landscape').catch(() => {
+            // Handled natively via Android bridge or CSS horizontal fallback when viewport remains portrait
+          });
+        }
+      }
+
       const enterPromise = containerRef.current.requestFullscreen
         ? containerRef.current.requestFullscreen()
         : (containerRef.current as any).webkitRequestFullscreen
         ? (containerRef.current as any).webkitRequestFullscreen()
-        : Promise.resolve();
+        : null;
 
-      Promise.resolve(enterPromise).then(() => {
-        setIsFullscreen(true);
-        // Force Landscape screen orientation lock on mobile devices (YouTube style)
-        if (window.screen && window.screen.orientation && typeof (window.screen.orientation as any).lock === 'function') {
-          (window.screen.orientation as any).lock('landscape').catch(() => {
-            // Orientation lock may require user authorization or standalone mode
+      if (enterPromise && typeof (enterPromise as Promise<void>).then === 'function') {
+        Promise.resolve(enterPromise)
+          .then(() => {
+            isAppFallbackFullscreenRef.current = false;
+            setIsFullscreen(true);
+            setIsViewportPortrait(window.innerHeight > window.innerWidth);
+          })
+          .catch(() => {
+            if (isAndroidApp) {
+              isAppFallbackFullscreenRef.current = true;
+              setIsFullscreen(true);
+              setIsViewportPortrait(window.innerHeight > window.innerWidth);
+            }
           });
-        }
-      }).catch(console.error);
+      } else {
+        isAppFallbackFullscreenRef.current = true;
+        setIsFullscreen(true);
+        setIsViewportPortrait(window.innerHeight > window.innerWidth);
+      }
     } else {
-      const exitPromise = document.exitFullscreen
-        ? document.exitFullscreen()
-        : (document as any).webkitExitFullscreen
-        ? (document as any).webkitExitFullscreen()
-        : Promise.resolve();
+      isAppFallbackFullscreenRef.current = false;
+      setIsFullscreen(false);
 
-      Promise.resolve(exitPromise).then(() => {
-        setIsFullscreen(false);
+      if (isAndroidApp) {
+        try {
+          bridge?.exitLandscapeFullscreen?.();
+        } catch {}
         if (window.screen && window.screen.orientation && typeof window.screen.orientation.unlock === 'function') {
           try {
             window.screen.orientation.unlock();
-          } catch (e) {}
+          } catch {}
         }
-      }).catch(console.error);
+      }
+
+      if (nativeFullscreenEl) {
+        const exitPromise = document.exitFullscreen
+          ? document.exitFullscreen()
+          : (document as any).webkitExitFullscreen
+          ? (document as any).webkitExitFullscreen()
+          : Promise.resolve();
+
+        Promise.resolve(exitPromise).catch(console.error);
+      }
     }
   };
 
@@ -2236,8 +2336,8 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
     if (!containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
-    const relativeX = e.clientX - rect.left;
-    const width = rect.width;
+    const relativeX = isCssLandscapeRotated ? e.clientY - rect.top : e.clientX - rect.left;
+    const width = isCssLandscapeRotated ? rect.height : rect.width;
 
     let side: 'left' | 'right' | 'center' = 'center';
     if (relativeX < width * 0.35) side = 'left';
@@ -2334,12 +2434,12 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       ref={containerRef}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
-      className={`relative w-full group select-none transition-all ${
+      className={`group select-none transition-all ${
         isFullscreen 
-          ? 'h-screen w-screen bg-black overflow-hidden flex items-center justify-center' 
+          ? 'fixed inset-0 z-[9999] h-screen w-screen bg-black overflow-hidden flex items-center justify-center' 
           : isTheaterMode
-            ? 'w-full h-[min(calc(100vh-140px),56.25vw)] min-h-[380px] sm:min-h-[480px] max-h-[calc(100vh-100px)] bg-black flex items-center justify-center'
-            : 'aspect-video w-full max-h-[calc(100vh-169px)] min-h-[220px] sm:min-h-[360px]'
+            ? 'relative w-full h-[min(calc(100vh-140px),56.25vw)] min-h-[380px] sm:min-h-[480px] max-h-[calc(100vh-100px)] bg-black flex items-center justify-center'
+            : 'relative aspect-video w-full max-h-[calc(100vh-169px)] min-h-[220px] sm:min-h-[360px]'
       }`}
     >
       {/* REAL AMBIENT LIGHT BACKDROP (Desktop only to prevent dual-decoder mobile lag) */}
@@ -2393,10 +2493,12 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
       {/* INNER VIDEO BOX */}
       <div 
-        className={`relative w-full h-full z-10 bg-slate-950 overflow-hidden shadow-2xl ${
-          isFullscreen || isTheaterMode
-            ? 'rounded-none border-none flex items-center justify-center' 
-            : 'rounded-none sm:rounded-2xl border-none sm:border border-slate-200 dark:border-[#334155]'
+        className={`z-10 bg-slate-950 overflow-hidden shadow-2xl ${
+          isCssLandscapeRotated
+            ? 'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rotate-90 w-[100vh] h-[100vw] rounded-none border-none flex items-center justify-center'
+            : isFullscreen || isTheaterMode
+              ? 'relative w-full h-full rounded-none border-none flex items-center justify-center' 
+              : 'relative w-full h-full rounded-none sm:rounded-2xl border-none sm:border border-slate-200 dark:border-[#334155]'
         }`}
       >
       {/* SOCIALINDIA LIVE STATUS BADGE — stays visible inside the video frame */}

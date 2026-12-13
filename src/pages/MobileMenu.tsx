@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { UserAvatar } from '../components/UserAvatar';
+import { ResumeVideoCard } from '../components/ResumeVideoCard';
 
 const persistentMobileHistoryByUid = new Map<string, HistoryItem[]>();
 
@@ -495,6 +496,9 @@ export const MobileMenu: React.FC = () => {
           </div>
         </section>
 
+        {/* 2.5 SINGLE RESUME VIDEO CARD (Profile, max 1 video) */}
+        <ResumeVideoCard variant="profile" historyItems={historyItems} />
+
         {/* 3. WATCH HISTORY STRIP */}
         <section className="pt-4 pb-4 border-b border-slate-200/70 dark:border-white/[0.08]">
           <div className="px-4 pb-2.5 flex items-center justify-between">
@@ -527,7 +531,15 @@ export const MobileMenu: React.FC = () => {
                 <button
                   type="button"
                   key={item.videoId}
-                  onClick={() => navigate('watch', item.videoId)}
+                  onClick={() =>
+                    navigate(
+                      'watch',
+                      item.videoId,
+                      item.progressSeconds && item.progressSeconds >= 5
+                        ? { t: String(Math.floor(item.progressSeconds)) }
+                        : { resume: '0' }
+                    )
+                  }
                   className="w-[152px] shrink-0 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
                 >
                   <div className="relative aspect-video rounded-lg overflow-hidden bg-slate-100 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.08]">

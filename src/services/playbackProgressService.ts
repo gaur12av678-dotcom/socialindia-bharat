@@ -8,7 +8,7 @@ export interface VideoPlaybackProgress {
 }
 
 const STORAGE_KEY = 'socialindia_playback_progress';
-const MAX_RESUMABLE_VIDEOS = 3;
+const MAX_RESUMABLE_VIDEOS = 1;
 const progressCache = new Map<string, VideoPlaybackProgress>();
 
 function pruneToRecentLimit(limit: number = MAX_RESUMABLE_VIDEOS): boolean {
@@ -27,7 +27,7 @@ function pruneToRecentLimit(limit: number = MAX_RESUMABLE_VIDEOS): boolean {
   return removed;
 }
 
-// Initialize in-memory cache synchronously from localStorage for instant 0ms access (capped at last 3 watched)
+// Initialize in-memory cache synchronously from localStorage for instant 0ms access (capped at 1 latest watched video)
 try {
   if (typeof window !== 'undefined') {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -74,10 +74,8 @@ export const playbackProgressService = {
   MAX_RESUMABLE_VIDEOS,
 
   /**
-   * Save playback progress for any video (only the last 3 watched videos are retained for resume).
-   * Works for both Guests (localStorage) and Logged-In users (localStorage + Firestore).
-   * Automatically clears progress if video was watched to near completion (>95% or last 5s),
-   * or if video was barely started (<5s).
+   * Save playback progress for any video (only the single most recent watched video is retained for quick resume,
+   * while Firestore watch history preserves per-video timestamps independently).
    */
   saveProgress(videoId: string, seconds: number, duration: number, userUid?: string): void {
     if (!videoId) return;
@@ -85,10 +83,7 @@ export const playbackProgressService = {
     const roundedSeconds = Math.max(0, Math.floor(seconds));
     const roundedDuration = Math.max(0, Math.floor(duration));
 
-    // YouTube standard reset rules:
-    // 1. Barely started (< 5 seconds): treat as not started
-    // 2. Video finished or nearly finished (> 95% or within last 5 seconds): reset to 0
-    const isFinished = (roundedDuration > 10 && roundedSeconds >= roundedDuration - 5) || 
+    const isFinished = (roundedDuration > 10 && roundedSeconds >= roundedDuration - 5) ||
                        (roundedDuration > 10 && roundedSeconds / roundedDuration >= 0.95);
     const isBarelyStarted = roundedSeconds < 5;
 
@@ -115,7 +110,7 @@ export const playbackProgressService = {
     progressCache.set(videoId, item);
     pruneToRecentLimit(MAX_RESUMABLE_VIDEOS);
 
-    // Throttle synchronous localStorage JSON writes & CustomEvent broadcasts to >=3s (prevents 4x/sec main-thread jank during playback)
+    // Throttle synchronous localStorage JSON writes & CustomEvent broadcasts to >=3s
     if (lastLocalPersistVideoId !== videoId || now - lastLocalPersistTime >= 3000) {
       lastLocalPersistTime = now;
       lastLocalPersistVideoId = videoId;
@@ -128,7 +123,7 @@ export const playbackProgressService = {
       }
     }
 
-    // Sync to Firestore for logged-in users (throttled to at most once every 6 seconds or video switch)
+    // Sync to Firestore watch history for logged-in users (throttled to at most once every 6s or video switch)
     if (userUid) {
       if (lastFirestoreSyncVideoId !== videoId || (now - lastFirestoreSyncTime > 6000)) {
         lastFirestoreSyncTime = now;
@@ -139,24 +134,34 @@ export const playbackProgressService = {
   },
 
   /**
-   * Returns the resume playback position in seconds (or 0 if not in last 3 watched / expired).
-   * Works synchronously (0ms) from memory & localStorage across all cases.
+   * Returns the single latest resumable video entry (or null if none qualifies).
+   */
+  getLatestProgress(): VideoPlaybackProgress | null {
+    const sorted = Array.from(progressCache.values()).sort(
+      (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
+    );
+    const latest = sorted[0];
+    if (!latest) return null;
+
+    const dur = latest.duration || 0;
+    const sec = latest.progressSeconds;
+    if (sec < 5) return null;
+    if (dur > 10 && (sec >= dur - 5 || sec / dur >= 0.95)) return null;
+
+    return latest;
+  },
+
+  /**
+   * Returns the resume playback position in seconds (only for the 1 most recently watched video).
    */
   getProgress(videoId: string, expectedDuration?: number): number {
     if (!videoId) return 0;
-    const recentTopIds = Array.from(progressCache.values())
-      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
-      .slice(0, MAX_RESUMABLE_VIDEOS)
-      .map(entry => entry.videoId);
-    if (!recentTopIds.includes(videoId)) return 0;
+    const latest = this.getLatestProgress();
+    if (!latest || latest.videoId !== videoId) return 0;
 
-    const item = progressCache.get(videoId);
-    if (!item) return 0;
+    const dur = expectedDuration || latest.duration || 0;
+    const sec = latest.progressSeconds;
 
-    const dur = expectedDuration || item.duration || 0;
-    const sec = item.progressSeconds;
-
-    // Failsafe check against duration
     if (sec < 5) return 0;
     if (dur > 10 && (sec >= dur - 5 || sec / dur >= 0.95)) {
       return 0;
@@ -166,25 +171,24 @@ export const playbackProgressService = {
   },
 
   /**
-   * Returns the percentage (0 to 100) of video watched, for drawing the red progress bar (last 3 watched only).
+   * Returns the percentage (0 to 100) for the 1 most recently watched video only.
    */
   getProgressPercent(videoId: string, videoDuration?: number): number {
     if (!videoId) return 0;
-    const item = progressCache.get(videoId);
-    if (!item || item.progressSeconds < 5) return 0;
+    const latest = this.getLatestProgress();
+    if (!latest || latest.videoId !== videoId) return 0;
 
-    const effectiveDur = videoDuration || item.duration || 0;
+    const effectiveDur = videoDuration || latest.duration || 0;
     if (effectiveDur <= 0) return 0;
 
-    const percent = Math.min(100, Math.max(0, (item.progressSeconds / effectiveDur) * 100));
-    // If > 95%, resets or marks as fully watched
+    const percent = Math.min(100, Math.max(0, (latest.progressSeconds / effectiveDur) * 100));
     if (percent >= 95) return 0;
 
     return percent;
   },
 
   /**
-   * Clear progress (e.g. When user selects "Play from beginning" or video finishes)
+   * Clear progress (e.g. When user selects "Start over", dismisses resume card, or video finishes)
    */
   clearProgress(videoId: string, userUid?: string): void {
     if (!videoId) return;
@@ -203,7 +207,7 @@ export const playbackProgressService = {
   },
 
   /**
-   * Sync from Firestore watch history when loaded (strictly keeps only the last 3 watched videos with valid progress)
+   * Sync from Firestore watch history when loaded (strictly keeps only the single latest watched video for quick resume)
    */
   syncFromHistoryItems(items: Array<{ videoId: string; progressSeconds?: number; duration?: number; watchedAt?: string }>): void {
     if (!items || items.length === 0) return;

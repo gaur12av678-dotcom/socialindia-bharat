@@ -18,6 +18,7 @@ import { playlistService } from '../services/playlistService';
 import { openShareModal } from '../components/ShareModal';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { FirstVideoEncourageCard } from '../components/FirstVideoEncourageCard';
+import { ResumeVideoCard } from '../components/ResumeVideoCard';
 
 export const categoriesList = [
   'All', 'Music', 'Gaming', 'Technology', 'Education', 'News', 'Sports', 'Entertainment', 'Coding', 'Lifestyle', 'Science', 'Vlogs', 'Comedy',
@@ -1631,9 +1632,14 @@ export const Home: React.FC = () => {
         />
       ) : (
       <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
-        {/* Top-of-feed creator prompt (placed above feed like Instagram/YouTube for 0-video users) */}
+        {/* Top-of-feed creator prompt (placed above feed for 0-video users) */}
         {selectedCategory === 'All' && !loading && (
           <FirstVideoEncourageCard variant="home" />
+        )}
+
+        {/* Single most recent resumable video card (Home only, max 1 video) */}
+        {selectedCategory === 'All' && !loading && (
+          <ResumeVideoCard variant="home" candidateVideos={masterVideosRef.current} />
         )}
 
         {/* 1. Recommended Videos Section (Row 1) */}
@@ -1673,6 +1679,7 @@ export const Home: React.FC = () => {
           gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6"
           emptyHeading={isHindi ? 'अभी कोई वीडियो उपलब्ध नहीं है' : 'No videos available yet'}
           emptyMessage={isHindi ? 'सोशलइंडिया पर प्रकाशित वीडियो यहां दिखाई देंगे।' : 'Videos published on SocialIndia will appear here.'}
+          disableResume={false}
         />
         {selectedCategory !== 'All' && !loading && videos.length > 0 && (
           <>
@@ -1788,6 +1795,7 @@ export const Home: React.FC = () => {
             gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6"
             emptyHeading={isHindi ? 'कोई और वीडियो नहीं' : 'No more videos'}
             emptyMessage={isHindi ? 'अधिक वीडियो प्रकाशित होने पर यहां दिखाई देंगे।' : 'More videos will appear here.'}
+            disableResume={false}
           />
 
           {/* Infinite Scroll Sentinel & Loading State */}

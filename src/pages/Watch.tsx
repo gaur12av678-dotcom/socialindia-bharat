@@ -254,6 +254,7 @@ export const Watch: React.FC = () => {
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [saveModalVideo, setSaveModalVideo] = useState<Video | null>(null);
   const [isTheaterMode, setIsTheaterMode] = useState(false);
+  const [isPlayerFullscreen, setIsPlayerFullscreen] = useState(false);
   const isPlaylistPlayback = Boolean(route.searchParams?.list);
   const [seekToTime, setSeekToTime] = useState<number | undefined>(() => {
     if (isPlaylistPlayback || cachedInitialVid?.isLive) return undefined;
@@ -1890,6 +1891,7 @@ export const Watch: React.FC = () => {
       videoAdsConfig={videoAdsConfig}
       isTheaterMode={isTheaterMode}
       onToggleTheaterMode={() => setIsTheaterMode(prev => !prev)}
+      onFullscreenChange={setIsPlayerFullscreen}
       seekToTime={seekToTime}
       seekTrigger={seekTrigger}
       onEnded={() => {
@@ -1939,9 +1941,11 @@ export const Watch: React.FC = () => {
         {/* VIDEO PLAYER SLOT (Always identical DOM path to preserve instance across Default/Theater switches) */}
         <div
           className={
-            isTheaterMode
-              ? 'col-span-full row-start-1 w-full bg-black flex justify-center py-0 sm:py-2 mb-4 md:mb-6 shadow-2xl relative z-10'
-              : 'sticky top-0 z-30 sm:relative sm:top-auto sm:z-0 lg:col-start-1 lg:row-start-1 w-full mb-4 md:mb-6 bg-transparent shadow-none'
+            isPlayerFullscreen
+              ? 'fixed inset-0 z-[9999] bg-black'
+              : isTheaterMode
+                ? 'col-span-full row-start-1 w-full bg-black flex justify-center py-0 sm:py-2 mb-4 md:mb-6 shadow-2xl relative z-10'
+                : 'sticky top-0 z-30 sm:relative sm:top-auto sm:z-0 lg:col-start-1 lg:row-start-1 w-full mb-4 md:mb-6 bg-transparent shadow-none'
           }
         >
           <div

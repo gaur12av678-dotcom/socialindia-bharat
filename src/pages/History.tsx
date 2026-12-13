@@ -6,6 +6,7 @@ import { playbackProgressService } from '../services/playbackProgressService';
 import { HistoryItem } from '../types';
 import { History, Trash2, X } from 'lucide-react';
 import { useTranslation } from '../i18n';
+import { formatDuration } from '../utils/videoUtils';
 
 export const WatchHistory: React.FC = () => {
   const { currentUser, addToast, loading: appLoading } = useApp();
@@ -220,7 +221,22 @@ export const WatchHistory: React.FC = () => {
                 </h3>
                 <div className="space-y-3">
                   {items.map((item) => {
-                    const itemWatchUrl = `#/watch/${item.videoId}`;
+                    const savedProgress =
+                      typeof item.progressSeconds === 'number' && Number.isFinite(item.progressSeconds) && item.progressSeconds >= 5
+                        ? Math.floor(item.progressSeconds)
+                        : 0;
+                    const itemWatchUrl = savedProgress > 0
+                      ? `/watch/${encodeURIComponent(item.videoId)}?t=${savedProgress}`
+                      : `/watch/${encodeURIComponent(item.videoId)}?resume=0`;
+                    const openHistoryItem = (e: React.MouseEvent) => {
+                      if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                      e.preventDefault();
+                      navigate(
+                        'watch',
+                        item.videoId,
+                        savedProgress > 0 ? { t: String(savedProgress) } : { resume: '0' }
+                      );
+                    };
                     return (
                       <div
                         key={item.videoId}
@@ -230,11 +246,7 @@ export const WatchHistory: React.FC = () => {
                           href={itemWatchUrl}
                           draggable={true}
                           title={item.title}
-                          onClick={(e) => {
-                            if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                            e.preventDefault();
-                            navigate('watch', item.videoId);
-                          }}
+                          onClick={openHistoryItem}
                           className="w-32 sm:w-44 aspect-video bg-slate-100 dark:bg-[#272727] rounded-xl overflow-hidden shrink-0 cursor-pointer block relative"
                         >
                           <img 
@@ -250,11 +262,7 @@ export const WatchHistory: React.FC = () => {
                               href={itemWatchUrl}
                               draggable={true}
                               title={item.title}
-                              onClick={(e) => {
-                                if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                                e.preventDefault();
-                                navigate('watch', item.videoId);
-                              }}
+                              onClick={openHistoryItem}
                               className="block text-xs sm:text-sm font-extrabold text-slate-800 dark:text-slate-100 leading-snug line-clamp-2 group-hover:text-blue-600 transition-colors cursor-pointer"
                             >
                               {item.title}
@@ -263,8 +271,20 @@ export const WatchHistory: React.FC = () => {
                               {item.creatorDisplayName}
                             </p>
                           </div>
-                          <p className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">
-                            {isHindi ? `${formatTime(item.watchedAt)} देखा गया` : `Watched ${formatTime(item.watchedAt)}`}
+                          <p className="text-[11px] text-slate-400 dark:text-slate-500 font-medium tabular-nums flex flex-wrap items-center gap-x-1.5">
+                            <span>
+                              {isHindi ? `${formatTime(item.watchedAt)} देखा गया` : `Watched ${formatTime(item.watchedAt)}`}
+                            </span>
+                            {savedProgress > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-[#065fd4] dark:text-[#3ea6ff] font-semibold">
+                                  {isHindi
+                                    ? `${formatDuration(savedProgress)} पर रोका गया`
+                                    : `Paused at ${formatDuration(savedProgress)}`}
+                                </span>
+                              </>
+                            )}
                           </p>
                         </div>
                       <button

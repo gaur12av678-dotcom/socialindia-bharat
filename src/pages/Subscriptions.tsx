@@ -3,7 +3,6 @@ import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { subscriptionService } from '../services/subscriptionService';
 import { videoService } from '../services/videoService';
-import { playbackProgressService } from '../services/playbackProgressService';
 import { Video, Subscription } from '../types';
 import { VideoCard } from '../components/VideoCard';
 import { UserAvatar } from '../components/UserAvatar';
@@ -28,7 +27,7 @@ import {
   SlidersHorizontal
 } from 'lucide-react';
 
-type SubscriptionsFilter = 'all' | 'today' | 'videos' | 'shorts' | 'continue' | 'unwatched';
+type SubscriptionsFilter = 'all' | 'today' | 'videos' | 'shorts';
 type ViewMode = 'grid' | 'list';
 type BellState = 'all' | 'personalized' | 'none';
 
@@ -359,18 +358,6 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
           v => v.isShort || (v.duration || 0) <= 60 || (v.title || '').toLowerCase().includes('#shorts')
         );
         break;
-      case 'continue':
-        result = scopedVideos.filter(v => {
-          const pct = playbackProgressService.getProgressPercent(v.videoId, v.duration);
-          return pct > 5 && pct < 90;
-        });
-        break;
-      case 'unwatched':
-        result = scopedVideos.filter(v => {
-          const pct = playbackProgressService.getProgressPercent(v.videoId, v.duration);
-          return pct === 0;
-        });
-        break;
       case 'all':
       default:
         result = scopedVideos;
@@ -427,9 +414,7 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
       { id: 'all', label: isHindi ? 'सभी' : 'All' },
       { id: 'today', label: isHindi ? 'आज' : 'Today' },
       { id: 'videos', label: isHindi ? 'वीडियो' : 'Videos' },
-      { id: 'shorts', label: isHindi ? 'क्लिप्स' : 'Clips' },
-      { id: 'continue', label: isHindi ? 'जारी रखें' : 'Continue' },
-      { id: 'unwatched', label: isHindi ? 'अनदेखे' : 'Unwatched' }
+      { id: 'shorts', label: isHindi ? 'क्लिप्स' : 'Clips' }
     ],
     [isHindi]
   );
@@ -575,7 +560,11 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
             if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
             e.preventDefault();
             videoService.cacheVideo(video);
-            navigate(video.isShort ? 'clips' : 'watch', video.videoId);
+            navigate(
+              video.isShort ? 'clips' : 'watch',
+              video.videoId,
+              video.isShort ? undefined : { resume: '0' }
+            );
           }}
           className="relative w-full sm:w-60 md:w-64 aspect-video bg-slate-950 rounded-lg overflow-hidden shrink-0 cursor-pointer block"
         >
@@ -602,7 +591,11 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
                 if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
                 e.preventDefault();
                 videoService.cacheVideo(video);
-                navigate(video.isShort ? 'clips' : 'watch', video.videoId);
+                navigate(
+                  video.isShort ? 'clips' : 'watch',
+                  video.videoId,
+                  video.isShort ? undefined : { resume: '0' }
+                );
               }}
               className="block text-sm sm:text-base font-semibold text-slate-900 dark:text-white line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors leading-snug cursor-pointer"
             >
