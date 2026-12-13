@@ -96,7 +96,6 @@ const teardownMediaElement = (el: HTMLMediaElement | null, unloadSrc: boolean) =
     el.volume = 0;
     if (unloadSrc) {
       el.removeAttribute('src');
-      el.src = '';
       el.load();
     }
   } catch (_) {}
@@ -122,11 +121,15 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 }) => {
   const { navigate } = useRouter();
   const { t, isHindi } = useTranslation();
-  const parsedMedia = parseVideoUrl(video.videoUrl);
+  const [useFallbackSource, setUseFallbackSource] = useState(false);
+  const effectiveSourceUrl =
+    useFallbackSource && video.fallbackVideoUrl ? video.fallbackVideoUrl : video.videoUrl;
+  const parsedMedia = parseVideoUrl(effectiveSourceUrl);
   const videoParts = React.useMemo(() => {
     if (parsedMedia.type !== 'direct') return null;
-    return Array.isArray(video.videoParts) && video.videoParts.length > 1 ? video.videoParts : null;
-  }, [parsedMedia.type, video.videoParts]);
+    const candidateParts = useFallbackSource ? video.fallbackVideoParts : video.videoParts;
+    return Array.isArray(candidateParts) && candidateParts.length > 1 ? candidateParts : null;
+  }, [parsedMedia.type, useFallbackSource, video.videoParts, video.fallbackVideoParts]);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -286,7 +289,9 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const [retrySeed, setRetrySeed] = useState(0);
   const [autoMutedByPolicy, setAutoMutedByPolicy] = useState(false);
   const bufferingTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const autoRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasRetriedLoadRef = useRef(false);
+  const autoNetworkRetriedRef = useRef(false);
   const hasPlayedPastStartRef = useRef(false);
   const lastSeekTriggerRef = useRef<number | undefined>(seekTrigger);
 
@@ -317,8 +322,9 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const [activePartIndex, setActivePartIndex] = useState(0);
   const [partDurations, setPartDurations] = useState<number[]>(() => {
     if (!videoParts) return [];
-    if (Array.isArray(video.videoPartDurations) && video.videoPartDurations.length === videoParts.length) {
-      return video.videoPartDurations.map((d) => (Number.isFinite(Number(d)) && Number(d) > 0 ? Number(d) : 0));
+    const sourcePartDurations = useFallbackSource ? video.fallbackVideoPartDurations : video.videoPartDurations;
+    if (Array.isArray(sourcePartDurations) && sourcePartDurations.length === videoParts.length) {
+      return sourcePartDurations.map((d) => (Number.isFinite(Number(d)) && Number(d) > 0 ? Number(d) : 0));
     }
     const fallbackPerPart = (video.duration || 0) / videoParts.length;
     return videoParts.map(() => fallbackPerPart);
@@ -447,18 +453,25 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     hasStartedInitialAutoplayRef.current = false;
     pendingPartSeekRef.current = null;
     hasRetriedLoadRef.current = false;
+    autoNetworkRetriedRef.current = false;
+    if (autoRetryTimerRef.current) {
+      clearTimeout(autoRetryTimerRef.current);
+      autoRetryTimerRef.current = null;
+    }
     hasPlayedPastStartRef.current = false;
     clearBufferingTimer();
+    setUseFallbackSource(false);
     setAutoMutedByPolicy(false);
     setForceRawPlayback(false);
     setMediaError(null);
     setActivePartIndex(0);
-    if (videoParts) {
-      if (Array.isArray(video.videoPartDurations) && video.videoPartDurations.length === videoParts.length) {
+    const initialParts = Array.isArray(video.videoParts) && video.videoParts.length > 1 ? video.videoParts : null;
+    if (initialParts) {
+      if (Array.isArray(video.videoPartDurations) && video.videoPartDurations.length === initialParts.length) {
         setPartDurations(video.videoPartDurations.map((d) => (Number.isFinite(Number(d)) && Number(d) > 0 ? Number(d) : 0)));
       } else {
-        const fallbackPerPart = (video.duration || 0) / videoParts.length;
-        setPartDurations(videoParts.map(() => fallbackPerPart));
+        const fallbackPerPart = (video.duration || 0) / initialParts.length;
+        setPartDurations(initialParts.map(() => fallbackPerPart));
       }
     } else {
       setPartDurations([]);
@@ -556,7 +569,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         driveIframeRef.current.src = 'about:blank';
       } catch (_) {}
     }
-  }, [video.videoId]);
+  }, [clearYtAutoplayWatchdog]);
 
   useEffect(() => {
     const handleGlobalStop = () => {
@@ -580,11 +593,17 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     };
   }, [stopAllPlayerMedia]);
 
+  // Only tear down all player media on component unmount; individual <video> swaps are
+  // cleaned up via attachVideoRef's per-element ref cleanup so a URL transition never wipes the new <video>.
   useEffect(() => {
     return () => {
+      if (autoRetryTimerRef.current) {
+        clearTimeout(autoRetryTimerRef.current);
+        autoRetryTimerRef.current = null;
+      }
       stopAllPlayerMedia(true);
     };
-  }, [video.videoId, parsedMedia.embedUrl, stopAllPlayerMedia]);
+  }, [stopAllPlayerMedia]);
 
   // Dynamic Live Stream Status (auto-detects when stream ends on YouTube)
   const [isLiveStream, setIsLiveStream] = useState<boolean>(() =>
@@ -963,6 +982,16 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     const fastFallbackTimer = setTimeout(() => {
       const vid = videoRef.current;
       if (!isMountedRef.current || !vid || vid.readyState >= 2 || isUserPausedRef.current) return;
+
+      if (isLocalBlob && !useFallbackSource && video.fallbackVideoUrl) {
+        setUseFallbackSource(true);
+        setForceRawPlayback(false);
+        setActivePartIndex(0);
+        setIsMediaReady(false);
+        setIsBuffering(true);
+        hasStartedInitialAutoplayRef.current = false;
+        return;
+      }
 
       if (!forceRawPlayback && activePartSrc !== rawActivePartSrc) {
         markCloudinaryTransformFailed(activePartSrc);
@@ -2769,17 +2798,34 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
       {/* MEDIA ERROR / NETWORK RECOVERY OVERLAY */}
       {mediaError && (
-        <div className="absolute inset-0 z-45 flex flex-col items-center justify-center gap-3 bg-black/80 px-4 text-center">
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute inset-0 z-45 flex flex-col items-center justify-center gap-3 bg-black/80 px-4 text-center"
+        >
           <p className="text-xs sm:text-sm font-bold text-slate-200 max-w-sm">{mediaError}</p>
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               hasRetriedLoadRef.current = false;
+              autoNetworkRetriedRef.current = false;
+              isUserPausedRef.current = false;
+              hasStartedInitialAutoplayRef.current = false;
+              if (autoRetryTimerRef.current) {
+                clearTimeout(autoRetryTimerRef.current);
+                autoRetryTimerRef.current = null;
+              }
               setMediaError(null);
               setIsMediaReady(false);
               setIsBuffering(true);
-              setForceRawPlayback(true);
+              const isBlobActive = Boolean(activePartSrc?.startsWith('blob:') || rawActivePartSrc?.startsWith('blob:'));
+              if (!useFallbackSource && isBlobActive && video.fallbackVideoUrl) {
+                setUseFallbackSource(true);
+                setForceRawPlayback(false);
+                setActivePartIndex(0);
+              } else {
+                setForceRawPlayback(true);
+              }
               setRetrySeed((s) => s + 1);
             }}
             className="px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-lg cursor-pointer transition-colors"
@@ -2856,8 +2902,25 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 setIsBuffering(false);
                 setMediaError(null);
               }}
-              onError={() => {
+              onError={(e) => {
+                const targetEl = e.currentTarget;
+                if (!isMountedRef.current || targetEl !== videoRef.current) return;
+                if (!targetEl.getAttribute('src')) return;
+                if (targetEl.error?.code === 1) return; // MEDIA_ERR_ABORTED is not a playback failure
+
                 clearBufferingTimer();
+                const isBlobActive = Boolean(activePartSrc?.startsWith('blob:') || rawActivePartSrc?.startsWith('blob:'));
+                if (!useFallbackSource && isBlobActive && video.fallbackVideoUrl) {
+                  setUseFallbackSource(true);
+                  setForceRawPlayback(false);
+                  setActivePartIndex(0);
+                  setIsMediaReady(false);
+                  setIsBuffering(true);
+                  setMediaError(null);
+                  hasStartedInitialAutoplayRef.current = false;
+                  return;
+                }
+
                 if (!forceRawPlayback && activePartSrc !== rawActivePartSrc) {
                   markCloudinaryTransformFailed(activePartSrc);
                   pendingPartSeekRef.current = {
@@ -2868,6 +2931,23 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   setForceRawPlayback(true);
                   return;
                 }
+
+                if (!autoNetworkRetriedRef.current && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+                  autoNetworkRetriedRef.current = true;
+                  setIsMediaReady(false);
+                  setIsBuffering(true);
+                  setMediaError(null);
+                  if (autoRetryTimerRef.current) clearTimeout(autoRetryTimerRef.current);
+                  autoRetryTimerRef.current = setTimeout(() => {
+                    autoRetryTimerRef.current = null;
+                    if (isMountedRef.current) {
+                      hasStartedInitialAutoplayRef.current = false;
+                      setRetrySeed((s) => s + 1);
+                    }
+                  }, 450);
+                  return;
+                }
+
                 setIsBuffering(false);
                 setIsMediaReady(true);
                 setMediaError(

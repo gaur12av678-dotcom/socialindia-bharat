@@ -104,6 +104,9 @@ export interface Video {
   videoUrl: string;
   videoParts?: string[]; // Ordered Cloudinary URLs when >100MB video is split for Free Plan
   videoPartDurations?: number[]; // Duration in seconds of each part
+  fallbackVideoUrl?: string; // Remote HTTPS fallback when an offline blob URL fails to decode
+  fallbackVideoParts?: string[];
+  fallbackVideoPartDurations?: number[];
   thumbnailUrl: string;
   duration: number; // in seconds
   fileSizeBytes?: number; // real uploaded media size in bytes

@@ -29,6 +29,7 @@ import { UserAvatar } from '../components/UserAvatar';
 import { parseVideoUrl, formatViews, formatTimeAgo, formatDuration, formatSubscribers, getInitials, prewarmVideoPlayback } from '../utils/videoUtils';
 import { liveBroadcastService } from '../services/liveBroadcastService';
 import { isUserVerified } from '../utils/userUtils';
+import { isAndroidApkWebView } from '../utils/mediaDownloadShare';
 import { RichText } from '../components/RichText';
 import { useTranslation } from '../i18n';
 import {
@@ -722,6 +723,7 @@ export const Watch: React.FC = () => {
       );
 
       const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
+      const isAndroidWebView = isAndroidApkWebView();
       if (cached && !isOfflineNow) {
         setVideo(cached);
         setLoading(false);
@@ -760,14 +762,27 @@ export const Watch: React.FC = () => {
           return null;
         }
 
+        const remoteFallbackUrl = cached?.videoUrl || offlineRecord.videoUrl || '';
+        const preferRemoteOnlineInAndroidWebView = !isOfflineNow && isAndroidWebView && Boolean(remoteFallbackUrl);
+        const primaryVideoUrl = preferRemoteOnlineInAndroidWebView
+          ? remoteFallbackUrl
+          : (blobVideoUrl || remoteFallbackUrl);
+        const backupVideoUrl = preferRemoteOnlineInAndroidWebView
+          ? (blobVideoUrl || undefined)
+          : (blobVideoUrl && remoteFallbackUrl ? remoteFallbackUrl : undefined);
+        const usingBlobAsPrimary = Boolean(blobVideoUrl) && primaryVideoUrl === blobVideoUrl;
+
         const fallback: Video = {
           ...(cached || {}),
           videoId: offlineRecord.videoId,
           title: offlineRecord.title,
           description: offlineRecord.description || cached?.description || '',
-          videoUrl: blobVideoUrl || offlineRecord.videoUrl || cached?.videoUrl || '',
-          videoParts: blobVideoUrl ? undefined : cached?.videoParts,
-          videoPartDurations: blobVideoUrl ? undefined : cached?.videoPartDurations,
+          videoUrl: primaryVideoUrl,
+          videoParts: usingBlobAsPrimary ? undefined : cached?.videoParts,
+          videoPartDurations: usingBlobAsPrimary ? undefined : cached?.videoPartDurations,
+          fallbackVideoUrl: backupVideoUrl,
+          fallbackVideoParts: usingBlobAsPrimary ? cached?.videoParts : undefined,
+          fallbackVideoPartDurations: usingBlobAsPrimary ? cached?.videoPartDurations : undefined,
           thumbnailUrl: thumbUrl || cached?.thumbnailUrl || '',
           duration: Number.isFinite(offlineRecord.duration) ? offlineRecord.duration : (cached?.duration || 0),
           creatorId: offlineRecord.creatorId,
@@ -887,15 +902,25 @@ export const Watch: React.FC = () => {
           return;
         }
 
-        const mergedVideo: Video = offlineVideoUrl
+        const preferRemoteOnlineInAndroidWebView = !isOfflineNow && isAndroidWebView && Boolean(vid.videoUrl);
+        const mergedVideo: Video = preferRemoteOnlineInAndroidWebView
           ? {
               ...vid,
-              videoUrl: offlineVideoUrl,
-              videoParts: undefined,
-              videoPartDurations: undefined,
-              thumbnailUrl: offlineThumbUrl || vid.thumbnailUrl
+              fallbackVideoUrl: offlineVideoUrl || undefined,
+              thumbnailUrl: offlineThumbUrl || vid.thumbnailUrl,
             }
-          : vid;
+          : offlineVideoUrl
+            ? {
+                ...vid,
+                videoUrl: offlineVideoUrl,
+                videoParts: undefined,
+                videoPartDurations: undefined,
+                fallbackVideoUrl: vid.videoUrl || undefined,
+                fallbackVideoParts: vid.videoParts,
+                fallbackVideoPartDurations: vid.videoPartDurations,
+                thumbnailUrl: offlineThumbUrl || vid.thumbnailUrl,
+              }
+            : vid;
 
         // Set video object and close page loading IMMEDIATELY!
         setVideo(mergedVideo);

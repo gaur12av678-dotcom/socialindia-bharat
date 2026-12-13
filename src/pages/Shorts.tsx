@@ -136,7 +136,6 @@ const teardownShortMediaElement = (el: HTMLMediaElement | null, unloadSrc: boole
     el.volume = 0;
     if (unloadSrc) {
       el.removeAttribute('src');
-      el.src = '';
       el.load();
     }
   } catch (_) {}
@@ -157,7 +156,10 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   onPlaybackStateChange?: (playing: boolean) => void;
   onAutoMuteFallback?: () => void;
 }>(({ short, isPlaying, volume, isMuted, onMediaReady, onPlaybackStateChange, onAutoMuteFallback }, ref) => {
-  const parsedMedia = parseVideoUrl(short.videoUrl);
+  const [useFallbackSource, setUseFallbackSource] = useState(false);
+  const effectiveShortUrl =
+    useFallbackSource && short.fallbackVideoUrl ? short.fallbackVideoUrl : short.videoUrl;
+  const parsedMedia = parseVideoUrl(effectiveShortUrl);
   const instanceTokenRef = useRef<symbol>(Symbol('short-media-instance'));
   const ytHostRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<any>(null);
@@ -346,7 +348,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
       document.removeEventListener('freeze', handleGlobalStop);
       stopShortMedia(true);
     };
-  }, [short.videoId, short.videoUrl, stopShortMedia]);
+  }, [stopShortMedia]);
 
   const [isFrameReady, setIsFrameReady] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -356,6 +358,8 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   const [isWideMedia, setIsWideMedia] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const bufferingTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const autoRetryTimerRef = useRef<number | null>(null);
+  const autoNetworkRetriedRef = useRef(false);
   const isFrameReadyRef = useRef(false);
   const isBufferingRef = useRef(false);
 
@@ -392,15 +396,27 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
 
   useEffect(() => {
     playSessionIdRef.current += 1;
+    autoNetworkRetriedRef.current = false;
+    if (autoRetryTimerRef.current !== null) {
+      window.clearTimeout(autoRetryTimerRef.current);
+      autoRetryTimerRef.current = null;
+    }
     isFrameReadyRef.current = false;
     isBufferingRef.current = false;
+    setUseFallbackSource(false);
     setIsFrameReady(false);
     setIsBuffering(false);
     setForceRaw(false);
     setMediaError(false);
     setIsWideMedia(false);
     clearBufferingTimer();
-    return () => clearBufferingTimer();
+    return () => {
+      clearBufferingTimer();
+      if (autoRetryTimerRef.current !== null) {
+        window.clearTimeout(autoRetryTimerRef.current);
+        autoRetryTimerRef.current = null;
+      }
+    };
   }, [short.videoId, short.videoUrl]);
 
   const activeDirectSrc = forceRaw
@@ -430,6 +446,13 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
       if (!vid || !canContinueClipPlayback()) return;
       if (vid.readyState >= 2) return;
 
+      if (isLocalBlob && !useFallbackSource && short.fallbackVideoUrl) {
+        setUseFallbackSource(true);
+        setForceRaw(false);
+        markBuffering(true);
+        return;
+      }
+
       if (!forceRaw && activeDirectSrc !== parsedMedia.embedUrl) {
         markCloudinaryTransformFailed(activeDirectSrc);
         setForceRaw(true);
@@ -452,7 +475,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
       if (slowStartupTimer) window.clearTimeout(slowStartupTimer);
       window.clearTimeout(stallTimer);
     };
-  }, [parsedMedia.type, parsedMedia.embedUrl, activeDirectSrc, forceRaw, isPlaying, mediaError, retryKey, short.videoId, markBuffering, canContinueClipPlayback]);
+  }, [parsedMedia.type, parsedMedia.embedUrl, activeDirectSrc, forceRaw, useFallbackSource, short.fallbackVideoUrl, isPlaying, mediaError, retryKey, short.videoId, markBuffering, canContinueClipPlayback]);
 
   // A custom soundtrack is only used when the short explicitly references a distinct audio track.
   const resolvedSoundAudioUrl = useMemo(() => {
@@ -1017,8 +1040,15 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
+              autoNetworkRetriedRef.current = false;
               setMediaError(false);
-              setForceRaw(true);
+              markBuffering(true);
+              if (!useFallbackSource && activeDirectSrc?.startsWith('blob:') && short.fallbackVideoUrl) {
+                setUseFallbackSource(true);
+                setForceRaw(false);
+              } else {
+                setForceRaw(true);
+              }
               setRetryKey((k) => k + 1);
             }}
             className="px-4 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold cursor-pointer"
@@ -1070,7 +1100,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         />
       ) : parsedMedia.type === 'direct' ? (
         <video
-          key={`${short.videoId}-${retryKey}`}
+          key={`${short.videoId}-${activeDirectSrc}-${retryKey}`}
           ref={attachVideoRef}
           src={activeDirectSrc}
           loop
@@ -1130,12 +1160,35 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
             syncMediaAudioProps();
             onMediaReadyRef.current();
           }}
-          onError={() => {
+          onError={(e) => {
+            const targetEl = e.currentTarget;
+            if (!isMountedRef.current || targetEl !== videoRef.current) return;
+            if (!targetEl.getAttribute('src')) return;
+            if (targetEl.error?.code === 1) return;
+
             clearBufferingTimer();
             soundAudioRef.current?.pause();
+            if (!useFallbackSource && activeDirectSrc?.startsWith('blob:') && short.fallbackVideoUrl) {
+              setUseFallbackSource(true);
+              setForceRaw(false);
+              setMediaError(false);
+              markBuffering(true);
+              return;
+            }
             if (!forceRaw && activeDirectSrc !== parsedMedia.embedUrl) {
               markCloudinaryTransformFailed(activeDirectSrc);
               setForceRaw(true);
+              return;
+            }
+            if (!autoNetworkRetriedRef.current && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+              autoNetworkRetriedRef.current = true;
+              setMediaError(false);
+              markBuffering(true);
+              if (autoRetryTimerRef.current !== null) window.clearTimeout(autoRetryTimerRef.current);
+              autoRetryTimerRef.current = window.setTimeout(() => {
+                autoRetryTimerRef.current = null;
+                if (isMountedRef.current) setRetryKey((k) => k + 1);
+              }, 450);
               return;
             }
             markBuffering(false);
@@ -1439,6 +1492,7 @@ export const Shorts: React.FC = () => {
             title: d.title,
             description: d.description || '',
             videoUrl: blobVideoUrl,
+            fallbackVideoUrl: d.videoUrl && blobVideoUrl !== d.videoUrl ? d.videoUrl : undefined,
             thumbnailUrl: blobThumbUrl,
             duration: Number.isFinite(d.duration) ? d.duration : 0,
             creatorId: d.creatorId,
@@ -1479,6 +1533,7 @@ export const Shorts: React.FC = () => {
       return {
         ...item,
         videoUrl: offline.videoUrl || item.videoUrl,
+        fallbackVideoUrl: item.videoUrl || offline.fallbackVideoUrl,
         thumbnailUrl: offline.thumbnailUrl || item.thumbnailUrl
       };
     };
