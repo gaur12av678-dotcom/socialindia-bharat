@@ -11,7 +11,7 @@ import { soundService } from '../services/soundService';
 import { paidVideoService } from '../services/paidVideoService';
 import { SoundLibraryModal } from '../components/SoundLibraryModal';
 import { useTranslation } from '../i18n';
-import { rewardVideoUploadPoints } from '../utils/creatorEncouragement';
+import { markCreatorHasUploaded, rewardVideoUploadPoints } from '../utils/creatorEncouragement';
 import { 
   LayoutDashboard, 
   ArrowLeft,
@@ -1048,6 +1048,10 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
           creatorPhotoURL: currentUserProfile.photoURL || '',
         });
         const previousVideosCount = Math.max(videos.length, currentUserProfile?.videosCount ?? 0);
+        markCreatorHasUploaded(currentUser.uid);
+        updateUserProfileState({
+          videosCount: Math.max(1, previousVideosCount + 1),
+        });
         const reward = await rewardVideoUploadPoints({
           uid: currentUser.uid,
           currentVideosCount: previousVideosCount,
@@ -1057,7 +1061,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
           isHindi,
         });
         updateUserProfileState({
-          videosCount: previousVideosCount + 1,
+          videosCount: Math.max(1, previousVideosCount + 1),
           points: (currentUserProfile?.points ?? 0) + reward.pointsAwarded,
         });
         refreshProfile().catch(() => {});

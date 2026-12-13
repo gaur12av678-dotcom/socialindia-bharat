@@ -10,7 +10,12 @@ import { translations, LanguageCode, Translations } from '../i18n/translations';
 import { accountService } from '../services/accountService';
 import { SwitchAccountModal } from '../components/SwitchAccountModal';
 import { isOfficialSocialIndiaAccount } from '../utils/userUtils';
-import { ensureFirstVideoWelcomeNotification } from '../utils/creatorEncouragement';
+import {
+  ensureFirstVideoWelcomeNotification,
+  hasCreatorUploadedLocally,
+  isFirstVideoWelcomeNotification,
+  verifyCreatorUploadStatus,
+} from '../utils/creatorEncouragement';
 
 export interface Toast {
   id: string;
@@ -165,9 +170,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const themeRef = useRef(theme);
   const authStateSequenceRef = useRef(0);
   const notificationsRef = useRef<Notification[]>([]);
+  const currentUserProfileRef = useRef<User | null>(currentUserProfile);
   const privateInfoRef = useRef<PrivateUserInfo | null>(null);
   const notifSeededUidRef = useRef<string | null>(null);
   const notifiedIdsRef = useRef<Set<string>>(new Set());
+
+  const filterNotificationsForProfile = useCallback(
+    (list: Notification[], uid: string | null | undefined, videosCount?: number): Notification[] => {
+      const hasUploaded = Boolean((videosCount ?? 0) > 0 || (uid && hasCreatorUploadedLocally(uid)));
+      if (!hasUploaded) return list;
+      return list.filter((item) => !isFirstVideoWelcomeNotification(item));
+    },
+    []
+  );
 
   // Keep themeRef in sync with actual theme state changes
   useEffect(() => {
@@ -177,6 +192,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   useEffect(() => {
     notificationsRef.current = notifications;
   }, [notifications]);
+
+  useEffect(() => {
+    currentUserProfileRef.current = currentUserProfile;
+    const uid = currentUserProfile?.uid || currentUser?.uid;
+    if (!uid) return;
+    if ((currentUserProfile?.videosCount ?? 0) > 0 || hasCreatorUploadedLocally(uid)) {
+      setNotifications((prev) => {
+        const filtered = prev.filter((item) => !isFirstVideoWelcomeNotification(item));
+        if (filtered.length === prev.length) return prev;
+        setUnreadCount(filtered.filter((item) => !item.read).length);
+        return filtered;
+      });
+    }
+  }, [currentUserProfile, currentUser?.uid]);
 
   // Remove Toast with callback to avoid stale refs & clear timers cleanly
   const removeToast = useCallback((id: string) => {
@@ -317,15 +346,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const refreshNotifications = useCallback(async () => {
     const uid = authService.getCurrentUserUid();
     if (uid) {
-      const list = await notificationService.getNotifications(uid);
+      const rawList = await notificationService.getNotifications(uid);
       if (authService.getCurrentUserUid() !== uid) return;
+      const list = filterNotificationsForProfile(rawList, uid, currentUserProfileRef.current?.videosCount);
       setNotifications(list);
       setUnreadCount(list.filter((n) => !n.read).length);
     } else if (!authService.getCurrentUserUid()) {
       setNotifications([]);
       setUnreadCount(0);
     }
-  }, []);
+  }, [filterNotificationsForProfile]);
 
   const markNotificationAsRead = useCallback(async (notificationId: string) => {
     const uid = authService.getCurrentUserUid();
@@ -486,12 +516,28 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
               accountService.syncCurrentProfile(enrichedProfile);
             } catch {}
             userService.ensureDefaultSubscription(user.uid).catch(() => {});
-            if ((enrichedProfile.videosCount ?? 0) === 0) {
+            if ((enrichedProfile.videosCount ?? 0) === 0 && !hasCreatorUploadedLocally(user.uid)) {
               let langIsHindi = false;
               try {
                 langIsHindi = localStorage.getItem('socialindia_language') === 'hi';
               } catch {}
-              void ensureFirstVideoWelcomeNotification(enrichedProfile, langIsHindi);
+              void verifyCreatorUploadStatus(user.uid, enrichedProfile.username, 0).then((status) => {
+                if (!isCurrentRequest()) return;
+                if (status.hasUploaded) {
+                  if (status.verifiedCount && status.verifiedCount > 0) {
+                    const healedProfile = { ...enrichedProfile, videosCount: status.verifiedCount };
+                    setCurrentUserProfile(healedProfile);
+                    try {
+                      cacheProfile(healedProfile);
+                      accountService.syncCurrentProfile(healedProfile);
+                    } catch {}
+                  }
+                  return;
+                }
+                if (status.verifiedCount === 0) {
+                  void ensureFirstVideoWelcomeNotification(enrichedProfile, langIsHindi);
+                }
+              });
             }
           }
         } catch (err) {
@@ -608,8 +654,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
         // Listen to notifications in real time (plus fallback fetch)
         try {
-          notifUnsubscribe = notificationService.subscribeToNotifications(user.uid, (list) => {
+          notifUnsubscribe = notificationService.subscribeToNotifications(user.uid, (rawList) => {
             if (!isCurrentRequest()) return;
+            const list = filterNotificationsForProfile(
+              rawList,
+              user.uid,
+              currentUserProfileRef.current?.videosCount
+            );
             setNotifications(list);
             setUnreadCount(list.filter((n) => !n.read).length);
 
@@ -643,8 +694,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         } catch (err) {
           console.warn('Notification listener warning, falling back to one-time fetch:', err);
           try {
-            const list = await notificationService.getNotifications(user.uid);
+            const rawList = await notificationService.getNotifications(user.uid);
             if (!isCurrentRequest()) return;
+            const list = filterNotificationsForProfile(
+              rawList,
+              user.uid,
+              currentUserProfileRef.current?.videosCount
+            );
             setNotifications(list);
             setUnreadCount(list.filter((n) => !n.read).length);
           } catch (fetchErr) {

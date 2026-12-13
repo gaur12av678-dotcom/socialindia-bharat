@@ -70,6 +70,7 @@ import { searchHistoryService, SearchHistoryEntry, POPULAR_SEARCH_SUGGESTIONS } 
 import { CreateActionSheet } from './shorts/CreateActionSheet';
 import { MobileShortsStudio } from './shorts/MobileShortsStudio';
 import { chatService } from '../services/chatService';
+import { hasCreatorUploadedLocally } from '../utils/creatorEncouragement';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -1984,7 +1985,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           setMobileShortsStudioOpen(true);
         }}
         onUploadVideo={() => navigate('upload', undefined, { mode: 'video' })}
-        isFirstTimeCreator={Boolean(activeUid && currentUserProfile && (currentUserProfile.videosCount ?? 0) === 0)}
+        isFirstTimeCreator={Boolean(
+          activeUid &&
+          currentUserProfile &&
+          (currentUserProfile.videosCount ?? 0) === 0 &&
+          !hasCreatorUploadedLocally(activeUid)
+        )}
         onCreatePost={() => {
           setCreateActionSheetOpen(false);
           if (!activeUid) {

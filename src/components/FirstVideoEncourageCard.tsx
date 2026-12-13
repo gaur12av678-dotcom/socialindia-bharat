@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { useTranslation } from '../i18n';
@@ -9,7 +9,9 @@ import {
   CreatorStarterIdea,
   FIRST_VIDEO_TOTAL_POINTS,
   dismissFirstVideoNudge,
+  hasCreatorUploadedLocally,
   isFirstVideoNudgeDismissed,
+  verifyCreatorUploadStatus,
 } from '../utils/creatorEncouragement';
 import {
   Sparkles,
@@ -33,18 +35,60 @@ export const FirstVideoEncourageCard: React.FC<FirstVideoEncourageCardProps> = (
   forceShow = false,
   onStartUpload,
 }) => {
-  const { currentUser, currentUserProfile } = useApp();
+  const { currentUser, currentUserProfile, updateUserProfileState } = useApp();
   const { navigate } = useRouter();
   const { isHindi } = useTranslation();
 
   const uid = currentUser?.uid || currentUserProfile?.uid || '';
-  const hasUploadedVideo = (currentUserProfile?.videosCount ?? 0) > 0;
+  const hasUploadedVideo = (currentUserProfile?.videosCount ?? 0) > 0 || hasCreatorUploadedLocally(uid);
   const [dismissed, setDismissed] = useState<boolean>(() =>
     variant === 'home' ? isFirstVideoNudgeDismissed(uid) : false
   );
+  const [uploadCheckState, setUploadCheckState] = useState<'checking' | 'has_uploaded' | 'zero_confirmed'>(() =>
+    hasUploadedVideo ? 'has_uploaded' : 'checking'
+  );
+
+  useEffect(() => {
+    setDismissed(variant === 'home' ? isFirstVideoNudgeDismissed(uid) : false);
+  }, [uid, variant]);
+
+  useEffect(() => {
+    let active = true;
+    if (!uid || !currentUserProfile || forceShow) {
+      return () => {
+        active = false;
+      };
+    }
+
+    if ((currentUserProfile.videosCount ?? 0) > 0 || hasCreatorUploadedLocally(uid)) {
+      setUploadCheckState('has_uploaded');
+      return () => {
+        active = false;
+      };
+    }
+
+    setUploadCheckState('checking');
+    void verifyCreatorUploadStatus(uid, currentUserProfile.username, currentUserProfile.videosCount).then((status) => {
+      if (!active) return;
+      if (status.hasUploaded) {
+        setUploadCheckState('has_uploaded');
+        if (status.verifiedCount && status.verifiedCount > 0 && (currentUserProfile.videosCount ?? 0) === 0) {
+          updateUserProfileState({ videosCount: status.verifiedCount });
+        }
+      } else if (status.verifiedCount === 0) {
+        setUploadCheckState('zero_confirmed');
+      } else {
+        setUploadCheckState('checking');
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [uid, currentUserProfile?.uid, currentUserProfile?.username, currentUserProfile?.videosCount, forceShow, updateUserProfileState]);
 
   if (!uid || !currentUserProfile) return null;
-  if (!forceShow && hasUploadedVideo) return null;
+  if (!forceShow && (hasUploadedVideo || uploadCheckState !== 'zero_confirmed')) return null;
   if (variant === 'home' && dismissed) return null;
 
   const handleDismiss = () => {

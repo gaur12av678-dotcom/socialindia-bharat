@@ -48,6 +48,8 @@ import { CommunityPost } from '../types';
 import {
   CREATOR_STARTER_IDEAS,
   FIRST_VIDEO_TOTAL_POINTS,
+  hasCreatorUploadedLocally,
+  markCreatorHasUploaded,
   rewardVideoUploadPoints,
 } from '../utils/creatorEncouragement';
 
@@ -126,7 +128,7 @@ export const UploadPage: React.FC = () => {
       return;
     }
 
-    if ((currentUserProfile?.videosCount ?? 0) > 0) {
+    if ((currentUserProfile?.videosCount ?? 0) > 0 || hasCreatorUploadedLocally(currentUser.uid)) {
       setIsFirstTimeUploader(false);
       return;
     }
@@ -136,11 +138,14 @@ export const UploadPage: React.FC = () => {
       .then((videos) => {
         if (!active) return;
         const count = Array.isArray(videos) ? videos.length : 0;
+        if (count > 0) {
+          markCreatorHasUploaded(currentUser.uid);
+        }
         setIsFirstTimeUploader(count === 0 && (currentUserProfile?.videosCount ?? 0) === 0);
       })
       .catch(() => {
         if (!active) return;
-        setIsFirstTimeUploader((currentUserProfile?.videosCount ?? 0) === 0);
+        setIsFirstTimeUploader(false);
       });
 
     return () => {
@@ -445,6 +450,10 @@ export const UploadPage: React.FC = () => {
       const previousVideosCount = isFirstTimeUploader
         ? 0
         : Math.max(1, currentUserProfile?.videosCount ?? 0);
+      markCreatorHasUploaded(currentUser.uid);
+      updateUserProfileState({
+        videosCount: Math.max(1, previousVideosCount + 1),
+      });
 
       navigate(isShort ? 'shorts' : 'watch', publishedVideo.videoId);
       rewardVideoUploadPoints({
@@ -457,7 +466,7 @@ export const UploadPage: React.FC = () => {
       })
         .then((reward) => {
           updateUserProfileState({
-            videosCount: previousVideosCount + 1,
+            videosCount: Math.max(1, previousVideosCount + 1),
             points: (currentUserProfile?.points ?? 0) + reward.pointsAwarded,
           });
         })

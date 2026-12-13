@@ -1,6 +1,9 @@
+import { collection, getDocs, limit, query, where } from 'firebase/firestore';
+import { db } from '../firebase';
 import { User } from '../types';
 import { userService } from '../services/userService';
 import { notificationService } from '../services/notificationService';
+import { videoService } from '../services/videoService';
 
 export const STANDARD_UPLOAD_POINTS = 20;
 export const FIRST_VIDEO_BONUS_POINTS = 50;
@@ -16,6 +19,11 @@ export interface CreatorStarterIdea {
   category: string;
   titlePrefixEn: string;
   titlePrefixHi: string;
+}
+
+export interface CreatorUploadStatus {
+  hasUploaded: boolean;
+  verifiedCount: number | null;
 }
 
 export const CREATOR_STARTER_IDEAS: CreatorStarterIdea[] = [
@@ -69,6 +77,43 @@ export function getFirstVideoDismissKey(uid: string): string {
   return `si_first_video_nudge_dismissed_${uid}`;
 }
 
+export function getHasUploadedMediaKey(uid: string): string {
+  return `si_has_uploaded_media_${uid}`;
+}
+
+export function hasCreatorUploadedLocally(uid?: string | null): boolean {
+  if (!uid || typeof window === 'undefined') return false;
+  try {
+    return (
+      localStorage.getItem(getHasUploadedMediaKey(uid)) === '1' ||
+      localStorage.getItem(`si_first_video_bonus_awarded_${uid}`) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function markCreatorHasUploaded(uid?: string | null): void {
+  if (!uid || typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getHasUploadedMediaKey(uid), '1');
+    localStorage.setItem(`si_welcome_creator_notif_${uid}`, '1');
+  } catch {}
+}
+
+export function isFirstVideoWelcomeNotification(
+  n: { type?: string; title?: string } | null | undefined
+): boolean {
+  if (!n || n.type !== 'system') return false;
+  const titleLower = (n.title || '').toLowerCase();
+  return (
+    titleLower.includes('first video') ||
+    titleLower.includes('starter points') ||
+    (n.title || '').includes('पहला वीडियो') ||
+    (n.title || '').includes('अपना पहला वीडियो')
+  );
+}
+
 export function isFirstVideoNudgeDismissed(uid?: string | null): boolean {
   if (!uid || typeof window === 'undefined') return false;
   try {
@@ -85,16 +130,135 @@ export function dismissFirstVideoNudge(uid?: string | null): void {
   } catch {}
 }
 
+const inFlightCreatorUploadChecks = new Map<string, Promise<CreatorUploadStatus>>();
+
+export async function verifyCreatorUploadStatus(
+  uid: string,
+  username?: string,
+  profileVideosCount?: number
+): Promise<CreatorUploadStatus> {
+  if (!uid) {
+    return { hasUploaded: false, verifiedCount: null };
+  }
+
+  if ((profileVideosCount ?? 0) > 0) {
+    markCreatorHasUploaded(uid);
+    return { hasUploaded: true, verifiedCount: profileVideosCount ?? 1 };
+  }
+
+  if (hasCreatorUploadedLocally(uid)) {
+    return { hasUploaded: true, verifiedCount: null };
+  }
+
+  try {
+    const cachedCreatorVideos = videoService.getCachedVideos({
+      creatorId: uid,
+      creatorUsername: username,
+    });
+    if (cachedCreatorVideos.length > 0) {
+      markCreatorHasUploaded(uid);
+      return { hasUploaded: true, verifiedCount: cachedCreatorVideos.length };
+    }
+  } catch {}
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { hasUploaded: false, verifiedCount: null };
+  }
+
+  const existing = inFlightCreatorUploadChecks.get(uid);
+  if (existing) {
+    return existing;
+  }
+
+  const checkPromise = (async (): Promise<CreatorUploadStatus> => {
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'videos'), where('creatorId', '==', uid), limit(100))
+      );
+      const docs = snap.docs.filter((d) => {
+        const data = d.data() as { videoId?: string };
+        return data?.videoId !== 'live_XGym1ByjKHw' && data?.videoId !== 'XGym1ByjKHw';
+      });
+      if (docs.length > 0) {
+        markCreatorHasUploaded(uid);
+        if ((profileVideosCount ?? 0) === 0) {
+          userService.updateProfile(uid, { videosCount: docs.length }).catch(() => {});
+        }
+        return { hasUploaded: true, verifiedCount: docs.length };
+      }
+
+      if (username && username.trim()) {
+        const cleanUsername = username.trim().toLowerCase().replace(/^@/, '');
+        if (cleanUsername) {
+          try {
+            const byUsernameSnap = await getDocs(
+              query(
+                collection(db, 'videos'),
+                where('creatorUsername', '==', cleanUsername),
+                where('visibility', '==', 'public'),
+                limit(25)
+              )
+            );
+            const usernameDocs = byUsernameSnap.docs.filter((d) => {
+              const data = d.data() as { videoId?: string };
+              return data?.videoId !== 'live_XGym1ByjKHw' && data?.videoId !== 'XGym1ByjKHw';
+            });
+            if (usernameDocs.length > 0) {
+              markCreatorHasUploaded(uid);
+              if ((profileVideosCount ?? 0) === 0) {
+                userService.updateProfile(uid, { videosCount: usernameDocs.length }).catch(() => {});
+              }
+              return { hasUploaded: true, verifiedCount: usernameDocs.length };
+            }
+          } catch {}
+        }
+      }
+
+      return { hasUploaded: false, verifiedCount: 0 };
+    } catch {
+      return { hasUploaded: false, verifiedCount: null };
+    } finally {
+      inFlightCreatorUploadChecks.delete(uid);
+    }
+  })();
+
+  inFlightCreatorUploadChecks.set(uid, checkPromise);
+  return checkPromise;
+}
+
 export async function ensureFirstVideoWelcomeNotification(
   profile: User | null | undefined,
   isHindi: boolean
 ): Promise<void> {
-  if (!profile?.uid || (profile.videosCount ?? 0) > 0) return;
+  if (!profile?.uid || (profile.videosCount ?? 0) > 0 || hasCreatorUploadedLocally(profile.uid)) {
+    return;
+  }
   const key = `si_welcome_creator_notif_${profile.uid}`;
   try {
     if (typeof window !== 'undefined' && localStorage.getItem(key) === '1') {
       return;
     }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return;
+    }
+
+    const uploadStatus = await verifyCreatorUploadStatus(
+      profile.uid,
+      profile.username,
+      profile.videosCount
+    );
+    if (uploadStatus.hasUploaded || uploadStatus.verifiedCount === null || uploadStatus.verifiedCount > 0) {
+      return;
+    }
+
+    const existingNotifications = await notificationService.getNotifications(profile.uid);
+    if (existingNotifications.some((n) => isFirstVideoWelcomeNotification(n))) {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(key, '1');
+      }
+      return;
+    }
+
     if (typeof window !== 'undefined') {
       localStorage.setItem(key, '1');
     }
@@ -131,6 +295,8 @@ export async function rewardVideoUploadPoints(params: {
 
   const isFirstVideo = (currentVideosCount ?? 0) === 0 && !alreadyAwardedLocal;
   const pointsAwarded = isFirstVideo ? FIRST_VIDEO_TOTAL_POINTS : STANDARD_UPLOAD_POINTS;
+
+  markCreatorHasUploaded(uid);
 
   if (isFirstVideo && typeof window !== 'undefined') {
     try {

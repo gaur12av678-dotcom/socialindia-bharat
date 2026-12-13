@@ -44,7 +44,7 @@ import { soundService } from '../../services/soundService';
 import { SoundTrack } from '../../types';
 import { useTranslation } from '../../i18n';
 import { categoriesList } from '../../pages/Home';
-import { rewardVideoUploadPoints } from '../../utils/creatorEncouragement';
+import { markCreatorHasUploaded, rewardVideoUploadPoints } from '../../utils/creatorEncouragement';
 import {
   extractFilmstripFrames,
   hasBakeableClipEdits,
@@ -1460,6 +1460,12 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         soundAudioUrl: selectedSound?.audioUrl,
       });
 
+      const previousVideosCount = currentUserProfile?.videosCount ?? 0;
+      markCreatorHasUploaded(currentUser.uid);
+      updateUserProfileState({
+        videosCount: Math.max(1, previousVideosCount + 1),
+      });
+
       setUploadProgress(100);
       addToast(isHindi ? 'क्लिप सफलतापूर्वक प्रकाशित हुई!' : 'Clip published successfully!', 'success');
 
@@ -1468,7 +1474,6 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         navigate('shorts', createdVideo.videoId);
       }, 300);
 
-      const previousVideosCount = currentUserProfile?.videosCount ?? 0;
       rewardVideoUploadPoints({
         uid: currentUser.uid,
         currentVideosCount: previousVideosCount,
@@ -1479,7 +1484,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       })
         .then((reward) => {
           updateUserProfileState({
-            videosCount: previousVideosCount + 1,
+            videosCount: Math.max(1, previousVideosCount + 1),
             points: (currentUserProfile?.points ?? 0) + reward.pointsAwarded,
           });
         })
