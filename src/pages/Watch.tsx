@@ -258,7 +258,8 @@ export const Watch: React.FC = () => {
   const isPlaylistPlayback = Boolean(route.searchParams?.list);
   const [seekToTime, setSeekToTime] = useState<number | undefined>(() => {
     if (isPlaylistPlayback || cachedInitialVid?.isLive) return undefined;
-    return videoId ? (playbackProgressService.getProgress(videoId, cachedInitialVid?.duration) || undefined) : undefined;
+    const explicitT = Number(route.searchParams?.t || 0);
+    return Number.isFinite(explicitT) && explicitT > 0 ? Math.floor(explicitT) : undefined;
   });
   const [seekTrigger, setSeekTrigger] = useState(0);
   const handleTimestampSeek = (seconds: number) => {
@@ -699,9 +700,10 @@ export const Watch: React.FC = () => {
 
     const loadVideoDetails = async () => {
       const cached = videoService.getCachedVideo(videoId);
+      const syncExplicitT = Number(route.searchParams?.t || 0);
       setSeekToTime(
-        !isPlaylistPlayback && !cached?.isLive
-          ? (playbackProgressService.getProgress(videoId, cached?.duration) || undefined)
+        !isPlaylistPlayback && !cached?.isLive && Number.isFinite(syncExplicitT) && syncExplicitT > 0
+          ? Math.floor(syncExplicitT)
           : undefined
       );
       setVisibleCommentsCount(COMMENTS_PAGE_SIZE);
@@ -840,14 +842,9 @@ export const Watch: React.FC = () => {
         });
 
         if (offlineResult?.fallback) {
-          const offlineFallback = offlineResult.fallback;
           const explicitTimeParam = Number(route.searchParams?.t || 0);
-          const skipResume = route.searchParams?.resume === '0';
           if (Number.isFinite(explicitTimeParam) && explicitTimeParam > 0) {
             setSeekToTime(Math.floor(explicitTimeParam));
-          } else if (!isPlaylistPlayback && !skipResume) {
-            const localProgress = playbackProgressService.getProgress(videoId, offlineFallback.duration);
-            setSeekToTime(localProgress > 5 ? localProgress : undefined);
           } else {
             setSeekToTime(undefined);
           }
@@ -955,16 +952,11 @@ export const Watch: React.FC = () => {
         videoService.incrementViewCount(videoId).catch(console.error);
         recommendationService.recordVideoWatch(videoId, currentUser?.uid);
         
-        // Resume is only for the last 3 watched regular videos opened on their own (or explicit ?t= timestamp).
-        // Never seek old progress for live broadcasts, playlist playback, or older videos outside the last 3.
+        // Only seek on explicit ?t= timestamp (such as History items or timestamped share links)
         const isLiveVideo = Boolean(mergedVideo.isLive);
         const explicitTimeParam = Number(route.searchParams?.t || 0);
-        const skipResume = route.searchParams?.resume === '0';
         if (Number.isFinite(explicitTimeParam) && explicitTimeParam > 0 && !isLiveVideo) {
           setSeekToTime(Math.floor(explicitTimeParam));
-        } else if (!isPlaylistPlayback && !isLiveVideo && !skipResume) {
-          const localProgress = playbackProgressService.getProgress(videoId, mergedVideo.duration);
-          setSeekToTime(localProgress > 5 ? localProgress : undefined);
         } else {
           setSeekToTime(undefined);
           if (isLiveVideo) {
@@ -1042,21 +1034,12 @@ export const Watch: React.FC = () => {
     if (currentUser?.uid && (typeof navigator === 'undefined' || navigator.onLine)) {
       if (video) {
         if (!isPlaylistPlayback && !video.isLive) {
-          // Fetch history BEFORE calling addToHistory so older videos aren't promoted into top 3 before checking resume
-          historyService.getHistory(currentUser.uid)
-            .then(history => {
-              if (!isMounted) return;
-              playbackProgressService.syncFromHistoryItems(history);
-              const allowedProgress = playbackProgressService.getProgress(videoId, video.duration);
-              const explicitTimeParam = Number(route.searchParams?.t || 0);
-              if (!Number.isFinite(explicitTimeParam) || explicitTimeParam <= 0) {
-                setSeekToTime(allowedProgress > 5 ? allowedProgress : undefined);
-              }
-              historyService.addToHistory(currentUser.uid, video, allowedProgress).catch(console.error);
-            })
-            .catch(() => {
-              historyService.addToHistory(currentUser.uid, video, playbackProgressService.getProgress(videoId, video.duration)).catch(console.error);
-            });
+          const explicitTimeParam = Number(route.searchParams?.t || 0);
+          const initialHistoryProgress =
+            Number.isFinite(explicitTimeParam) && explicitTimeParam > 0
+              ? Math.floor(explicitTimeParam)
+              : undefined;
+          historyService.addToHistory(currentUser.uid, video, initialHistoryProgress).catch(console.error);
         } else {
           historyService.addToHistory(currentUser.uid, video, 0).catch(console.error);
         }
@@ -1309,7 +1292,7 @@ export const Watch: React.FC = () => {
   const handleShare = () => {
     if (!video) return;
     const shareUrl = `${window.location.origin}/#/watch/${video.videoId}`;
-    const currentProgress = playbackProgressService.getProgress(video.videoId, video.duration);
+    const currentProgress = Math.max(0, Math.floor(lastSavedProgressRef.current || 0));
     openShareModal({
       url: shareUrl,
       title: video.title,
@@ -3199,16 +3182,6 @@ export const Watch: React.FC = () => {
                         {formatDuration(v.duration)}
                       </span>
                     ) : null}
-
-                    {/* YouTube Red Watch Progress Bar */}
-                    {playbackProgressService.getProgressPercent(v.videoId, v.duration) > 0 && (
-                      <div className="absolute bottom-0 left-0 right-0 h-1 bg-white/25 overflow-hidden z-10 pointer-events-none">
-                        <div 
-                          className="h-full bg-red-600" 
-                          style={{ width: `${playbackProgressService.getProgressPercent(v.videoId, v.duration)}%` }} 
-                        />
-                      </div>
-                    )}
                   </a>
 
                   {/* Mobile: Avatar + Title/Meta + 3-Dots row below thumbnail | Desktop: Video Info + 3-Dots beside thumbnail */}

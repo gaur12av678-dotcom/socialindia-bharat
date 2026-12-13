@@ -26,7 +26,6 @@ import {
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { UserAvatar } from '../components/UserAvatar';
-import { ResumeVideoCard } from '../components/ResumeVideoCard';
 
 const persistentMobileHistoryByUid = new Map<string, HistoryItem[]>();
 
@@ -495,9 +494,6 @@ export const MobileMenu: React.FC = () => {
             </button>
           </div>
         </section>
-
-        {/* 2.5 SINGLE RESUME VIDEO CARD (Profile, max 1 video) */}
-        <ResumeVideoCard variant="profile" historyItems={historyItems} />
 
         {/* 3. WATCH HISTORY STRIP */}
         <section className="pt-4 pb-4 border-b border-slate-200/70 dark:border-white/[0.08]">

@@ -11,16 +11,16 @@ import { HistoryItem, Video } from '../types';
 
 export const historyService = {
   // Add a video to watch history
-  async addToHistory(uid: string, video: Video, progressSeconds: number = 0): Promise<void> {
+  async addToHistory(uid: string, video: Video, progressSeconds?: number): Promise<void> {
     const docRef = doc(db, 'users', uid, 'history', video.videoId);
-    const historyItem: HistoryItem = {
+    const historyItem: Partial<HistoryItem> = {
       videoId: video.videoId,
       title: video.title,
       thumbnailUrl: video.thumbnailUrl,
       creatorUsername: video.creatorUsername,
       creatorDisplayName: video.creatorDisplayName,
       watchedAt: new Date().toISOString(),
-      progressSeconds
+      ...(typeof progressSeconds === 'number' ? { progressSeconds } : {}),
     };
     try {
       await setDoc(docRef, historyItem, { merge: true });
