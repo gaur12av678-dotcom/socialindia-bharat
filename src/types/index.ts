@@ -12,6 +12,7 @@ export interface User {
   videosCount: number;
   role: 'user' | 'creator' | 'moderator' | 'admin';
   status: 'active' | 'suspended';
+  onboardingCompleted?: boolean;
   
   // PlayTube Extended Settings & Rewards Fields
   points?: number;

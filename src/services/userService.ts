@@ -92,7 +92,8 @@ function saveToLocalUserCache(user: Partial<User> & { uid: string }, memoryOnly:
     nextFollowers === (existingMem.followersCount ?? 0) &&
     nextFollowing === (existingMem.followingCount ?? 0) &&
     nextVideos === (existingMem.videosCount ?? 0) &&
-    (user.role === undefined || user.role === existingMem.role)
+    (user.role === undefined || user.role === existingMem.role) &&
+    (user.onboardingCompleted === undefined || user.onboardingCompleted === existingMem.onboardingCompleted)
   ) {
     userProfileMemoryCache.set(user.uid, { data: existingMem, timestamp: Date.now() });
     return;
@@ -421,6 +422,7 @@ export const userService = {
       role: profile.role || 'user',
       status: 'active',
       newsletter: profile.newsletter ?? true,
+      ...(profile.onboardingCompleted !== undefined ? { onboardingCompleted: profile.onboardingCompleted } : {}),
       createdAt: now,
       updatedAt: now,
     };

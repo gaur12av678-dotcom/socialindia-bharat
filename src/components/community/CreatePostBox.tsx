@@ -301,26 +301,33 @@ export const CreatePostBox: React.FC<CreatePostBoxProps> = ({ onPostCreated, cla
         uploadedVideoUrl = uploadRes.videoUrl;
       }
 
-      // 2. Upload Photos (Strictly prevents large Base64 in Firestore)
-      const uploadedImageUrls: string[] = [];
+      // 2. Upload Photos in parallel (Strictly prevents large Base64 in Firestore & cuts wait time)
+      let uploadedImageUrls: string[] = [];
       if (effectiveType === 'image' && images.length > 0) {
         setUploadStageText(isHindi ? 'फोटो अपलोड हो रही है...' : 'Uploading photos...');
-        for (let i = 0; i < images.length; i++) {
-          const imgItem = images[i];
-          if (imgItem.startsWith('http://') || imgItem.startsWith('https://')) {
-            uploadedImageUrls.push(imgItem);
-          } else {
+        const progressByIndex = new Array<number>(images.length).fill(0);
+        uploadedImageUrls = await Promise.all(
+          images.map(async (imgItem, idx) => {
+            if (imgItem.startsWith('http://') || imgItem.startsWith('https://')) {
+              progressByIndex[idx] = 100;
+              return imgItem;
+            }
             const cloudUrl = await postService.uploadPostMedia(imgItem, false, (pct) => {
-              setUploadProgress(pct);
+              progressByIndex[idx] = pct;
+              const avgPct = Math.round(
+                progressByIndex.reduce((sum, val) => sum + val, 0) / images.length
+              );
+              setUploadProgress(avgPct);
               setUploadStageText(
-                isHindi 
-                  ? `फोटो ${i + 1}/${images.length} अपलोड हो रही है... ${pct}%` 
-                  : `Uploading photo ${i + 1}/${images.length}... ${pct}%`
+                isHindi
+                  ? `फोटो अपलोड हो रही है... ${avgPct}%`
+                  : `Uploading ${images.length > 1 ? `${images.length} photos` : 'photo'}... ${avgPct}%`
               );
             });
-            uploadedImageUrls.push(cloudUrl);
-          }
-        }
+            progressByIndex[idx] = 100;
+            return cloudUrl;
+          })
+        );
       }
 
       await postService.createPost({

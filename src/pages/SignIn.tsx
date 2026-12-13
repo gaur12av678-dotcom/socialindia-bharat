@@ -5,6 +5,7 @@ import { authService } from '../services/authService';
 import { accountService, SavedAccount } from '../services/accountService';
 import { SocialIndiaLogo } from '../components/SocialIndiaLogo';
 import { useTranslation, LanguageCode } from '../i18n';
+import { needsUserOnboarding } from '../utils/creatorEncouragement';
 import { 
   Loader2, 
   CheckCircle2, 
@@ -270,7 +271,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
         accountService.saveAccount(userProfile, undefined, 'password');
         await accountService.snapshotAuthSession();
         addToast(isHindi ? 'सोशलइंडिया में पुनः स्वागत है!' : 'Welcome back to SocialIndia!', 'success');
-        navigate('home');
+        navigate(needsUserOnboarding(userProfile) ? 'onboarding' : 'home');
         void refreshProfile();
       } catch (err: any) {
         if (err.code === 'auth/email-not-verified') {
@@ -370,11 +371,11 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
     setGoogleLoading(true);
     try {
       await accountService.preserveCurrentSession();
-      const { userProfile } = await authService.signInWithGoogle();
+      const { userProfile, isNewUser } = await authService.signInWithGoogle();
       accountService.saveAccount(userProfile, undefined, 'google');
       await accountService.snapshotAuthSession();
       addToast(`Welcome to SocialIndia, ${userProfile.displayName || userProfile.username}!`, 'success');
-      navigate('home');
+      navigate(isNewUser || needsUserOnboarding(userProfile) ? 'onboarding' : 'home');
       void refreshProfile();
     } catch (err: any) {
       console.warn('Google sign-in error:', err);
@@ -454,7 +455,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
         accountService.saveAccount(userProfile, undefined, 'password');
         await accountService.snapshotAuthSession();
         addToast(isHindi ? 'ईमेल सफलतापूर्वक सत्यापित हुआ! सोशलइंडिया में आपका स्वागत है।' : 'Email verified successfully! Welcome to SocialIndia.', 'success');
-        navigate('home');
+        navigate(needsUserOnboarding(userProfile) ? 'onboarding' : 'home');
         void refreshProfile();
       } else {
         // Switch to login form with pre-filled identifier so user can enter password and sign in

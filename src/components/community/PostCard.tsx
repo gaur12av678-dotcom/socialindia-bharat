@@ -61,12 +61,10 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
   const [dislikesCount, setDislikesCount] = useState(Math.max(0, Number(post.dislikesCount) || 0));
   const [isLiked, setIsLiked] = useState(false);
   const [isDisliked, setIsDisliked] = useState(false);
-  const reactionInFlightRef = React.useRef(false);
 
   // Poll state
   const [poll, setPoll] = useState(post.poll);
   const [userVotedOptionId, setUserVotedOptionId] = useState<string | null>(null);
-  const [isVoting, setIsVoting] = useState(false);
 
   // Comments state
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -74,12 +72,10 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
   const [commentsCount, setCommentsCount] = useState(post.commentsCount || 0);
   const [loadingComments, setLoadingComments] = useState(false);
   const [commentInput, setCommentInput] = useState('');
-  const [submittingComment, setSubmittingComment] = useState(false);
 
   // 3-dot dropdown menu & delete confirmation state
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-  const [deletingPost, setDeletingPost] = useState(false);
 
   // Instagram-style image carousel & lightbox state
   const [activeImageIndex, setActiveImageIndex] = useState(0);
@@ -136,7 +132,6 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
     if (!activeUid || !post.authorId || isAuthor) return false;
     return subscriptionService.isSubscribedSync(activeUid, post.authorId, post.authorUsername);
   });
-  const [togglingFollow, setTogglingFollow] = useState(false);
 
   useEffect(() => {
     if (!activeUid || !post.authorId || isAuthor) {
@@ -191,12 +186,11 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
   useEffect(() => {
     setActiveImageIndex(0);
     setLightboxIndex(null);
-    if (!reactionInFlightRef.current) {
-      setLikesCount(Math.max(0, Number(post.likesCount) || 0));
-      setDislikesCount(Math.max(0, Number(post.dislikesCount) || 0));
-      setCommentsCount(Math.max(0, Number(post.commentsCount) || 0));
-    }
-  }, [post.postId, post.likesCount, post.dislikesCount, post.commentsCount]);
+    setLikesCount(Math.max(0, Number(post.likesCount) || 0));
+    setDislikesCount(Math.max(0, Number(post.dislikesCount) || 0));
+    setCommentsCount(Math.max(0, Number(post.commentsCount) || 0));
+    setPoll(post.poll);
+  }, [post.postId, post.likesCount, post.dislikesCount, post.commentsCount, post.poll]);
 
   // Synchronize user reactions & poll votes
   useEffect(() => {
@@ -210,7 +204,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
 
     let cancelled = false;
     const applyLocalReactions = () => {
-      if (cancelled || reactionInFlightRef.current) return;
+      if (cancelled) return;
       const { likedPostIds, dislikedPostIds, pollVotes } = postService.getUserReactions(uid);
       setIsLiked(likedPostIds.has(post.postId));
       setIsDisliked(dislikedPostIds.has(post.postId));
@@ -231,9 +225,16 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
     };
   }, [activeUid, post.postId, post.poll]);
 
-  // Load comments when drawer is opened
+  // Load comments when drawer is opened (0ms cached hydration)
   useEffect(() => {
-    if (commentsOpen && comments.length === 0) {
+    if (!commentsOpen) return;
+    const cached = postService.getCachedComments(post.postId);
+    if (cached.length > 0) {
+      setComments(cached);
+      setLoadingComments(false);
+      return;
+    }
+    if (comments.length === 0) {
       setLoadingComments(true);
       postService.getComments(post.postId).then(res => {
         setComments(res);
@@ -243,21 +244,18 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
     }
   }, [commentsOpen, post.postId]);
 
-  const handleLike = async () => {
+  const handleLike = () => {
     if (!currentUser) {
       addToast(isHindi ? 'लाइक करने के लिए कृपया साइन इन करें।' : 'Please sign in to like this post.', 'info');
       navigate('login');
       return;
     }
-    if (reactionInFlightRef.current) return;
 
     const prevLiked = isLiked;
     const prevDisliked = isDisliked;
     const prevLikesCount = Math.max(0, likesCount);
     const prevDislikesCount = Math.max(0, dislikesCount);
 
-    reactionInFlightRef.current = true;
-    // Instant optimistic update (never drops below 0)
     setIsLiked(!prevLiked);
     if (prevDisliked) {
       setIsDisliked(false);
@@ -265,35 +263,30 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
     }
     setLikesCount(prev => Math.max(0, prev + (!prevLiked ? 1 : -1)));
 
-    try {
-      const res = await postService.toggleLike(post.postId, currentUser.uid);
+    void postService.toggleLike(post.postId, currentUser.uid).then(res => {
       setIsLiked(res.liked);
       setLikesCount(Math.max(0, res.likesCount));
       setDislikesCount(Math.max(0, res.dislikesCount));
-    } catch {
+    }).catch(() => {
       setIsLiked(prevLiked);
       setIsDisliked(prevDisliked);
       setLikesCount(prevLikesCount);
       setDislikesCount(prevDislikesCount);
-    } finally {
-      reactionInFlightRef.current = false;
-    }
+    });
   };
 
-  const handleDislike = async () => {
+  const handleDislike = () => {
     if (!currentUser) {
       addToast(isHindi ? 'डिसलाइक करने के लिए कृपया साइन इन करें।' : 'Please sign in to react to this post.', 'info');
       navigate('login');
       return;
     }
-    if (reactionInFlightRef.current) return;
 
     const prevDisliked = isDisliked;
     const prevLiked = isLiked;
     const prevLikesCount = Math.max(0, likesCount);
     const prevDislikesCount = Math.max(0, dislikesCount);
 
-    reactionInFlightRef.current = true;
     setIsDisliked(!prevDisliked);
     setDislikesCount(prev => Math.max(0, prev + (!prevDisliked ? 1 : -1)));
     if (prevLiked) {
@@ -301,42 +294,55 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
       setLikesCount(prev => Math.max(0, prev - 1));
     }
 
-    try {
-      const res = await postService.toggleDislike(post.postId, currentUser.uid);
+    void postService.toggleDislike(post.postId, currentUser.uid).then(res => {
       setIsDisliked(res.disliked);
       setLikesCount(Math.max(0, res.likesCount));
       setDislikesCount(Math.max(0, res.dislikesCount));
-    } catch {
+    }).catch(() => {
       setIsDisliked(prevDisliked);
       setIsLiked(prevLiked);
       setLikesCount(prevLikesCount);
       setDislikesCount(prevDislikesCount);
-    } finally {
-      reactionInFlightRef.current = false;
-    }
+    });
   };
 
-  const handleVote = async (optionId: string) => {
+  const handleVote = (optionId: string) => {
     if (!currentUser) {
       addToast(isHindi ? 'वोट करने के लिए कृपया साइन इन करें।' : 'Please sign in to vote in this poll.', 'info');
       navigate('login');
       return;
     }
-    if (isVoting) return;
+    if (!poll || userVotedOptionId === optionId) return;
 
-    setIsVoting(true);
+    const prevVote = userVotedOptionId;
+    const prevPoll = poll;
+
+    // 0ms optimistic poll calculation so percentages & bar animate immediately
+    const optimisticOptions = poll.options.map(opt => {
+      let count = opt.votesCount || 0;
+      if (opt.id === optionId) count += 1;
+      if (prevVote && opt.id === prevVote) count = Math.max(0, count - 1);
+      return { ...opt, votesCount: count };
+    });
+    const optimisticPoll = {
+      ...poll,
+      options: optimisticOptions,
+      totalVotes: prevVote ? (poll.totalVotes || 0) : (poll.totalVotes || 0) + 1,
+      voters: { ...(poll.voters || {}), [currentUser.uid]: optionId }
+    };
+
     setUserVotedOptionId(optionId);
+    setPoll(optimisticPoll);
 
-    try {
-      const updatedPoll = await postService.votePoll(post.postId, optionId, currentUser.uid);
+    void postService.votePoll(post.postId, optionId, currentUser.uid, prevPoll).then(updatedPoll => {
       if (updatedPoll) {
         setPoll(updatedPoll);
       }
-    } catch (err) {
+    }).catch(err => {
       console.error('Vote failed:', err);
-    } finally {
-      setIsVoting(false);
-    }
+      setUserVotedOptionId(prevVote);
+      setPoll(prevPoll);
+    });
   };
 
   const handleShare = () => {
@@ -357,71 +363,64 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
     setConfirmDeleteOpen(true);
   };
 
-  const handleConfirmDeletePost = async () => {
-    if (!activeUid || !isAuthor || deletingPost) return;
-    setDeletingPost(true);
-    try {
-      await postService.deletePost(post.postId, activeUid);
-      setConfirmDeleteOpen(false);
-      addToast(isHindi ? 'पोस्ट हटा दिया गया।' : 'Post deleted successfully.', 'success');
-      onPostDeleted?.(post.postId);
-    } catch {
+  const handleConfirmDeletePost = () => {
+    if (!activeUid || !isAuthor) return;
+    setConfirmDeleteOpen(false);
+    addToast(isHindi ? 'पोस्ट हटा दिया गया।' : 'Post deleted successfully.', 'success');
+    onPostDeleted?.(post.postId);
+
+    void postService.deletePost(post.postId, activeUid).catch(() => {
       addToast(isHindi ? 'पोस्ट हटाने में विफल।' : 'Failed to delete post.', 'error');
-    } finally {
-      setDeletingPost(false);
-    }
+    });
   };
 
-  const handleFollowToggle = async () => {
+  const handleFollowToggle = () => {
     if (!currentUser) {
       addToast(isHindi ? 'फ़ॉलो करने के लिए कृपया साइन इन करें।' : 'Please sign in to follow this creator.', 'info');
       navigate('signin');
       return;
     }
-    if (isAuthor || togglingFollow || !post.authorId) return;
+    if (isAuthor || !post.authorId) return;
 
-    setTogglingFollow(true);
     const previous = following;
     const next = !previous;
     setFollowing(next);
 
-    try {
-      const res = await subscriptionService.toggleSubscription(
-        currentUser.uid,
-        post.authorId,
-        {
-          username: post.authorUsername,
-          displayName: post.authorDisplayName,
-          photoURL: post.authorPhotoURL
-        },
-        next
+    if (next) {
+      addToast(
+        isHindi
+          ? `${post.authorDisplayName || post.authorUsername} को फ़ॉलो किया गया!`
+          : `Following ${post.authorDisplayName || post.authorUsername}!`,
+        'success'
       );
+    } else {
+      addToast(
+        isHindi
+          ? `${post.authorDisplayName || post.authorUsername} को अनफ़ॉलो किया गया`
+          : `Unfollowed ${post.authorDisplayName || post.authorUsername}`,
+        'info'
+      );
+    }
+
+    void subscriptionService.toggleSubscription(
+      currentUser.uid,
+      post.authorId,
+      {
+        username: post.authorUsername,
+        displayName: post.authorDisplayName,
+        photoURL: post.authorPhotoURL
+      },
+      next
+    ).then(res => {
       setFollowing(res);
-      if (res) {
-        addToast(
-          isHindi
-            ? `${post.authorDisplayName || post.authorUsername} को फ़ॉलो किया गया!`
-            : `Following ${post.authorDisplayName || post.authorUsername}!`,
-          'success'
-        );
-      } else {
-        addToast(
-          isHindi
-            ? `${post.authorDisplayName || post.authorUsername} को अनफ़ॉलो किया गया`
-            : `Unfollowed ${post.authorDisplayName || post.authorUsername}`,
-          'info'
-        );
-      }
-    } catch (err) {
+    }).catch(err => {
       console.warn('Explore post follow toggle failed:', err);
       setFollowing(previous);
       addToast(isHindi ? 'फ़ॉलो अपडेट करने में समस्या हुई।' : 'Failed to update follow status.', 'error');
-    } finally {
-      setTogglingFollow(false);
-    }
+    });
   };
 
-  const handleAddComment = async (e: React.FormEvent) => {
+  const handleAddComment = (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) {
       addToast(isHindi ? 'कमेंट करने के लिए कृपया साइन इन करें।' : 'Please sign in to comment.', 'info');
@@ -429,37 +428,35 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
       return;
     }
     const text = commentInput.trim();
-    if (!text || submittingComment) return;
+    if (!text) return;
 
-    setSubmittingComment(true);
-    try {
-      const newComment = await postService.addComment(post.postId, {
-        uid: currentUser.uid,
-        username: currentUserProfile?.username || currentUser.email?.split('@')[0] || 'user',
-        displayName: currentUserProfile?.displayName || currentUser.displayName || 'User',
-        photoURL: currentUserProfile?.photoURL || currentUser.photoURL || '',
-        text
-      });
-      setComments(prev => [newComment, ...prev]);
+    setCommentInput('');
+    void postService.addComment(post.postId, {
+      uid: currentUser.uid,
+      username: currentUserProfile?.username || currentUser.email?.split('@')[0] || 'user',
+      displayName: currentUserProfile?.displayName || currentUser.displayName || 'User',
+      photoURL: currentUserProfile?.photoURL || currentUser.photoURL || '',
+      text
+    }).then(newComment => {
+      setComments(prev => [newComment, ...prev.filter(c => c.commentId !== newComment.commentId)]);
       setCommentsCount(prev => prev + 1);
-      setCommentInput('');
-    } catch {
+    }).catch(() => {
       addToast(isHindi ? 'कमेंट पोस्ट करने में विफल।' : 'Failed to post comment.', 'error');
-    } finally {
-      setSubmittingComment(false);
-    }
+    });
   };
 
-  const handleDeleteComment = async (commentId: string) => {
+  const handleDeleteComment = (commentId: string) => {
     if (!currentUser) return;
-    try {
-      await postService.deleteComment(post.postId, commentId, currentUser.uid);
-      setComments(prev => prev.filter(c => c.commentId !== commentId));
-      setCommentsCount(prev => Math.max(0, prev - 1));
-      addToast(isHindi ? 'कमेंट हटा दिया गया।' : 'Comment removed.', 'info');
-    } catch {
+    const prevComments = comments;
+    setComments(prev => prev.filter(c => c.commentId !== commentId));
+    setCommentsCount(prev => Math.max(0, prev - 1));
+    addToast(isHindi ? 'कमेंट हटा दिया गया।' : 'Comment removed.', 'info');
+
+    void postService.deleteComment(post.postId, commentId, currentUser.uid).catch(() => {
+      setComments(prevComments);
+      setCommentsCount(prev => prev + 1);
       addToast(isHindi ? 'कमेंट हटाने में विफल।' : 'Failed to delete comment.', 'error');
-    }
+    });
   };
 
   const postImages = post.images && post.images.length > 0 ? post.images : [];
@@ -556,8 +553,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
             <button
               type="button"
               onClick={handleFollowToggle}
-              disabled={togglingFollow}
-              className={`px-3.5 py-1.5 rounded-lg font-semibold text-xs transition-all cursor-pointer active:scale-95 disabled:opacity-60 flex items-center gap-1.5 shrink-0 border ${
+              className={`px-3.5 py-1.5 rounded-lg font-semibold text-xs transition-all cursor-pointer active:scale-95 flex items-center gap-1.5 shrink-0 border ${
                 following
                   ? 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                   : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600'
@@ -622,19 +618,16 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
           <div className="flex items-center gap-2 ml-auto">
             <button
               type="button"
-              disabled={deletingPost}
               onClick={() => setConfirmDeleteOpen(false)}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
             >
               {isHindi ? 'रद्द करें' : 'Cancel'}
             </button>
             <button
               type="button"
-              disabled={deletingPost}
               onClick={handleConfirmDeletePost}
-              className="px-3 py-1.5 rounded-lg border border-rose-700 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="px-3 py-1.5 rounded-lg border border-rose-700 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-1.5 cursor-pointer"
             >
-              {deletingPost && <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />}
               <span>{isHindi ? 'हटाएं' : 'Delete'}</span>
             </button>
           </div>
@@ -786,7 +779,6 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
                   key={opt.id}
                   type="button"
                   onClick={() => handleVote(opt.id)}
-                  disabled={isVoting}
                   className={`w-full rounded-xl border text-left transition-colors p-3 space-y-1.5 cursor-pointer select-none ${
                     isSelected
                       ? 'border-blue-600 dark:border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 font-semibold'
@@ -914,10 +906,10 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
             />
             <button
               type="submit"
-              disabled={submittingComment || !commentInput.trim()}
+              disabled={!commentInput.trim()}
               className="h-8 px-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 flex items-center justify-center"
             >
-              {submittingComment ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              <Send className="w-3.5 h-3.5" />
             </button>
           </form>
 
@@ -953,7 +945,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
                         <button
                           type="button"
                           onClick={() => handleDeleteComment(c.commentId)}
-                          className="opacity-0 group-hover/comm:opacity-100 p-1 text-slate-400 hover:text-rose-500 transition-opacity cursor-pointer"
+                          className="opacity-70 sm:opacity-0 sm:group-hover/comm:opacity-100 p-1 text-slate-400 hover:text-rose-500 transition-opacity cursor-pointer"
                           title="Delete comment"
                         >
                           <Trash2 className="w-3 h-3" />

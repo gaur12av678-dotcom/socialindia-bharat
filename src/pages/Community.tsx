@@ -11,22 +11,43 @@ const PAGE_SIZE = 5;
 
 export const CommunityPage: React.FC = () => {
   const { isHindi } = useTranslation();
-  const [posts, setPosts] = useState<CommunityPost[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialCached = React.useMemo(
+    () => postService.getCachedPostsPage({ pageSize: PAGE_SIZE, postType: 'all' }),
+    []
+  );
+  const [posts, setPosts] = useState<CommunityPost[]>(initialCached.posts);
+  const [loading, setLoading] = useState(initialCached.posts.length === 0);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
+  const [hasMore, setHasMore] = useState(initialCached.hasMore);
   const [filterType, setFilterType] = useState<'all' | 'video' | 'image' | 'poll'>('all');
 
   const cursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
-  const localOffsetRef = useRef<number>(0);
+  const localOffsetRef = useRef<number>(initialCached.nextLocalOffset);
   const requestSeqRef = useRef<number>(0);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
-  const loadInitialPosts = useCallback(async (activeFilter: 'all' | 'video' | 'image' | 'poll' = filterType) => {
+  const loadInitialPosts = useCallback(async (activeFilter: 'all' | 'video' | 'image' | 'poll' = filterType, options?: { forceSpinner?: boolean }) => {
     const seq = ++requestSeqRef.current;
-    setLoading(true);
+    const cached = postService.getCachedPostsPage({
+      pageSize: PAGE_SIZE,
+      postType: activeFilter
+    });
+
+    if (cached.posts.length > 0 && !options?.forceSpinner) {
+      setPosts(cached.posts);
+      setHasMore(cached.hasMore);
+      localOffsetRef.current = cached.nextLocalOffset;
+      setLoading(false);
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+      setRefreshing(false);
+    }
     cursorRef.current = null;
-    localOffsetRef.current = 0;
+    if (cached.posts.length === 0 || options?.forceSpinner) {
+      localOffsetRef.current = 0;
+    }
 
     try {
       const page = await postService.getPostsPage({
@@ -46,6 +67,7 @@ export const CommunityPage: React.FC = () => {
     } finally {
       if (seq === requestSeqRef.current) {
         setLoading(false);
+        setRefreshing(false);
       }
     }
   }, [filterType]);
@@ -148,12 +170,12 @@ export const CommunityPage: React.FC = () => {
         <button
           type="button"
           onClick={() => loadInitialPosts(filterType)}
-          disabled={loading}
+          disabled={loading || refreshing}
           className="h-9 w-9 flex items-center justify-center border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#121215] hover:bg-slate-50 dark:hover:bg-slate-800/80 rounded-lg text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
           title={isHindi ? 'फ़ीड रीफ़्रेश करें' : 'Refresh Feed'}
           aria-label={isHindi ? 'फ़ीड रीफ़्रेश करें' : 'Refresh Feed'}
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : ''}`} />
+          <RefreshCw className={`w-4 h-4 ${loading || refreshing ? 'animate-spin text-blue-600' : ''}`} />
         </button>
       </div>
 

@@ -101,6 +101,38 @@ export function markCreatorHasUploaded(uid?: string | null): void {
   } catch {}
 }
 
+export function markOnboardingPending(uid?: string | null): void {
+  if (!uid || typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(`si_onboarding_done_${uid}`);
+    localStorage.setItem(`si_needs_onboarding_${uid}`, '1');
+  } catch {}
+}
+
+export function markOnboardingCompletedLocally(uid?: string | null): void {
+  if (!uid || typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(`si_needs_onboarding_${uid}`);
+    localStorage.setItem(`si_onboarding_done_${uid}`, '1');
+  } catch {}
+}
+
+export function needsUserOnboarding(profile?: Partial<User> | null): boolean {
+  if (!profile?.uid) return false;
+  if (profile.onboardingCompleted === true) return false;
+  try {
+    if (typeof window !== 'undefined') {
+      if (localStorage.getItem(`si_onboarding_done_${profile.uid}`) === '1') {
+        return false;
+      }
+      if (localStorage.getItem(`si_needs_onboarding_${profile.uid}`) === '1') {
+        return true;
+      }
+    }
+  } catch {}
+  return profile.onboardingCompleted === false;
+}
+
 export function isFirstVideoWelcomeNotification(
   n: { type?: string; title?: string } | null | undefined
 ): boolean {

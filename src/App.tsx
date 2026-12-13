@@ -1,6 +1,7 @@
 import React, { useEffect, Suspense, lazy } from 'react';
-import { AppProvider } from './context/AppContext';
+import { AppProvider, useApp } from './context/AppContext';
 import { AppShell } from './components/AppShell';
+import { needsUserOnboarding } from './utils/creatorEncouragement';
 import { useRouter } from './hooks/useRouter';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AndroidOAuthBridge } from './components/AndroidOAuthBridge';
@@ -99,6 +100,7 @@ const SignInPage = lazyWithRetry(() => import('./pages/SignIn').then(m => ({ def
 const NotificationsPage = lazyWithRetry(() => import('./pages/Notifications').then(m => ({ default: m.NotificationsPage })));
 const MobileMenu = lazyWithRetry(() => import('./pages/MobileMenu').then(m => ({ default: m.MobileMenu })));
 const CommunityPage = lazyWithRetry(() => import('./pages/Community').then(m => ({ default: m.CommunityPage })));
+const OnboardingPage = lazyWithRetry(() => import('./pages/Onboarding').then(m => ({ default: m.OnboardingPage })));
 
 // Standalone policy components
 const PrivacyPolicyPage = lazyWithRetry(() => import('./pages/PrivacyPolicy').then(m => ({ default: m.PrivacyPolicyPage })));
@@ -267,6 +269,7 @@ const RouteFallback: React.FC<{ path?: string }> = ({ path }) => {
 
 function MainAppContent() {
   const { route, navigate } = useRouter();
+  const { currentUser, currentUserProfile, loading: appLoading } = useApp();
 
   // YouTube-style offline launch: open Downloads directly when starting the app offline on Home
   useEffect(() => {
@@ -483,6 +486,33 @@ function MainAppContent() {
   }
   if (route.path === 'guidelines') {
     return <Suspense fallback={<RouteFallback />}><CommunityGuidelinesPage /></Suspense>;
+  }
+  if (
+    route.path === 'onboarding' ||
+    (
+      !appLoading &&
+      Boolean(currentUser?.uid) &&
+      Boolean(currentUserProfile) &&
+      needsUserOnboarding(currentUserProfile) &&
+      route.path !== 'upload' &&
+      route.path !== 'studio' &&
+      route.path !== 'shorts' &&
+      route.path !== 'clips' &&
+      route.path !== 'downloads'
+    )
+  ) {
+    if (!currentUser?.uid && route.path === 'onboarding') {
+      return (
+        <Suspense fallback={<RouteFallback />}>
+          <SignInPage initialMode="register" />
+        </Suspense>
+      );
+    }
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <OnboardingPage />
+      </Suspense>
+    );
   }
 
   // Route selector mapping

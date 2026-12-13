@@ -91,6 +91,11 @@ export const DEFAULT_COMMUNITY_POSTS: CommunityPost[] = [
 let memoryPostsCache: CommunityPost[] | null = null;
 const memoryCommentsCache = new Map<string, PostComment[]>();
 const memoryReactionSyncPromises = new Map<string, Promise<void>>();
+const memoryReactionSyncedAt = new Map<string, number>();
+const REACTION_SYNC_TTL_MS = 60_000;
+let lastLocalPostsSyncAt = 0;
+const LOCAL_POSTS_SYNC_TTL_MS = 60_000;
+const postReactionWriteQueues = new Map<string, Promise<void>>();
 
 const REACTION_DIRTY_KEY = (uid: string) => `si_post_reactions_dirty_${uid}`;
 const COUNT_OVERRIDES_KEY = 'si_post_count_overrides';
@@ -427,8 +432,10 @@ export const postService = {
   },
 
   // Sync any local/offline posts to Firestore cloud database & shared feed
-  async syncLocalPostsToCloud(): Promise<void> {
+  async syncLocalPostsToCloud(force = false): Promise<void> {
     if (typeof window === 'undefined') return;
+    if (!force && Date.now() - lastLocalPostsSyncAt < LOCAL_POSTS_SYNC_TTL_MS) return;
+    lastLocalPostsSyncAt = Date.now();
     try {
       const local = getLocalPosts();
       const deletedIds = getDeletedPostIds();
@@ -545,9 +552,14 @@ export const postService = {
     }
   },
 
-  async syncUserReactionsFromCloud(uid: string): Promise<{ likedPostIds: Set<string>; dislikedPostIds: Set<string>; pollVotes: Record<string, string> }> {
+  async syncUserReactionsFromCloud(uid: string, force = false): Promise<{ likedPostIds: Set<string>; dislikedPostIds: Set<string>; pollVotes: Record<string, string> }> {
     if (!uid) {
       return { likedPostIds: new Set(), dislikedPostIds: new Set(), pollVotes: {} };
+    }
+
+    const lastSynced = memoryReactionSyncedAt.get(uid) || 0;
+    if (!force && !isUserReactionsDirty(uid) && Date.now() - lastSynced < REACTION_SYNC_TTL_MS) {
+      return this.getUserReactions(uid);
     }
 
     const pending = memoryReactionSyncPromises.get(uid);
@@ -559,6 +571,7 @@ export const postService = {
     const syncTask = (async () => {
       if (isUserReactionsDirty(uid)) {
         await this.persistUserReactionsToCloud(uid);
+        memoryReactionSyncedAt.set(uid, Date.now());
         return;
       }
 
@@ -586,6 +599,7 @@ export const postService = {
           saveLocalDislikedPosts(uid, mergedDislikes);
           saveLocalVotedPolls(uid, mergedPolls);
         }
+        memoryReactionSyncedAt.set(uid, Date.now());
       } catch (err) {
         console.warn('Could not sync user post reactions from cloud:', err);
       }
@@ -808,9 +822,8 @@ export const postService = {
       window.dispatchEvent(new CustomEvent('socialindia:post_created', { detail: { post: newPost } }));
     }
 
-    // Persist to Firestore & Shared Cloud Feed in parallel with a bounded timeout
-    // so slow/offline Firestore acks never trap the Explore publish button in "Posting..."
-    const cloudWrites = Promise.allSettled([
+    // Persist to Firestore & Shared Cloud Feed in background so Explore publish completes immediately
+    void Promise.allSettled([
       setDoc(doc(db, 'posts', postId), firestoreData)
         .then(() => {
           console.log('Community post successfully saved to Firestore posts collection:', postId);
@@ -820,12 +833,6 @@ export const postService = {
         }),
       this.saveToSharedCloudFeed(newPost)
     ]);
-
-    const timeoutGuard = new Promise<void>((resolve) => {
-      setTimeout(resolve, 3500);
-    });
-
-    await Promise.race([cloudWrites, timeoutGuard]);
 
     return newPost;
   },
@@ -915,6 +922,40 @@ export const postService = {
     }
 
     return allPosts;
+  },
+
+  // Synchronous cached page for instant 0ms Explore hydration & tab switching
+  getCachedPostsPage(options?: {
+    pageSize?: number;
+    postType?: 'all' | 'video' | 'image' | 'poll';
+  }): {
+    posts: CommunityPost[];
+    hasMore: boolean;
+    nextLocalOffset: number;
+  } {
+    const pageSize = options?.pageSize ?? 5;
+    const postType = options?.postType ?? 'all';
+    const deletedIds = getDeletedPostIds();
+    const localOverrides = getLocalCountOverrides();
+    const baseList = memoryPostsCache && memoryPostsCache.length > 0 ? memoryPostsCache : getLocalPosts();
+
+    const filtered = baseList
+      .filter(p => p && !deletedIds.has(p.postId) && (postType === 'all' || p.postType === postType))
+      .map(p => {
+        const override = localOverrides[p.postId];
+        if (override) {
+          return sanitizePostCounts({ ...p, likesCount: override.likesCount, dislikesCount: override.dislikesCount });
+        }
+        return sanitizePostCounts(p);
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    const slice = filtered.slice(0, pageSize);
+    return {
+      posts: slice,
+      hasMore: slice.length < filtered.length,
+      nextLocalOffset: slice.length
+    };
   },
 
   // Fetch a single page of posts (cursor-based Firestore pagination + local fallback)
@@ -1090,11 +1131,11 @@ export const postService = {
     };
   },
 
-  // Delete a post
-  async deletePost(postId: string, uid: string): Promise<void> {
+  // Delete a post (0ms instant local removal + background cloud cleanup)
+  async deletePost(postId: string, _uid: string): Promise<void> {
     addDeletedPostId(postId);
-    const local = getLocalPosts();
-    const updated = local.filter(p => p.postId !== postId);
+    const baseList = memoryPostsCache && memoryPostsCache.length > 0 ? memoryPostsCache : getLocalPosts();
+    const updated = baseList.filter(p => p.postId !== postId);
     saveLocalPosts(updated);
     memoryPostsCache = updated;
 
@@ -1102,26 +1143,27 @@ export const postService = {
       window.dispatchEvent(new CustomEvent('socialindia:post_deleted', { detail: { postId } }));
     }
 
-    try {
-      await deleteDoc(doc(db, 'posts', postId));
-    } catch (err) {
-      console.warn('Could not delete post from Firestore posts collection:', err);
-    }
-
-    try {
-      const feedRef = doc(db, 'adminSettings', 'community_feed');
-      const snap = await getDoc(feedRef);
-      if (snap.exists()) {
-        const data = snap.data();
-        if (Array.isArray(data.posts)) {
-          const filtered = data.posts.filter((p: CommunityPost) => p.postId !== postId);
-          await setDoc(feedRef, { posts: filtered, updatedAt: new Date().toISOString() });
-        }
-      }
-    } catch {}
+    void Promise.allSettled([
+      deleteDoc(doc(db, 'posts', postId)).catch((err) => {
+        console.warn('Could not delete post from Firestore posts collection:', err);
+      }),
+      (async () => {
+        try {
+          const feedRef = doc(db, 'adminSettings', 'community_feed');
+          const snap = await getDoc(feedRef);
+          if (snap.exists()) {
+            const data = snap.data();
+            if (Array.isArray(data.posts)) {
+              const filtered = data.posts.filter((p: CommunityPost) => p.postId !== postId);
+              await setDoc(feedRef, { posts: filtered, updatedAt: new Date().toISOString() });
+            }
+          }
+        } catch {}
+      })()
+    ]);
   },
 
-  // Toggle Like on a post (YouTube Thumbs Up)
+  // Toggle Like on a post (0ms optimistic response + serialized background cloud sync)
   async toggleLike(postId: string, uid: string): Promise<{ liked: boolean; likesCount: number; dislikesCount: number }> {
     const likedSet = getLocalLikedPosts(uid);
     const dislikedSet = getLocalDislikedPosts(uid);
@@ -1145,8 +1187,8 @@ export const postService = {
 
     const baseLikes = Math.max(0, Number(knownPost?.likesCount) || 0);
     const baseDislikes = Math.max(0, Number(knownPost?.dislikesCount) || 0);
-    let finalLikesCount = Math.max(0, baseLikes + (nextLiked ? 1 : -1));
-    let finalDislikesCount = (nextLiked && wasDisliked) ? Math.max(0, baseDislikes - 1) : baseDislikes;
+    const finalLikesCount = Math.max(0, baseLikes + (nextLiked ? 1 : -1));
+    const finalDislikesCount = (nextLiked && wasDisliked) ? Math.max(0, baseDislikes - 1) : baseDislikes;
 
     // Immediately save optimistic counts & cache so fast reloads never lose them
     saveLocalCountOverride(postId, finalLikesCount, finalDislikesCount);
@@ -1162,64 +1204,62 @@ export const postService = {
     saveLocalPosts(optimisticList);
     memoryPostsCache = optimisticList;
 
-    try {
-      const postRef = doc(db, 'posts', postId);
-      const txResult = await runTransaction(db, async (tx) => {
-        const snap = await tx.get(postRef);
-        if (!snap.exists()) {
-          if (!knownPost) return null;
-          tx.set(postRef, {
-            ...sanitizePostCounts(knownPost),
-            likesCount: finalLikesCount,
-            dislikesCount: finalDislikesCount,
-            updatedAt: new Date().toISOString()
+    const prevQueue = postReactionWriteQueues.get(postId) || Promise.resolve();
+    const nextQueue = prevQueue
+      .catch(() => {})
+      .then(async () => {
+        try {
+          const postRef = doc(db, 'posts', postId);
+          await runTransaction(db, async (tx) => {
+            const snap = await tx.get(postRef);
+            if (!snap.exists()) {
+              if (!knownPost) return;
+              tx.set(postRef, {
+                ...sanitizePostCounts(knownPost),
+                likesCount: finalLikesCount,
+                dislikesCount: finalDislikesCount,
+                updatedAt: new Date().toISOString()
+              });
+              return;
+            }
+            const data = snap.data();
+            const currLikes = Math.max(0, Number(data?.likesCount) || 0);
+            const currDislikes = Math.max(0, Number(data?.dislikesCount) || 0);
+            const nextLikes = Math.max(0, currLikes + (nextLiked ? 1 : -1));
+            const nextDislikes = (nextLiked && wasDisliked) ? Math.max(0, currDislikes - 1) : currDislikes;
+            tx.update(postRef, {
+              likesCount: nextLikes,
+              dislikesCount: nextDislikes,
+              updatedAt: new Date().toISOString()
+            });
           });
-          return { likesCount: finalLikesCount, dislikesCount: finalDislikesCount };
+        } catch (err) {
+          console.warn('Firestore like transaction fallback:', err);
+          try {
+            await updateDoc(doc(db, 'posts', postId), {
+              likesCount: finalLikesCount,
+              dislikesCount: finalDislikesCount
+            });
+          } catch {}
         }
-        const data = snap.data();
-        const currLikes = Math.max(0, Number(data?.likesCount) || 0);
-        const currDislikes = Math.max(0, Number(data?.dislikesCount) || 0);
-        const nextLikes = Math.max(0, currLikes + (nextLiked ? 1 : -1));
-        const nextDislikes = (nextLiked && wasDisliked) ? Math.max(0, currDislikes - 1) : currDislikes;
-        tx.update(postRef, {
-          likesCount: nextLikes,
-          dislikesCount: nextDislikes,
-          updatedAt: new Date().toISOString()
-        });
-        return { likesCount: nextLikes, dislikesCount: nextDislikes };
+
+        await Promise.allSettled([
+          this.persistUserReactionsToCloud(uid),
+          this.saveCloudReactionCounts(postId, finalLikesCount, finalDislikesCount)
+        ]);
       });
-      if (txResult) {
-        finalLikesCount = txResult.likesCount;
-        finalDislikesCount = txResult.dislikesCount;
+
+    postReactionWriteQueues.set(postId, nextQueue);
+    nextQueue.finally(() => {
+      if (postReactionWriteQueues.get(postId) === nextQueue) {
+        postReactionWriteQueues.delete(postId);
       }
-    } catch (err) {
-      console.warn('Firestore like transaction fallback:', err);
-      try {
-        await updateDoc(doc(db, 'posts', postId), {
-          likesCount: finalLikesCount,
-          dislikesCount: finalDislikesCount
-        });
-      } catch {}
-    }
-
-    saveLocalCountOverride(postId, finalLikesCount, finalDislikesCount);
-    const updated = optimisticList.map(p =>
-      p.postId === postId
-        ? { ...p, likesCount: finalLikesCount, dislikesCount: finalDislikesCount }
-        : sanitizePostCounts(p)
-    );
-    saveLocalPosts(updated);
-    memoryPostsCache = updated;
-
-    await Promise.all([
-      this.persistUserReactionsToCloud(uid),
-      this.saveCloudReactionCounts(postId, finalLikesCount, finalDislikesCount)
-    ]);
+    });
 
     return { liked: nextLiked, likesCount: finalLikesCount, dislikesCount: finalDislikesCount };
   },
 
-  // Toggle Dislike on a post (YouTube Thumbs Down)
+  // Toggle Dislike on a post (0ms optimistic response + serialized background cloud sync)
   async toggleDislike(postId: string, uid: string): Promise<{ disliked: boolean; likesCount: number; dislikesCount: number }> {
     const dislikedSet = getLocalDislikedPosts(uid);
     const likedSet = getLocalLikedPosts(uid);
@@ -1245,8 +1285,8 @@ export const postService = {
 
     const baseLikes = Math.max(0, Number(knownPost?.likesCount) || 0);
     const baseDislikes = Math.max(0, Number(knownPost?.dislikesCount) || 0);
-    let finalDislikesCount = Math.max(0, baseDislikes + (nextDisliked ? 1 : -1));
-    let finalLikesCount = (nextDisliked && wasLiked) ? Math.max(0, baseLikes - 1) : baseLikes;
+    const finalDislikesCount = Math.max(0, baseDislikes + (nextDisliked ? 1 : -1));
+    const finalLikesCount = (nextDisliked && wasLiked) ? Math.max(0, baseLikes - 1) : baseLikes;
 
     saveLocalCountOverride(postId, finalLikesCount, finalDislikesCount);
     const optimisticList = baseList.some(p => p.postId === postId)
@@ -1261,127 +1301,155 @@ export const postService = {
     saveLocalPosts(optimisticList);
     memoryPostsCache = optimisticList;
 
-    try {
-      const postRef = doc(db, 'posts', postId);
-      const txResult = await runTransaction(db, async (tx) => {
-        const snap = await tx.get(postRef);
-        if (!snap.exists()) {
-          if (!knownPost) return null;
-          tx.set(postRef, {
-            ...sanitizePostCounts(knownPost),
-            likesCount: finalLikesCount,
-            dislikesCount: finalDislikesCount,
-            updatedAt: new Date().toISOString()
+    const prevQueue = postReactionWriteQueues.get(postId) || Promise.resolve();
+    const nextQueue = prevQueue
+      .catch(() => {})
+      .then(async () => {
+        try {
+          const postRef = doc(db, 'posts', postId);
+          await runTransaction(db, async (tx) => {
+            const snap = await tx.get(postRef);
+            if (!snap.exists()) {
+              if (!knownPost) return;
+              tx.set(postRef, {
+                ...sanitizePostCounts(knownPost),
+                likesCount: finalLikesCount,
+                dislikesCount: finalDislikesCount,
+                updatedAt: new Date().toISOString()
+              });
+              return;
+            }
+            const data = snap.data();
+            const currLikes = Math.max(0, Number(data?.likesCount) || 0);
+            const currDislikes = Math.max(0, Number(data?.dislikesCount) || 0);
+            const nextDislikes = Math.max(0, currDislikes + (nextDisliked ? 1 : -1));
+            const nextLikes = (nextDisliked && wasLiked) ? Math.max(0, currLikes - 1) : currLikes;
+            tx.update(postRef, {
+              likesCount: nextLikes,
+              dislikesCount: nextDislikes,
+              updatedAt: new Date().toISOString()
+            });
           });
-          return { likesCount: finalLikesCount, dislikesCount: finalDislikesCount };
+        } catch (err) {
+          console.warn('Firestore dislike transaction fallback:', err);
+          try {
+            await updateDoc(doc(db, 'posts', postId), {
+              likesCount: finalLikesCount,
+              dislikesCount: finalDislikesCount
+            });
+          } catch {}
         }
-        const data = snap.data();
-        const currLikes = Math.max(0, Number(data?.likesCount) || 0);
-        const currDislikes = Math.max(0, Number(data?.dislikesCount) || 0);
-        const nextDislikes = Math.max(0, currDislikes + (nextDisliked ? 1 : -1));
-        const nextLikes = (nextDisliked && wasLiked) ? Math.max(0, currLikes - 1) : currLikes;
-        tx.update(postRef, {
-          likesCount: nextLikes,
-          dislikesCount: nextDislikes,
-          updatedAt: new Date().toISOString()
-        });
-        return { likesCount: nextLikes, dislikesCount: nextDislikes };
+
+        await Promise.allSettled([
+          this.persistUserReactionsToCloud(uid),
+          this.saveCloudReactionCounts(postId, finalLikesCount, finalDislikesCount)
+        ]);
       });
-      if (txResult) {
-        finalLikesCount = txResult.likesCount;
-        finalDislikesCount = txResult.dislikesCount;
+
+    postReactionWriteQueues.set(postId, nextQueue);
+    nextQueue.finally(() => {
+      if (postReactionWriteQueues.get(postId) === nextQueue) {
+        postReactionWriteQueues.delete(postId);
       }
-    } catch (err) {
-      console.warn('Firestore dislike transaction fallback:', err);
-      try {
-        await updateDoc(doc(db, 'posts', postId), {
-          likesCount: finalLikesCount,
-          dislikesCount: finalDislikesCount
-        });
-      } catch {}
-    }
-
-    saveLocalCountOverride(postId, finalLikesCount, finalDislikesCount);
-    const updated = optimisticList.map(p =>
-      p.postId === postId
-        ? { ...p, likesCount: finalLikesCount, dislikesCount: finalDislikesCount }
-        : sanitizePostCounts(p)
-    );
-    saveLocalPosts(updated);
-    memoryPostsCache = updated;
-
-    await Promise.all([
-      this.persistUserReactionsToCloud(uid),
-      this.saveCloudReactionCounts(postId, finalLikesCount, finalDislikesCount)
-    ]);
+    });
 
     return { disliked: nextDisliked, likesCount: finalLikesCount, dislikesCount: finalDislikesCount };
   },
 
-  // Cast or change vote on a community poll
-  async votePoll(postId: string, optionId: string, uid: string): Promise<PostPoll | null> {
+  // Cast or change vote on a community poll (0ms instant local update + background cloud sync)
+  async votePoll(postId: string, optionId: string, uid: string, fallbackPoll?: PostPoll): Promise<PostPoll | null> {
     const userVotes = getLocalVotedPolls(uid);
     const previousVote = userVotes[postId];
+    if (previousVote === optionId && fallbackPoll) {
+      return fallbackPoll;
+    }
 
-    // Record user vote
+    // Record user vote immediately
     userVotes[postId] = optionId;
     saveLocalVotedPolls(uid, userVotes);
+    setUserReactionsDirty(uid, true);
 
-    const local = getLocalPosts();
+    const baseList = memoryPostsCache && memoryPostsCache.length > 0 ? memoryPostsCache : getLocalPosts();
     let updatedPoll: PostPoll | null = null;
 
-    const updated = local.map(p => {
-      if (p.postId === postId && p.poll) {
-        const poll = p.poll;
-        let newTotal = poll.totalVotes;
-        
-        const newOptions = poll.options.map(opt => {
-          let count = opt.votesCount;
-          if (opt.id === optionId) {
-            count += 1;
-          }
-          if (previousVote && opt.id === previousVote) {
-            count = Math.max(0, count - 1);
-          }
-          return { ...opt, votesCount: count };
-        });
-
-        if (!previousVote) {
-          newTotal += 1;
+    const computeUpdatedPoll = (poll: PostPoll): PostPoll => {
+      let newTotal = poll.totalVotes || 0;
+      const newOptions = poll.options.map(opt => {
+        let count = opt.votesCount || 0;
+        if (opt.id === optionId) {
+          count += 1;
         }
+        if (previousVote && opt.id === previousVote) {
+          count = Math.max(0, count - 1);
+        }
+        return { ...opt, votesCount: count };
+      });
 
-        const newVoters = { ...(poll.voters || {}), [uid]: optionId };
-        updatedPoll = {
-          ...poll,
-          options: newOptions,
-          totalVotes: newTotal,
-          voters: newVoters
-        };
+      if (!previousVote) {
+        newTotal += 1;
+      }
 
+      return {
+        ...poll,
+        options: newOptions,
+        totalVotes: newTotal,
+        voters: { ...(poll.voters || {}), [uid]: optionId }
+      };
+    };
+
+    const updated = baseList.map(p => {
+      if (p.postId === postId && (p.poll || fallbackPoll)) {
+        updatedPoll = computeUpdatedPoll((p.poll || fallbackPoll)!);
         return { ...p, poll: updatedPoll };
       }
       return p;
     });
 
+    if (!updatedPoll && fallbackPoll) {
+      updatedPoll = computeUpdatedPoll(fallbackPoll);
+    }
+
     saveLocalPosts(updated);
     memoryPostsCache = updated;
 
-    try {
-      if (updatedPoll) {
-        const postRef = doc(db, 'posts', postId);
-        await updateDoc(postRef, { poll: updatedPoll });
-      }
-    } catch (err) {
-      console.warn('Firestore poll vote sync failed:', err);
+    if (updatedPoll) {
+      const pollToSync = updatedPoll;
+      void Promise.allSettled([
+        updateDoc(doc(db, 'posts', postId), { poll: pollToSync }).catch((err) => {
+          console.warn('Firestore poll vote sync failed:', err);
+        }),
+        this.persistUserReactionsToCloud(uid)
+      ]);
     }
 
     return updatedPoll;
   },
 
-  // Fetch comments for a post
-  async getComments(postId: string): Promise<PostComment[]> {
+  // Synchronous cached comments lookup
+  getCachedComments(postId: string): PostComment[] {
     if (memoryCommentsCache.has(postId)) {
       return memoryCommentsCache.get(postId)!;
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(`si_p_comments_${postId}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as PostComment[];
+          if (Array.isArray(parsed)) {
+            memoryCommentsCache.set(postId, parsed);
+            return parsed;
+          }
+        }
+      } catch {}
+    }
+    return [];
+  },
+
+  // Fetch comments for a post
+  async getComments(postId: string): Promise<PostComment[]> {
+    const cached = this.getCachedComments(postId);
+    if (cached.length > 0) {
+      return cached;
     }
 
     try {
@@ -1391,24 +1459,17 @@ export const postService = {
         const comments = snap.docs.map(d => d.data() as PostComment);
         comments.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
         memoryCommentsCache.set(postId, comments);
+        try {
+          localStorage.setItem(`si_p_comments_${postId}`, JSON.stringify(comments));
+        } catch {}
         return comments;
-      }
-    } catch {}
-
-    // Local comments fallback
-    try {
-      const raw = localStorage.getItem(`si_p_comments_${postId}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        memoryCommentsCache.set(postId, parsed);
-        return parsed;
       }
     } catch {}
 
     return [];
   },
 
-  // Add comment to a post
+  // Add comment to a post (0ms local cache update + parallel background cloud sync)
   async addComment(postId: string, commentData: {
     uid: string;
     username: string;
@@ -1432,7 +1493,7 @@ export const postService = {
     };
 
     // 1. Update comments in memory & localStorage
-    const current = memoryCommentsCache.get(postId) || [];
+    const current = this.getCachedComments(postId);
     const updated = [newComment, ...current];
     memoryCommentsCache.set(postId, updated);
     try {
@@ -1440,50 +1501,50 @@ export const postService = {
     } catch {}
 
     // 2. Increment post commentsCount
-    const localPosts = getLocalPosts();
+    const localPosts = memoryPostsCache && memoryPostsCache.length > 0 ? memoryPostsCache : getLocalPosts();
     const updatedPosts = localPosts.map(p => {
       if (p.postId === postId) {
-        return { ...p, commentsCount: p.commentsCount + 1 };
+        return { ...p, commentsCount: (p.commentsCount || 0) + 1 };
       }
       return p;
     });
     saveLocalPosts(updatedPosts);
     memoryPostsCache = updatedPosts;
 
-    try {
-      await setDoc(doc(db, 'posts', postId, 'comments', commentId), newComment);
-      await updateDoc(doc(db, 'posts', postId), { commentsCount: increment(1) });
-    } catch (err) {
+    void Promise.allSettled([
+      setDoc(doc(db, 'posts', postId, 'comments', commentId), newComment),
+      updateDoc(doc(db, 'posts', postId), { commentsCount: increment(1) })
+    ]).catch((err) => {
       console.warn('Firestore post comment sync failed:', err);
-    }
+    });
 
     return newComment;
   },
 
-  // Delete a post comment
-  async deleteComment(postId: string, commentId: string, uid: string): Promise<void> {
-    const current = memoryCommentsCache.get(postId) || [];
+  // Delete a post comment (0ms local cache update + parallel background cloud sync)
+  async deleteComment(postId: string, commentId: string, _uid: string): Promise<void> {
+    const current = this.getCachedComments(postId);
     const updated = current.filter(c => c.commentId !== commentId);
     memoryCommentsCache.set(postId, updated);
     try {
       localStorage.setItem(`si_p_comments_${postId}`, JSON.stringify(updated));
     } catch {}
 
-    const localPosts = getLocalPosts();
+    const localPosts = memoryPostsCache && memoryPostsCache.length > 0 ? memoryPostsCache : getLocalPosts();
     const updatedPosts = localPosts.map(p => {
       if (p.postId === postId) {
-        return { ...p, commentsCount: Math.max(0, p.commentsCount - 1) };
+        return { ...p, commentsCount: Math.max(0, (p.commentsCount || 0) - 1) };
       }
       return p;
     });
     saveLocalPosts(updatedPosts);
     memoryPostsCache = updatedPosts;
 
-    try {
-      await deleteDoc(doc(db, 'posts', postId, 'comments', commentId));
-      await updateDoc(doc(db, 'posts', postId), { commentsCount: increment(-1) });
-    } catch (err) {
+    void Promise.allSettled([
+      deleteDoc(doc(db, 'posts', postId, 'comments', commentId)),
+      updateDoc(doc(db, 'posts', postId), { commentsCount: increment(-1) })
+    ]).catch((err) => {
       console.warn('Firestore delete comment sync failed:', err);
-    }
+    });
   }
 };

@@ -363,7 +363,7 @@ export const MobileMenu: React.FC = () => {
 
   const isAdmin = currentUserProfile.role === 'admin';
   const isVerified = Boolean(currentUserProfile.isVerified || currentUserProfile.verified);
-  const subscribersCount = currentUserProfile.followersCount || 0;
+  const followersCount = currentUserProfile.followersCount || 0;
   const videosCount = currentUserProfile.videosCount || 0;
 
   // --------------------------------------------------------------------------
@@ -451,7 +451,7 @@ export const MobileMenu: React.FC = () => {
               </div>
 
               <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-1">
-                {subscribersCount.toLocaleString()} {isHindi ? 'सब्सक्राइबर्स' : 'subscribers'}
+                {followersCount.toLocaleString()} {isHindi ? 'फ़ॉलोअर्स' : 'followers'}
                 <span aria-hidden="true" className="mx-1.5">·</span>
                 {videosCount.toLocaleString()} {isHindi ? 'वीडियो' : 'videos'}
                 {isAdmin && (

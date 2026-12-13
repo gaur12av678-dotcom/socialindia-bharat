@@ -15,6 +15,7 @@ import {
 import { auth } from '../firebase';
 import { userService } from './userService';
 import { User, PrivateUserInfo } from '../types';
+import { markOnboardingPending } from '../utils/creatorEncouragement';
 
 // Map simple username to a system-safe email fallback
 export function usernameToEmail(username: string): string {
@@ -109,7 +110,9 @@ export const authService = {
         emailVerified: false,
         role: 'user',
         newsletter: true,
+        onboardingCompleted: false,
       });
+      markOnboardingPending(uid);
 
       // 4. Create default private info while authenticated
       const privateInfo: PrivateUserInfo = {
@@ -146,6 +149,7 @@ export const authService = {
         walletBalance: 0,
         status: 'active',
         newsletter: true,
+        onboardingCompleted: false,
         gender: 'Male',
         country: 'Not selected',
         createdAt: new Date().toISOString(),
@@ -368,11 +372,13 @@ export const authService = {
   },
 
   // Sync or create user profile for Google user
-  async syncGoogleUserProfile(fbUser: FirebaseUser): Promise<{ userProfile: User; emailVerified: boolean }> {
+  async syncGoogleUserProfile(fbUser: FirebaseUser): Promise<{ userProfile: User; emailVerified: boolean; isNewUser: boolean }> {
     const uid = fbUser.uid;
     let userProfile = await userService.getUserProfile(uid);
+    let isNewUser = false;
 
     if (!userProfile) {
+      isNewUser = true;
       let baseUsername = (fbUser.email?.split('@')[0] || fbUser.displayName || 'user')
         .toLowerCase()
         .replace(/[^a-z0-9_]/g, '_')
@@ -398,7 +404,9 @@ export const authService = {
         emailVerified: !!fbUser.emailVerified,
         role: 'user',
         newsletter: true,
+        onboardingCompleted: false,
       });
+      markOnboardingPending(uid);
 
       const privateInfo: PrivateUserInfo = {
         email,
@@ -427,11 +435,11 @@ export const authService = {
     }
 
     await userService.ensureDefaultSubscription(uid);
-    return { userProfile, emailVerified: !!fbUser.emailVerified };
+    return { userProfile, emailVerified: !!fbUser.emailVerified, isNewUser };
   },
 
   // Sign in / Sign up with Google OAuth
-  async signInWithGoogle(loginHint?: string): Promise<{ userProfile: User; emailVerified: boolean }> {
+  async signInWithGoogle(loginHint?: string): Promise<{ userProfile: User; emailVerified: boolean; isNewUser: boolean }> {
     const androidBridge =
       typeof window !== 'undefined' ? (window as any).SocialIndiaAndroid : null;
 
@@ -512,7 +520,7 @@ export const authService = {
   },
 
   // Check if returning from Google OAuth redirect flow
-  async checkRedirectResult(): Promise<{ userProfile: User; emailVerified: boolean } | null> {
+  async checkRedirectResult(): Promise<{ userProfile: User; emailVerified: boolean; isNewUser: boolean } | null> {
     try {
       const result = await getRedirectResult(auth);
       if (result && result.user) {

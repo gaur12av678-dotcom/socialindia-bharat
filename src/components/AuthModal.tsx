@@ -5,6 +5,8 @@ import { accountService } from '../services/accountService';
 import { SocialIndiaLogo } from './SocialIndiaLogo';
 import { X, Lock, User as UserIcon, Mail, AlertCircle, CheckCircle2, RotateCw, Loader2 } from 'lucide-react';
 import { useTranslation } from '../i18n';
+import { useRouter } from '../hooks/useRouter';
+import { needsUserOnboarding } from '../utils/creatorEncouragement';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -14,6 +16,7 @@ interface AuthModalProps {
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess }) => {
   const { addToast, refreshProfile } = useApp();
+  const { navigate } = useRouter();
   const { t, isHindi } = useTranslation();
   const [isLogin, setIsLogin] = useState(true);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -78,7 +81,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
         addToast(isHindi ? 'सोशलइंडिया में आपका स्वागत है!' : 'Welcome back to SocialIndia!', 'success');
         onClose();
         void refreshProfile();
-        if (onSuccess) onSuccess();
+        if (needsUserOnboarding(userProfile)) {
+          navigate('onboarding');
+        } else if (onSuccess) {
+          onSuccess();
+        }
       } else {
         await accountService.preserveCurrentSession();
         await authService.register(
@@ -125,13 +132,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
     setGoogleLoading(true);
     try {
       await accountService.preserveCurrentSession();
-      const { userProfile } = await authService.signInWithGoogle();
+      const { userProfile, isNewUser } = await authService.signInWithGoogle();
       accountService.saveAccount(userProfile, undefined, 'google');
       await accountService.snapshotAuthSession();
       addToast(isHindi ? `स्वागत है, ${userProfile.displayName || userProfile.username}!` : `Welcome to SocialIndia, ${userProfile.displayName || userProfile.username}!`, 'success');
       onClose();
       void refreshProfile();
-      if (onSuccess) onSuccess();
+      if (isNewUser || needsUserOnboarding(userProfile)) {
+        navigate('onboarding');
+      } else if (onSuccess) {
+        onSuccess();
+      }
     } catch (err: any) {
       if (err.code !== 'auth/popup-closed-by-user') {
         setErrorMsg(err.message || 'Google sign-in could not be completed.');
@@ -154,7 +165,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
         addToast(isHindi ? 'ईमेल सफलतापूर्वक सत्यापित हुआ!' : '🎉 Email verified successfully! Welcome to SocialIndia.', 'success');
         onClose();
         void refreshProfile();
-        if (onSuccess) onSuccess();
+        if (needsUserOnboarding(userProfile)) {
+          navigate('onboarding');
+        } else if (onSuccess) {
+          onSuccess();
+        }
         return;
       }
       const verified = await authService.checkEmailVerified();
