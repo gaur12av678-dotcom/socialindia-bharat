@@ -166,17 +166,17 @@ export const WelcomePage: React.FC = () => {
         </button>
       </div>
 
-      {/* MOBILE / COMPACT PORTRAIT VIEW (< lg): Matches Reference Layout */}
-      <main className="relative z-10 flex-1 flex flex-col justify-between lg:hidden w-full max-w-lg mx-auto px-4 pb-5 pt-1">
+      {/* MOBILE / COMPACT PORTRAIT VIEW (< md): Matches Reference Layout */}
+      <main className="relative z-10 flex-1 flex flex-col justify-center gap-6 sm:gap-8 md:hidden w-full max-w-[440px] mx-auto px-4 pb-6 pt-1">
         {/* Top Organic Bento Collage */}
-        <div className="w-full pt-0.5 pb-3">
+        <div className="w-full">
           <WelcomeCollage variant="mobile" />
         </div>
 
         {/* Bottom Brand Lockup + Hero Copy + CTA + Legal */}
-        <div className="w-full flex flex-col items-center text-center pt-1 pb-1">
+        <div className="w-full flex flex-col items-center text-center">
           {/* SocialIndia Play Emblem + Wordmark */}
-          <div className="flex items-center justify-center gap-3 mb-3 select-none">
+          <div className="flex items-center justify-center gap-3 mb-3.5 select-none">
             <WelcomePlayMark className="w-12 h-12 sm:w-14 sm:h-14" />
             <span className="text-[30px] sm:text-[32px] font-extrabold tracking-tight leading-none flex items-center">
               <span className="text-[#0f172a] dark:text-white">Social</span>
@@ -185,12 +185,12 @@ export const WelcomePage: React.FC = () => {
           </div>
 
           {/* Headline */}
-          <h1 className="text-[28px] sm:text-[34px] font-extrabold tracking-tight text-[#0f172a] dark:text-white leading-[1.14]">
+          <h1 className="text-[29px] sm:text-[34px] font-extrabold tracking-tight text-[#0f172a] dark:text-white leading-[1.14]">
             {isHindi ? 'बाहर निकलें. जुड़ें.' : 'Get Out. Get Social.'}
           </h1>
 
           {/* Subtitle */}
-          <p className="mt-2 text-[14.5px] sm:text-base font-medium text-slate-600 dark:text-slate-300 leading-snug max-w-[340px]">
+          <p className="mt-2 text-[14.5px] sm:text-base font-medium text-slate-600 dark:text-slate-300 leading-snug max-w-[360px]">
             {isHindi
               ? 'खोजें. जुड़ें. साझा करें. एक साथ भारत को जानें।'
               : 'Explore. Connect. Share. Discover India Together.'}
@@ -209,7 +209,7 @@ export const WelcomePage: React.FC = () => {
           </div>
 
           {/* Legal Notice */}
-          <p className="mt-4 text-[12px] sm:text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-400 max-w-[300px]">
+          <p className="mt-4 text-[12px] sm:text-[12.5px] leading-relaxed text-slate-600 dark:text-slate-400 max-w-[330px]">
             {isHindi ? (
               <>
                 जारी रखकर, आप हमारी{' '}
@@ -255,23 +255,23 @@ export const WelcomePage: React.FC = () => {
         </div>
       </main>
 
-      {/* DESKTOP / WEB SPLIT VIEW (>= lg): Full-Viewport Editorial Split */}
-      <main className="relative z-10 hidden lg:grid lg:grid-cols-12 lg:items-center lg:gap-12 xl:gap-16 flex-1 w-full max-w-7xl mx-auto px-8 xl:px-12 pb-10 pt-2">
+      {/* DESKTOP / WEB / TABLET SPLIT VIEW (>= md): Centered Full-Viewport Editorial Split */}
+      <main className="relative z-10 hidden md:grid md:grid-cols-12 md:items-center md:content-center md:gap-8 lg:gap-12 xl:gap-16 flex-1 w-full max-w-7xl mx-auto px-6 lg:px-10 xl:px-12 pb-10 pt-2">
         {/* Left Column: Brand Lockup, Hero Statement, CTA & Legal */}
-        <div className="lg:col-span-5 flex flex-col items-start text-left">
-          <div className="flex items-center gap-3.5 mb-7 select-none">
-            <WelcomePlayMark className="w-14 h-14" />
-            <span className="text-[36px] font-extrabold tracking-tight leading-none flex items-center">
+        <div className="md:col-span-5 flex flex-col items-start text-left">
+          <div className="flex items-center gap-3 lg:gap-3.5 mb-5 lg:mb-7 select-none">
+            <WelcomePlayMark className="w-12 h-12 lg:w-14 lg:h-14" />
+            <span className="text-[30px] lg:text-[36px] font-extrabold tracking-tight leading-none flex items-center">
               <span className="text-[#0f172a] dark:text-white">Social</span>
               <span className="text-[#2563eb] dark:text-[#3b82f6]">India</span>
             </span>
           </div>
 
-          <h1 className="text-[48px] xl:text-[54px] font-extrabold tracking-tight text-[#0f172a] dark:text-white leading-[1.08]">
+          <h1 className="text-[38px] lg:text-[48px] xl:text-[54px] font-extrabold tracking-tight text-[#0f172a] dark:text-white leading-[1.08]">
             {isHindi ? 'बाहर निकलें. जुड़ें.' : 'Get Out. Get Social.'}
           </h1>
 
-          <p className="mt-4 text-lg font-medium text-slate-600 dark:text-slate-300 leading-relaxed max-w-md">
+          <p className="mt-3.5 lg:mt-4 text-base lg:text-lg font-medium text-slate-600 dark:text-slate-300 leading-relaxed max-w-md">
             {isHindi
               ? 'खोजें. जुड़ें. साझा करें. एक साथ भारत को जानें — वीडियो, क्लिप्स और कम्युनिटी पोस्ट देखने के लिए साइन इन करें।'
               : 'Explore. Connect. Share. Discover India Together. Sign in to watch videos, short clips, and follow your favorite creators.'}
@@ -345,7 +345,7 @@ export const WelcomePage: React.FC = () => {
         </div>
 
         {/* Right Column: Editorial Bento Collage Showcase */}
-        <div className="lg:col-span-7 flex items-center justify-center">
+        <div className="md:col-span-7 flex items-center justify-center">
           <div className="w-full max-w-[660px]">
             <WelcomeCollage variant="desktop" />
           </div>

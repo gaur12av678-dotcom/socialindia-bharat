@@ -198,8 +198,26 @@
       })();
     </script>
   </head>
-  <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased font-['Plus_Jakarta_Sans',sans-serif]">
-    <div id="root"></div>
+  <body class="bg-[#ffffff] dark:bg-[#0f0f0f] text-slate-900 dark:text-slate-100 antialiased font-['Plus_Jakarta_Sans',sans-serif]">
+    <div id="root">
+      <style>
+        #si-boot-splash{min-height:100dvh;width:100%;display:flex;align-items:center;justify-content:center;background:#ffffff;color:#0f0f0f;font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif}
+        html.dark #si-boot-splash{background:#0f0f0f;color:#f1f1f1}
+        #si-boot-lockup{display:flex;align-items:center;gap:10px;user-select:none}
+        #si-boot-word{font-size:26px;font-weight:800;letter-spacing:-0.025em;line-height:1;display:flex;align-items:center}
+        #si-boot-india{color:#235de5}
+        html.dark #si-boot-india{color:#3ea6ff}
+      </style>
+      <div id="si-boot-splash" aria-label="Loading SocialIndia">
+        <div id="si-boot-lockup">
+          <svg width="42" height="42" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="60" height="60" rx="16" fill="#235DE5"/>
+            <path d="M25.5 21.2c0-1.65 1.8-2.67 3.22-1.82l16.95 10.14a2.12 2.12 0 0 1 0 3.64L28.72 43.3c-1.42.85-3.22-.17-3.22-1.82V21.2Z" fill="#ffffff"/>
+          </svg>
+          <span id="si-boot-word"><span>Social</span><span id="si-boot-india">India</span></span>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp"
+    android:height="72dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <!-- Rounded royal-blue app emblem -->
+    <path
+        android:fillColor="#235DE5"
+        android:pathData="M18,2 L46,2 A16,16 0 0,1 62,18 L62,46 A16,16 0 0,1 46,62 L18,62 A16,16 0 0,1 2,46 L2,18 A16,16 0 0,1 18,2 Z" />
+    <!-- Crisp white play triangle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M25.5,21.2c0,-1.65 1.8,-2.67 3.22,-1.82l16.95,10.14c1.38,0.82 1.38,2.82 0,3.64L28.72,43.3c-1.42,0.85 -3.22,-0.17 -3.22,-1.82z" />
+</vector>

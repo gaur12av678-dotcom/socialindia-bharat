@@ -283,6 +283,19 @@ function MainAppContent() {
   const { route, navigate } = useRouter();
   const { currentUser, currentUserProfile, loading: appLoading } = useApp();
 
+  // Notify native Android WebView wrapper as soon as the first ready screen (Welcome or authenticated view) is painted
+  useEffect(() => {
+    const waitingForStoredSession = !currentUser?.uid && appLoading && Boolean(getStoredActiveUid()) && route.path !== 'welcome';
+    if (waitingForStoredSession) return;
+    try {
+      requestAnimationFrame(() => {
+        try {
+          (window as any).SocialIndiaAndroid?.notifyAppReady?.();
+        } catch {}
+      });
+    } catch {}
+  }, [appLoading, currentUser?.uid, route.path]);
+
   // YouTube-style offline launch: open Downloads directly only when signed in and starting offline on Home
   useEffect(() => {
     const hasSignedInUser = Boolean(currentUser?.uid || getStoredActiveUid());

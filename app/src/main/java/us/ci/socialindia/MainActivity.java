@@ -109,6 +109,9 @@ public class MainActivity extends AppCompatActivity {
     private FrameLayout fullscreenContainer;
     private ViewGroup layoutError;
     private Button btnRetry;
+    private View launchSplashOverlay;
+    private volatile boolean isInitialLaunchFinished = false;
+    private final Runnable dismissLaunchOverlayFallback = this::dismissInitialLaunchOverlay;
 
     // Fullscreen video playback state
     private View customView;
@@ -247,6 +250,13 @@ public class MainActivity extends AppCompatActivity {
         fullscreenContainer = findViewById(R.id.fullscreenContainer);
         layoutError = findViewById(R.id.layoutError);
         btnRetry = findViewById(R.id.btnRetry);
+        launchSplashOverlay = findViewById(R.id.launchSplashOverlay);
+        if (progressBar != null) {
+            progressBar.setVisibility(View.GONE);
+        }
+        if (launchSplashOverlay != null) {
+            launchSplashOverlay.postDelayed(dismissLaunchOverlayFallback, 6000);
+        }
 
         // Configure Swipe to Refresh (disabled by default; SPA controls pull-to-refresh)
         swipeRefreshLayout.setColorSchemeColors(ContextCompat.getColor(this, R.color.primary));
@@ -310,6 +320,7 @@ public class MainActivity extends AppCompatActivity {
 
     @SuppressLint("SetJavaScriptEnabled")
     private void setupWebView() {
+        webView.setBackgroundColor(ContextCompat.getColor(this, R.color.surface_bg));
         WebSettings webSettings = webView.getSettings();
 
         // Core Capabilities
@@ -429,7 +440,39 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void dismissInitialLaunchOverlay() {
+        if (isInitialLaunchFinished) return;
+        isInitialLaunchFinished = true;
+        if (launchSplashOverlay == null) return;
+        launchSplashOverlay.removeCallbacks(dismissLaunchOverlayFallback);
+        if (launchSplashOverlay.getVisibility() != View.VISIBLE) {
+            launchSplashOverlay.setVisibility(View.GONE);
+            return;
+        }
+        launchSplashOverlay.animate()
+                .alpha(0f)
+                .setDuration(180)
+                .withEndAction(() -> {
+                    if (launchSplashOverlay != null) {
+                        launchSplashOverlay.setVisibility(View.GONE);
+                        launchSplashOverlay.setAlpha(1f);
+                    }
+                })
+                .start();
+    }
+
+    private void dismissInitialLaunchOverlayImmediate() {
+        isInitialLaunchFinished = true;
+        if (launchSplashOverlay != null) {
+            launchSplashOverlay.removeCallbacks(dismissLaunchOverlayFallback);
+            launchSplashOverlay.animate().cancel();
+            launchSplashOverlay.setVisibility(View.GONE);
+            launchSplashOverlay.setAlpha(1f);
+        }
+    }
+
     private void showErrorView() {
+        dismissInitialLaunchOverlayImmediate();
         swipeRefreshLayout.setVisibility(View.GONE);
         layoutError.setVisibility(View.VISIBLE);
     }
@@ -694,6 +737,11 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void exitLandscapeFullscreen() {
             runOnUiThread(() -> exitImmersiveLandscape());
+        }
+
+        @JavascriptInterface
+        public void notifyAppReady() {
+            runOnUiThread(MainActivity.this::dismissInitialLaunchOverlay);
         }
     }
 
@@ -1411,7 +1459,11 @@ public class MainActivity extends AppCompatActivity {
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             super.onPageStarted(view, url, favicon);
             isPageLoaded = false;
-            progressBar.setVisibility(View.VISIBLE);
+            if (isInitialLaunchFinished) {
+                progressBar.setVisibility(View.VISIBLE);
+            } else {
+                progressBar.setVisibility(View.GONE);
+            }
         }
 
         @Override
@@ -1422,6 +1474,9 @@ public class MainActivity extends AppCompatActivity {
             swipeRefreshLayout.setRefreshing(false);
             if (url != null && !url.startsWith("chrome-error://")) {
                 hideErrorView();
+                if (!isInitialLaunchFinished) {
+                    view.postDelayed(MainActivity.this::dismissInitialLaunchOverlay, 400);
+                }
             }
             CookieManager.getInstance().flush();
             flushPendingAuthResult();
@@ -1493,7 +1548,7 @@ public class MainActivity extends AppCompatActivity {
         @Override
         public void onProgressChanged(WebView view, int newProgress) {
             super.onProgressChanged(view, newProgress);
-            if (newProgress < 100) {
+            if (newProgress < 100 && isInitialLaunchFinished) {
                 progressBar.setVisibility(View.VISIBLE);
                 progressBar.setProgress(newProgress);
             } else {
@@ -1658,6 +1713,9 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (launchSplashOverlay != null) {
+            launchSplashOverlay.removeCallbacks(dismissLaunchOverlayFallback);
+        }
         backgroundExecutor.shutdownNow();
         if (networkCallback != null) {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
