@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Video } from '../types';
 import {
@@ -20,6 +21,7 @@ import { isUserVerified } from '../utils/userUtils';
 import { getAndroidBridge, isAndroidApkWebView } from '../utils/mediaDownloadShare';
 import { 
   Play, 
+  PlayCircle,
   Pause, 
   Volume2, 
   VolumeX, 
@@ -45,6 +47,7 @@ import {
   X as XIcon,
   Copy,
   Sliders,
+  Gauge,
   Sparkles,
   Sun,
   Flag,
@@ -1051,13 +1054,41 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [hoverPercent, setHoverPercent] = useState<number>(0);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
-  const [isCaptionsOn, setIsCaptionsOn] = useState(false);
+  const [isCaptionsOn, setIsCaptionsOn] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('socialindia_captions') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [isSavedWatchLater, setIsSavedWatchLater] = useState(false);
   const [showPlayerMenu, setShowPlayerMenu] = useState(false);
   const [playerMenuAnchor, setPlayerMenuAnchor] = useState<'top' | 'bottom'>('top');
   const [playerSubMenu, setPlayerSubMenu] = useState<'main' | 'speed' | 'quality' | 'ambient'>('main');
   const [isLooping, setIsLooping] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+
+  const toggleAutoplaySetting = () => {
+    setIsAutoplay((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('socialindia_autoplay', String(next));
+        window.dispatchEvent(new CustomEvent('socialindia:autoplay-change', { detail: { enabled: next } }));
+      } catch {}
+      return next;
+    });
+  };
+
+  const toggleCaptionsSetting = () => {
+    setIsCaptionsOn((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('socialindia_captions', String(next));
+        window.dispatchEvent(new CustomEvent('socialindia:captions-change', { detail: { enabled: next } }));
+      } catch {}
+      return next;
+    });
+  };
 
   const toggleLoop = () => {
     setIsLooping(prev => {
@@ -1086,6 +1117,37 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   useEffect(() => {
     showPlayerMenuRef.current = showPlayerMenu;
   }, [showPlayerMenu]);
+
+  useEffect(() => {
+    const onAutoplayChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ enabled?: boolean }>).detail;
+      if (typeof detail?.enabled === 'boolean') setIsAutoplay(detail.enabled);
+    };
+    const onCaptionsChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ enabled?: boolean }>).detail;
+      if (typeof detail?.enabled === 'boolean') setIsCaptionsOn(detail.enabled);
+    };
+    window.addEventListener('socialindia:autoplay-change', onAutoplayChange);
+    window.addEventListener('socialindia:captions-change', onCaptionsChange);
+    return () => {
+      window.removeEventListener('socialindia:autoplay-change', onAutoplayChange);
+      window.removeEventListener('socialindia:captions-change', onCaptionsChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showPlayerMenu || !isMobileViewport || isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowPlayerMenu(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showPlayerMenu, isMobileViewport, isFullscreen]);
 
   useEffect(() => {
     isTimelineHoveredRef.current = isTimelineHovered;
@@ -2450,9 +2512,9 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
   const controlsVisible =
     (showControls || !isPlaying || isDraggingTimeline || showPlayerMenu) &&
-    isMediaReady &&
     !isScreenLocked &&
-    !activePlayerAd;
+    !activePlayerAd &&
+    !mediaError;
   controlsVisibleRef.current = controlsVisible;
 
   const displayedTimelineTime = dragPreviewTime !== null ? dragPreviewTime : currentTime;
@@ -3230,10 +3292,10 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           lastTouchInputTimeRef.current = Date.now();
           keepControlsVisible(3600);
         }}
-        className={`absolute top-0 inset-x-0 z-30 p-2.5 sm:p-4 ${
+        className={`absolute top-0 inset-x-0 z-[42] p-2.5 sm:p-4 ${
           effectiveAmbientMode
-            ? 'bg-[linear-gradient(to_bottom,rgba(0,0,0,0.7),transparent)] backdrop-blur-[2px]'
-            : 'bg-[linear-gradient(to_bottom,rgba(0,0,0,0.7),transparent)]'
+            ? 'bg-[linear-gradient(to_bottom,rgba(0,0,0,0.78),rgba(0,0,0,0.28),transparent)] backdrop-blur-[2px]'
+            : 'bg-[linear-gradient(to_bottom,rgba(0,0,0,0.78),rgba(0,0,0,0.28),transparent)]'
         } flex items-center justify-between transition-opacity duration-200 ease-out ${
           controlsVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
@@ -3254,10 +3316,11 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 navigate('home');
               }
             }}
-            className="p-1.5 text-white hover:bg-white/20 rounded-full transition-colors cursor-pointer shrink-0 min-w-[36px] min-h-[36px] flex items-center justify-center"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-full bg-black/45 sm:bg-black/35 hover:bg-black/70 active:scale-95 text-white border border-white/15 backdrop-blur-[2px] shadow-[0_2px_8px_rgba(0,0,0,0.5)] transition-all cursor-pointer shrink-0 flex items-center justify-center"
             title={isHindi ? "पीछे जाएं / मिनिमाइज़" : "Back / Minimize"}
+            aria-label={isHindi ? "पीछे जाएं / मिनिमाइज़" : "Back / Minimize"}
           >
-            <ChevronDown className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.5]" />
+            <ChevronDown className="w-5 h-5 sm:w-5 sm:h-5 stroke-[2.5] drop-shadow" />
           </button>
 
           <UserAvatar
@@ -3271,7 +3334,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             }}
             className="hidden sm:flex w-8 h-8 cursor-pointer border border-white/20 shadow-xs hover:scale-105 transition-transform shrink-0 text-xs"
           />
-          <div className="min-w-0">
+          <div className={`min-w-0 ${isFullscreen ? 'block' : 'hidden sm:block'}`}>
             <h3 className="text-xs sm:text-sm font-extrabold text-white truncate max-w-[170px] sm:max-w-md drop-shadow-md">
               {video.title}
             </h3>
@@ -3297,20 +3360,16 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           </div>
         </div>
 
-        {/* Right: Autoplay Toggle & Captions CC */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 relative">
+        {/* Right: Desktop Autoplay Toggle & Mobile Settings Gear */}
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0 relative">
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               keepControlsVisible(3600);
-              setIsAutoplay(prev => {
-                const next = !prev;
-                try { localStorage.setItem('socialindia_autoplay', String(next)); } catch {}
-                return next;
-              });
+              toggleAutoplaySetting();
             }}
-            className="flex items-center gap-1.5 p-1.5 hover:bg-white/10 rounded-full cursor-pointer transition-transform active:scale-95"
+            className="hidden sm:flex items-center gap-1.5 p-1.5 hover:bg-white/10 rounded-full cursor-pointer transition-transform active:scale-95"
             title={isAutoplay ? (isHindi ? "ऑटो-प्ले चालू है" : "Autoplay: ON") : (isHindi ? "ऑटो-प्ले बंद है" : "Autoplay: OFF")}
             aria-label={isAutoplay ? "Autoplay ON" : "Autoplay OFF"}
             aria-pressed={isAutoplay}
@@ -3327,24 +3386,23 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              keepControlsVisible(3600);
-              setIsCaptionsOn(!isCaptionsOn);
+              clearControlsHideTimer();
+              setPlayerMenuAnchor('top');
+              setShowPlayerMenu(!showPlayerMenu);
+              setPlayerSubMenu('main');
             }}
-            className={`sm:hidden px-2 py-1 rounded text-[10px] font-black border transition-colors cursor-pointer ${
-              isCaptionsOn
-                ? 'bg-white text-black border-white shadow-xs'
-                : 'border-white/50 text-white/80 hover:border-white hover:text-white'
-            }`}
-            title="Subtitles / CC"
+            className="sm:hidden w-10 h-10 rounded-full bg-black/45 hover:bg-black/70 active:scale-95 text-white border border-white/15 backdrop-blur-[2px] shadow-[0_2px_8px_rgba(0,0,0,0.5)] transition-all cursor-pointer flex items-center justify-center"
+            title={isHindi ? 'सेटिंग्स' : 'Settings'}
+            aria-label="Playback Settings"
           >
-            CC
+            <Settings className="w-5 h-5 drop-shadow" />
           </button>
         </div>
       </div>
 
       {/* CENTER CONTROLS TRIO (YouTube Mobile Style — Smooth opacity fade, zero scale pop) */}
       <div
-        className={`absolute inset-0 z-[40] flex items-center justify-center gap-4 sm:gap-10 pointer-events-none transition-opacity duration-200 ease-out ${
+        className={`absolute inset-0 z-[38] flex items-center justify-center gap-6 sm:gap-10 pointer-events-none transition-opacity duration-200 ease-out ${
           controlsVisible && !isBuffering ? 'opacity-100' : 'opacity-0'
         }`}
       >
@@ -3353,17 +3411,27 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
-            skipSeconds(-10);
-            triggerFeedback('left', 10);
+            if (hasPreviousVideo && onPreviousVideo) {
+              onPreviousVideo();
+            } else {
+              skipSeconds(-10);
+              triggerFeedback('left', 10);
+            }
             keepControlsVisible(3600);
           }}
-          className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/55 hover:bg-black/75 text-white flex items-center justify-center border border-white/25 sm:backdrop-blur-sm shadow-lg active:scale-95 transition-transform cursor-pointer ${
+          className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/35 sm:bg-black/55 hover:bg-black/75 text-white flex items-center justify-center border border-white/15 sm:border-white/25 sm:backdrop-blur-sm shadow-lg active:scale-95 transition-transform cursor-pointer ${
             controlsVisible && !isBuffering ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
-          title="Rewind 10 seconds"
+          title={hasPreviousVideo ? "Previous Video" : "Rewind 10 seconds"}
         >
-          <RotateCcw className="w-5 h-5 sm:w-6 sm:h-6" />
-          <span className="absolute bottom-1 text-[8px] font-black leading-none">10</span>
+          {hasPreviousVideo ? (
+            <SkipBack className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
+          ) : (
+            <>
+              <RotateCcw className="w-5 h-5 sm:w-6 sm:h-6" />
+              <span className="absolute bottom-1 text-[8px] font-black leading-none">10</span>
+            </>
+          )}
         </button>
 
         <button
@@ -3374,7 +3442,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             togglePlay();
             keepControlsVisible(3600);
           }}
-          className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/65 hover:bg-black/80 text-white flex items-center justify-center shadow-2xl border border-white/30 sm:backdrop-blur-sm active:scale-95 transition-transform cursor-pointer ${
+          className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/45 sm:bg-black/65 hover:bg-black/80 text-white flex items-center justify-center shadow-2xl border border-white/20 sm:border-white/30 sm:backdrop-blur-sm active:scale-95 transition-transform cursor-pointer ${
             controlsVisible && !isBuffering ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
           title={isPlaying ? "Pause" : "Play"}
@@ -3391,17 +3459,27 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
-            skipSeconds(10);
-            triggerFeedback('right', 10);
+            if (hasNextVideo && onNextVideo) {
+              onNextVideo();
+            } else {
+              skipSeconds(10);
+              triggerFeedback('right', 10);
+            }
             keepControlsVisible(3600);
           }}
-          className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/55 hover:bg-black/75 text-white flex items-center justify-center border border-white/25 sm:backdrop-blur-sm shadow-lg active:scale-95 transition-transform cursor-pointer ${
+          className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/35 sm:bg-black/55 hover:bg-black/75 text-white flex items-center justify-center border border-white/15 sm:border-white/25 sm:backdrop-blur-sm shadow-lg active:scale-95 transition-transform cursor-pointer ${
             controlsVisible && !isBuffering ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
-          title="Forward 10 seconds"
+          title={hasNextVideo ? "Next Video" : "Forward 10 seconds"}
         >
-          <RotateCw className="w-5 h-5 sm:w-6 sm:h-6" />
-          <span className="absolute bottom-1 text-[8px] font-black leading-none">10</span>
+          {hasNextVideo ? (
+            <SkipForward className="w-5 h-5 sm:w-6 sm:h-6 fill-current" />
+          ) : (
+            <>
+              <RotateCw className="w-5 h-5 sm:w-6 sm:h-6" />
+              <span className="absolute bottom-1 text-[8px] font-black leading-none">10</span>
+            </>
+          )}
         </button>
       </div>
 
@@ -3416,11 +3494,11 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           lastTouchInputTimeRef.current = Date.now();
           keepControlsVisible(3600);
         }}
-        className={`absolute bottom-0 inset-x-0 z-30 px-3 sm:px-4 pt-5 pb-2 sm:py-3 ${
+        className={`absolute bottom-0 inset-x-0 z-[42] px-0 sm:px-4 pt-8 pb-1 sm:py-3 ${
           effectiveAmbientMode
-            ? 'bg-gradient-to-t from-black/70 via-black/35 to-transparent backdrop-blur-[2px]'
-            : 'bg-gradient-to-t from-black/95 via-black/60 to-transparent'
-        } space-y-1.5 transition-opacity duration-200 ease-out ${
+            ? 'bg-gradient-to-t from-black/80 via-black/40 to-transparent backdrop-blur-[2px]'
+            : 'bg-gradient-to-t from-black/90 via-black/55 to-transparent'
+        } flex flex-col-reverse sm:flex-col gap-0.5 sm:gap-1.5 transition-opacity duration-200 ease-out ${
           controlsVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >
@@ -3435,12 +3513,12 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             onTouchMove={handleTimelineTouchMove}
             onTouchEnd={handleTimelineTouchEnd}
             onTouchCancel={handleTimelineTouchEnd}
-            className="relative w-full h-9 sm:h-6 -my-2 flex items-center group/timeline cursor-pointer touch-none select-none"
+            className="relative w-full h-5 sm:h-6 flex items-center group/timeline cursor-pointer touch-none select-none"
           >
             {/* Floating Timestamp Preview Tooltip during Hover or Mobile Finger Drag */}
             {(isTimelineHovered || isDraggingTimeline) && hoverTime !== null && (
               <div
-                className="absolute bottom-8 sm:bottom-6 -translate-x-1/2 px-2.5 py-1 bg-black/90 text-white text-[11px] font-extrabold tabular-nums rounded-lg shadow-xl pointer-events-none whitespace-nowrap border border-white/15"
+                className="absolute bottom-7 sm:bottom-6 -translate-x-1/2 px-2.5 py-1 bg-black/90 text-white text-[11px] font-extrabold tabular-nums rounded-lg shadow-xl pointer-events-none whitespace-nowrap border border-white/15"
                 style={{ left: `${Math.min(92, Math.max(8, hoverPercent))}%` }}
               >
                 {formatDuration(hoverTime)}
@@ -3449,7 +3527,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
             <div
               className={`relative w-full rounded-full bg-white/30 transition-all duration-150 overflow-visible ${
-                isDraggingTimeline || isTimelineHovered ? 'h-1.5 sm:h-2' : 'h-1 sm:group-hover/timeline:h-2'
+                isDraggingTimeline || isTimelineHovered ? 'h-1.5 sm:h-2' : 'h-[3px] sm:h-1 sm:group-hover/timeline:h-2'
               }`}
             >
               <div
@@ -3458,18 +3536,19 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 }`}
                 style={{ width: `${displayedProgressPercent}%` }}
               />
+              {/* YouTube-style Blue Scrubber Ball */}
               <div
-                className={`absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-[#2563eb] border-2 border-white shadow-md pointer-events-none transition-transform duration-150 ease-out ${
+                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full bg-[#2563eb] ring-2 ring-white shadow-[0_0_8px_rgba(0,0,0,0.7)] pointer-events-none transition-transform duration-150 ease-out opacity-100 ${
                   isDraggingTimeline || isTimelineHovered ? 'scale-125' : 'scale-100'
                 }`}
-                style={{ left: `calc(${displayedProgressPercent}% - 7px)` }}
+                style={{ left: `clamp(6px, ${displayedProgressPercent}%, calc(100% - 6px))` }}
               />
             </div>
           </div>
         )}
 
         {/* Controls Bar */}
-        <div className="flex items-center justify-between text-white text-xs">
+        <div className="flex items-center justify-between text-white text-xs px-3 pb-0.5 sm:px-0 sm:pb-0">
           <div className="flex items-center gap-2 sm:gap-3">
             <button
               type="button"
@@ -3495,7 +3574,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   skipSeconds(10);
                 }
               }}
-              className="flex p-2 sm:p-1.5 bg-black/55 hover:bg-black/90 rounded-lg transition-colors cursor-pointer text-white opacity-100 shrink-0 shadow-md"
+              className="hidden sm:flex p-1.5 bg-black/55 hover:bg-black/90 rounded-lg transition-colors cursor-pointer text-white opacity-100 shrink-0 shadow-md"
               title={hasNextVideo ? "Next Video in Playlist (Shift+N)" : "Skip 10s"}
             >
               <SkipForward className="w-4 h-4 fill-current text-white opacity-100" />
@@ -3521,10 +3600,10 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 <span>LIVE</span>
               </button>
             ) : (
-              <div className="text-[11px] font-bold tabular-nums tracking-wide text-slate-100 whitespace-nowrap">
+              <div className="text-[12px] sm:text-[11px] font-semibold sm:font-bold tabular-nums tracking-wide text-slate-100 whitespace-nowrap drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
                 <span>{formatDuration(displayedTimelineTime)}</span>
-                <span className="mx-1 text-slate-400">/</span>
-                <span className="text-slate-300">{formatDuration(duration)}</span>
+                <span className="mx-1 text-slate-300">/</span>
+                <span className="text-slate-200">{formatDuration(duration)}</span>
               </div>
             )}
 
@@ -3570,7 +3649,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 setShowPlayerMenu(!showPlayerMenu);
                 setPlayerSubMenu('main');
               }}
-              className="p-2 sm:p-1.5 bg-black/55 hover:bg-black/90 rounded-lg transition-colors cursor-pointer flex items-center gap-1 text-white opacity-100 shadow-md"
+              className="hidden sm:flex p-1.5 bg-black/55 hover:bg-black/90 rounded-lg transition-colors cursor-pointer items-center gap-1 text-white opacity-100 shadow-md"
               title="Playback Settings"
             >
               <Settings className="w-4 h-4" />
@@ -3602,10 +3681,11 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 toggleFullscreen();
                 keepControlsVisible(3600);
               }}
-              className="p-2 sm:p-1.5 bg-black/55 hover:bg-black/90 rounded-lg transition-colors cursor-pointer text-white opacity-100 shrink-0 shadow-md"
+              className="w-10 h-10 sm:w-auto sm:h-auto sm:p-1.5 rounded-full sm:rounded-lg bg-black/45 sm:bg-black/55 hover:bg-black/85 active:scale-95 text-white border border-white/15 sm:border-transparent backdrop-blur-[2px] shadow-[0_2px_8px_rgba(0,0,0,0.5)] transition-all cursor-pointer opacity-100 shrink-0 flex items-center justify-center"
               title="Toggle Fullscreen (f)"
+              aria-label="Toggle Fullscreen"
             >
-              {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+              {isFullscreen ? <Minimize className="w-5 h-5 sm:w-4 sm:h-4 drop-shadow" /> : <Maximize className="w-5 h-5 sm:w-4 sm:h-4 drop-shadow" />}
             </button>
           </div>
         </div>
@@ -3630,80 +3710,158 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         </div>
       )}
 
-      {/* COMPACT POPUP MENU (MOBILE IN-BOUNDS CARD & DESKTOP ANCHORED DROPDOWN) */}
-      <AnimatePresence>
-        {showPlayerMenu && (
+      {/* PLAYBACK SETTINGS — Native Mobile Bottom Sheet (Portal) & Desktop/Fullscreen Popover */}
+      {(() => {
+        const useMobileSheetPortal = isMobileViewport && !isFullscreen && typeof document !== 'undefined';
+
+        const menuInnerContent = (
           <>
-            {/* Click-away backdrop */}
-            <div 
-              onClick={() => setShowPlayerMenu(false)}
-              className="absolute inset-0 z-45 cursor-default bg-black/40 backdrop-blur-[1px]"
-            />
+            {/* Drag Handle (mobile sheet only) */}
+            {useMobileSheetPortal && (
+              <div className="pt-2.5 pb-1 shrink-0 flex justify-center">
+                <div className="w-9 h-1 rounded-full bg-white/25" />
+              </div>
+            )}
 
-            <motion.div
-              onClick={(e) => e.stopPropagation()}
-              initial={{ opacity: 0, scale: 0.95, y: 16 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 16 }}
-              transition={{ duration: 0.2, ease: 'easeOut' }}
-              className={`absolute z-50 bg-[#16161b]/98 backdrop-blur-xl border border-white/20 text-white select-none text-xs shadow-2xl overflow-y-auto max-h-[85%] ${
-                isFullscreen
-                  ? 'bottom-14 right-4 w-64 rounded-2xl p-3'
-                  : 'inset-x-0 bottom-0 rounded-t-3xl sm:rounded-2xl sm:inset-auto sm:w-64 p-3.5 sm:p-2.5 ' +
-                    (playerMenuAnchor === 'top' ? 'sm:top-12 sm:right-3 sm:bottom-auto' : 'sm:bottom-12 sm:right-3 sm:top-auto')
-              }`}
-            >
-              {/* YouTube Mobile Bottom Sheet Drag Handle */}
-              <div className="w-10 h-1 bg-white/25 rounded-full mx-auto mb-2.5 sm:hidden" />
+            {playerSubMenu === 'main' && (
+              <div className="flex flex-col min-h-0 flex-1">
+                {/* Clean Header */}
+                <div className="flex items-center justify-between px-4 sm:px-3.5 py-2.5 sm:py-2 border-b border-white/[0.08] shrink-0">
+                  <span className="text-[15px] sm:text-[13px] font-semibold tracking-tight text-white">
+                    {isHindi ? 'सेटिंग्स' : 'Settings'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowPlayerMenu(false)}
+                    className="w-8 h-8 sm:w-7 sm:h-7 -mr-1 rounded-full flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                    aria-label={t('close', 'Close')}
+                  >
+                    <XIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                  </button>
+                </div>
 
-              {playerSubMenu === 'main' && (
-                <div className="space-y-0.5">
-                  {/* Compact Header */}
-                  <div className="flex items-center justify-between pb-1.5 px-1 border-b border-white/10 mb-1">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-300">
-                      {isHindi ? 'प्लेबैक विकल्प' : 'Playback Options'}
-                    </span>
-                    <button
-                      onClick={() => setShowPlayerMenu(false)}
-                      className="p-1 hover:bg-white/10 rounded-full text-slate-400 hover:text-white transition-colors cursor-pointer"
-                      title={t('close', 'Close')}
-                    >
-                      <XIcon className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
+                {/* Settings Rows */}
+                <div className="overflow-y-auto overscroll-contain p-1.5 sm:p-1.5 space-y-0.5">
                   {/* 1. Quality */}
                   <button
+                    type="button"
                     onClick={() => setPlayerSubMenu('quality')}
-                    className="w-full py-2 px-2.5 rounded-xl hover:bg-white/10 flex items-center justify-between transition-colors cursor-pointer text-left"
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <Sliders className="w-4 h-4 text-blue-400" />
-                      <span className="text-xs font-semibold">{t('player_quality', 'Quality')}</span>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Sliders className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                        {t('player_quality', 'Quality')}
+                      </span>
                     </div>
-                    <div className="flex items-center gap-1 text-[11px] text-slate-400">
+                    <div className="flex items-center gap-1 text-[13px] sm:text-[11.5px] text-neutral-400 shrink-0">
                       <span>{selectedQuality.split(' ')[0]}</span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                      <ChevronRight className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-neutral-500" />
                     </div>
                   </button>
 
                   {/* 2. Playback Speed */}
                   <button
+                    type="button"
                     onClick={() => setPlayerSubMenu('speed')}
-                    className="w-full py-2 px-2.5 rounded-xl hover:bg-white/10 flex items-center justify-between transition-colors cursor-pointer text-left"
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <Play className="w-4 h-4 text-blue-400 fill-current" />
-                      <span className="text-xs font-semibold">{t('player_speed', 'Playback speed')}</span>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Gauge className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                        {t('player_speed', 'Playback speed')}
+                      </span>
                     </div>
-                    <div className="flex items-center gap-1 text-[11px] text-slate-400">
+                    <div className="flex items-center gap-1 text-[13px] sm:text-[11.5px] text-neutral-400 shrink-0">
                       <span>{playbackSpeed === 1 ? (isHindi ? 'सामान्य' : 'Normal') : `${playbackSpeed}x`}</span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                      <ChevronRight className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-neutral-500" />
                     </div>
                   </button>
 
-                  {/* 3. Lock Screen (YouTube Mobile Signature Feature) */}
+                  {/* 3. Autoplay (Switch) */}
                   <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isAutoplay}
+                    onClick={toggleAutoplaySetting}
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PlayCircle className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                        {isHindi ? 'ऑटो-प्ले' : 'Autoplay'}
+                      </span>
+                    </div>
+                    <div
+                      className={`relative inline-flex h-[22px] w-10 sm:h-[18px] sm:w-8 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                        isAutoplay ? 'bg-[#2563eb]' : 'bg-white/25'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-[18px] w-[18px] sm:h-[14px] sm:w-[14px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                          isAutoplay ? 'translate-x-[18px] sm:translate-x-[14px]' : 'translate-x-0'
+                        }`}
+                      />
+                    </div>
+                  </button>
+
+                  {/* 4. Captions (Switch) */}
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isCaptionsOn}
+                    onClick={toggleCaptionsSetting}
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Subtitles className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                        {t('player_captions', 'Captions')}
+                      </span>
+                    </div>
+                    <div
+                      className={`relative inline-flex h-[22px] w-10 sm:h-[18px] sm:w-8 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                        isCaptionsOn ? 'bg-[#2563eb]' : 'bg-white/25'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-[18px] w-[18px] sm:h-[14px] sm:w-[14px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                          isCaptionsOn ? 'translate-x-[18px] sm:translate-x-[14px]' : 'translate-x-0'
+                        }`}
+                      />
+                    </div>
+                  </button>
+
+                  {/* 5. Loop Video (Switch) */}
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isLooping}
+                    onClick={toggleLoop}
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Repeat className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                        {t('player_loop', 'Loop video')}
+                      </span>
+                    </div>
+                    <div
+                      className={`relative inline-flex h-[22px] w-10 sm:h-[18px] sm:w-8 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                        isLooping ? 'bg-[#2563eb]' : 'bg-white/25'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-[18px] w-[18px] sm:h-[14px] sm:w-[14px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                          isLooping ? 'translate-x-[18px] sm:translate-x-[14px]' : 'translate-x-0'
+                        }`}
+                      />
+                    </div>
+                  </button>
+
+                  {/* 6. Lock Screen */}
+                  <button
+                    type="button"
                     onClick={() => {
                       setIsScreenLocked(true);
                       setShowPlayerMenu(false);
@@ -3711,272 +3869,334 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                       if (unlockPillTimerRef.current) clearTimeout(unlockPillTimerRef.current);
                       unlockPillTimerRef.current = setTimeout(() => setShowUnlockPill(false), 3000);
                     }}
-                    className="w-full py-2 px-2.5 rounded-xl hover:bg-white/10 flex items-center justify-between transition-colors cursor-pointer text-left"
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <Lock className="w-4 h-4 text-blue-400" />
-                      <span className="text-xs font-semibold">{isHindi ? 'स्क्रीन लॉक करें' : 'Lock screen'}</span>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Lock className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                        {isHindi ? 'स्क्रीन लॉक करें' : 'Lock screen'}
+                      </span>
                     </div>
                   </button>
 
-                  {/* 3. Ambient Mode (Enhanced YouTube Ambient Light) */}
+                  {/* 7. Ambient Mode (Desktop only, matches effectiveAmbientMode) */}
                   <button
+                    type="button"
                     onClick={() => setPlayerSubMenu('ambient')}
-                    className="w-full py-2 px-2.5 rounded-xl hover:bg-white/10 flex items-center justify-between transition-colors cursor-pointer text-left"
+                    className="hidden sm:flex w-full min-h-[38px] px-2.5 rounded-xl items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <Sun className={`w-4 h-4 ${isAmbientMode ? 'text-amber-400' : 'text-slate-400'}`} />
-                      <span className="text-xs font-semibold">{t('player_ambient_mode', 'Ambient mode')}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        isAmbientMode ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'text-slate-400'
-                      }`}>
-                        {isAmbientMode ? (isHindi ? 'चालू' : 'On') : (isHindi ? 'बंद' : 'Off')}
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Sun className="w-4 h-4 text-neutral-300 shrink-0" />
+                      <span className="text-[12.5px] font-medium text-white truncate">
+                        {t('player_ambient_mode', 'Ambient mode')}
                       </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                    </div>
+                    <div className="flex items-center gap-1 text-[11.5px] text-neutral-400 shrink-0">
+                      <span>{isAmbientMode ? (isHindi ? 'चालू' : 'On') : (isHindi ? 'बंद' : 'Off')}</span>
+                      <ChevronRight className="w-3.5 h-3.5 text-neutral-500" />
                     </div>
                   </button>
 
-                  {/* 3. Subtitles / CC */}
-                  <button
-                    onClick={() => setIsCaptionsOn(!isCaptionsOn)}
-                    className="w-full py-2 px-2.5 rounded-xl hover:bg-white/10 flex items-center justify-between transition-colors cursor-pointer text-left"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Subtitles className={`w-4 h-4 ${isCaptionsOn ? 'text-blue-400' : 'text-slate-400'}`} />
-                      <span className="text-xs font-semibold">{t('player_captions', 'Captions')}</span>
-                    </div>
-                    <span className={`text-[10px] font-bold px-2 py-0.2 rounded-full ${isCaptionsOn ? 'bg-blue-600 text-white' : 'text-slate-400'}`}>
-                      {isCaptionsOn ? (isHindi ? 'चालू' : 'English') : (isHindi ? 'बंद' : 'Off')}
-                    </span>
-                  </button>
+                  {/* Divider */}
+                  <div className="my-1.5 mx-2 border-t border-white/[0.08]" />
 
-                  {/* 4. Loop Video */}
+                  {/* 8. Watch Later */}
                   <button
-                    onClick={toggleLoop}
-                    className="w-full py-2 px-2.5 rounded-xl hover:bg-white/10 flex items-center justify-between transition-colors cursor-pointer text-left"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Repeat className={`w-4 h-4 ${isLooping ? 'text-blue-400' : 'text-slate-400'}`} />
-                      <span className="text-xs font-semibold">{t('player_loop', 'Loop video')}</span>
-                    </div>
-                    <span className={`text-[10px] font-bold px-2 py-0.2 rounded-full ${isLooping ? 'bg-blue-600 text-white' : 'text-slate-400'}`}>
-                      {isLooping ? (isHindi ? 'चालू' : 'On') : (isHindi ? 'बंद' : 'Off')}
-                    </span>
-                  </button>
-
-                  {/* 5. Watch Later */}
-                  <button
+                    type="button"
                     onClick={() => setIsSavedWatchLater(!isSavedWatchLater)}
-                    className="w-full py-2 px-2.5 rounded-xl hover:bg-white/10 flex items-center justify-between transition-colors cursor-pointer text-left"
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <Clock className={`w-4 h-4 ${isSavedWatchLater ? 'text-blue-400 fill-blue-400/40' : 'text-slate-400'}`} />
-                      <span className="text-xs font-semibold">
-                        {isSavedWatchLater ? (isHindi ? 'वॉच लेटर से हटाएं' : 'Remove Watch Later') : (isHindi ? 'बाद में देखें' : 'Watch Later')}
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Clock className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                        {isSavedWatchLater
+                          ? (isHindi ? 'वॉच लेटर में सहेजा गया' : 'Saved to Watch later')
+                          : (isHindi ? 'बाद में देखें' : 'Save to Watch later')}
                       </span>
                     </div>
-                    {isSavedWatchLater && (
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    )}
+                    {isSavedWatchLater && <Check className="w-4 h-4 text-blue-400 shrink-0" />}
                   </button>
 
-                  {/* 6. Copy Video Link */}
+                  {/* 9. Copy Link */}
                   <button
+                    type="button"
                     onClick={handleCopyLink}
-                    className="w-full py-2 px-2.5 rounded-xl hover:bg-white/10 flex items-center justify-between transition-colors cursor-pointer text-left"
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <Copy className="w-4 h-4 text-blue-400" />
-                      <span className="text-xs font-semibold">{isHindi ? 'वीडियो लिंक कॉपी करें' : 'Copy video link'}</span>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Copy className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                        {isHindi ? 'वीडियो लिंक कॉपी करें' : 'Copy video link'}
+                      </span>
                     </div>
                     {linkCopied && (
-                      <span className="text-[10px] font-bold text-emerald-400 flex items-center gap-1">
-                        <Check className="w-3 h-3" /> {isHindi ? 'कॉपी हो गया' : 'Copied'}
+                      <span className="text-[12px] sm:text-[11px] font-medium text-emerald-400 flex items-center gap-1 shrink-0">
+                        <Check className="w-3.5 h-3.5" />
+                        {isHindi ? 'कॉपी' : 'Copied'}
                       </span>
                     )}
                   </button>
 
-                  {/* 7. Report Video (YouTube Style) */}
-                  <div className="pt-1 mt-1 border-t border-white/10">
-                    <button
-                      onClick={() => {
-                        setShowPlayerMenu(false);
-                        if (onReport) {
-                          onReport();
-                        } else {
-                          const event = new CustomEvent('socialindia_report_video', { detail: { videoId: video.videoId } });
-                          window.dispatchEvent(event);
-                        }
-                      }}
-                      className="w-full py-2 px-2.5 rounded-xl hover:bg-rose-500/20 text-rose-300 hover:text-rose-200 flex items-center gap-2.5 transition-colors cursor-pointer text-left"
-                    >
-                      <Flag className="w-4 h-4 text-rose-400" />
-                      <span className="text-xs font-bold">{t('action_report', 'Report Video')}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Sub-menu: Quality */}
-              {playerSubMenu === 'quality' && (
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2 pb-2 border-b border-white/10 mb-1 px-1">
-                    <button
-                      onClick={() => setPlayerSubMenu('main')}
-                      className="p-1 hover:bg-white/10 rounded-full text-slate-400 hover:text-white transition-colors cursor-pointer"
-                    >
-                      <ArrowLeftIcon className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="text-xs font-black uppercase tracking-wider text-slate-300">
-                      {t('player_quality', 'Quality')}
+                  {/* 10. Report */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPlayerMenu(false);
+                      if (onReport) {
+                        onReport();
+                      } else {
+                        const event = new CustomEvent('socialindia_report_video', { detail: { videoId: video.videoId } });
+                        window.dispatchEvent(event);
+                      }
+                    }}
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center gap-3 hover:bg-rose-500/10 active:bg-rose-500/15 text-rose-400 transition-colors cursor-pointer text-left"
+                  >
+                    <Flag className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />
+                    <span className="text-[14px] sm:text-[12.5px] font-medium">
+                      {t('action_report', 'Report video')}
                     </span>
-                  </div>
+                  </button>
+                </div>
+              </div>
+            )}
 
-                  {['Auto', '1080p HD', '720p HD', '480p High', '360p Data Saver'].map((q) => (
-                    <button
-                      key={q}
-                      onClick={() => {
-                        if (q !== selectedQuality) {
-                          if (parsedMedia.type === 'direct' && videoRef.current) {
-                            pendingPartSeekRef.current = {
-                              partIndex: activePartIndex,
-                              localTime: videoRef.current.currentTime || 0,
-                              shouldPlay: isPlaying && !isUserPausedRef.current,
-                            };
-                            setIsBuffering(true);
-                            setForceRawPlayback(false);
+            {/* Sub-menu: Quality */}
+            {playerSubMenu === 'quality' && (
+              <div className="flex flex-col min-h-0 flex-1">
+                <div className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-2 border-b border-white/[0.08] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPlayerSubMenu('main')}
+                    className="w-9 h-9 sm:w-7 sm:h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                    aria-label={isHindi ? 'वापस' : 'Back'}
+                  >
+                    <ArrowLeftIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                  </button>
+                  <span className="text-[15px] sm:text-[13px] font-semibold text-white">
+                    {t('player_quality', 'Quality')}
+                  </span>
+                </div>
+
+                <div className="overflow-y-auto overscroll-contain p-1.5 space-y-0.5">
+                  {['Auto', '1080p HD', '720p HD', '480p High', '360p Data Saver'].map((q) => {
+                    const isActive = selectedQuality === q;
+                    return (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => {
+                          if (q !== selectedQuality) {
+                            if (parsedMedia.type === 'direct' && videoRef.current) {
+                              pendingPartSeekRef.current = {
+                                partIndex: activePartIndex,
+                                localTime: videoRef.current.currentTime || 0,
+                                shouldPlay: isPlaying && !isUserPausedRef.current,
+                              };
+                              setIsBuffering(true);
+                              setForceRawPlayback(false);
+                            }
+                            setSelectedQuality(q);
                           }
-                          setSelectedQuality(q);
-                        }
-                        setPlayerSubMenu('main');
-                      }}
-                      className="w-full py-1.5 px-2.5 rounded-xl hover:bg-white/10 flex items-center justify-between transition-colors cursor-pointer text-left"
-                    >
-                      <span className={`text-xs ${selectedQuality === q ? 'font-black text-blue-400' : 'font-medium text-slate-300'}`}>
-                        {q === 'Auto' ? (isHindi ? 'ऑटो (तेज़ स्ट्रीमिंग)' : 'Auto (Fast)') : q}
-                      </span>
-                      {selectedQuality === q && <Check className="w-3.5 h-3.5 text-blue-400" />}
-                    </button>
-                  ))}
+                          setPlayerSubMenu('main');
+                        }}
+                        className="w-full min-h-[46px] sm:min-h-[36px] px-3.5 sm:px-3 rounded-xl hover:bg-white/[0.07] active:bg-white/[0.12] flex items-center justify-between transition-colors cursor-pointer text-left"
+                      >
+                        <span className={`text-[14px] sm:text-[12.5px] ${isActive ? 'font-semibold text-white' : 'font-normal text-neutral-300'}`}>
+                          {q === 'Auto' ? (isHindi ? 'ऑटो (अनुशंसित)' : 'Auto (Recommended)') : q}
+                        </span>
+                        {isActive && <Check className="w-4 h-4 text-blue-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
                 </div>
-              )}
+              </div>
+            )}
 
-              {/* Sub-menu: Speed */}
-              {playerSubMenu === 'speed' && (
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2 pb-2 border-b border-white/10 mb-1 px-1">
-                    <button
-                      onClick={() => setPlayerSubMenu('main')}
-                      className="p-1 hover:bg-white/10 rounded-full text-slate-400 hover:text-white transition-colors cursor-pointer"
-                    >
-                      <ArrowLeftIcon className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="text-xs font-black uppercase tracking-wider text-slate-300">
-                      {t('player_speed', 'Playback speed')}
-                    </span>
-                  </div>
-
-                  {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((s) => (
-                    <button
-                      key={s}
-                      onClick={() => {
-                        handleSpeedChange(s);
-                        setPlayerSubMenu('main');
-                      }}
-                      className="w-full py-1.5 px-2.5 rounded-xl hover:bg-white/10 flex items-center justify-between transition-colors cursor-pointer text-left"
-                    >
-                      <span className={`text-xs ${playbackSpeed === s ? 'font-black text-blue-400' : 'font-medium text-slate-300'}`}>
-                        {s === 1 ? (isHindi ? 'सामान्य (Normal)' : 'Normal') : `${s}x`}
-                      </span>
-                      {playbackSpeed === s && <Check className="w-3.5 h-3.5 text-blue-400" />}
-                    </button>
-                  ))}
+            {/* Sub-menu: Playback Speed */}
+            {playerSubMenu === 'speed' && (
+              <div className="flex flex-col min-h-0 flex-1">
+                <div className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-2 border-b border-white/[0.08] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPlayerSubMenu('main')}
+                    className="w-9 h-9 sm:w-7 sm:h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                    aria-label={isHindi ? 'वापस' : 'Back'}
+                  >
+                    <ArrowLeftIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                  </button>
+                  <span className="text-[15px] sm:text-[13px] font-semibold text-white">
+                    {t('player_speed', 'Playback speed')}
+                  </span>
                 </div>
-              )}
 
-              {/* Sub-menu: Ambient Mode (Enhanced YouTube Ambient Light) */}
-              {playerSubMenu === 'ambient' && (
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2 pb-2 border-b border-white/10 px-1">
-                    <button
-                      onClick={() => setPlayerSubMenu('main')}
-                      className="p-1 hover:bg-white/10 rounded-full text-slate-400 hover:text-white transition-colors cursor-pointer"
-                    >
-                      <ArrowLeftIcon className="w-3.5 h-3.5" />
-                    </button>
-                    <div className="flex items-center gap-1.5">
-                      <Sun className="w-4 h-4 text-amber-400" />
-                      <span className="text-xs font-black uppercase tracking-wider text-slate-200">
-                        {t('player_ambient_mode', 'Ambient Mode')}
-                      </span>
-                    </div>
-                  </div>
+                <div className="overflow-y-auto overscroll-contain p-1.5 space-y-0.5">
+                  {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((s) => {
+                    const isActive = playbackSpeed === s;
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => {
+                          handleSpeedChange(s);
+                          setPlayerSubMenu('main');
+                        }}
+                        className="w-full min-h-[46px] sm:min-h-[36px] px-3.5 sm:px-3 rounded-xl hover:bg-white/[0.07] active:bg-white/[0.12] flex items-center justify-between transition-colors cursor-pointer text-left"
+                      >
+                        <span className={`text-[14px] sm:text-[12.5px] ${isActive ? 'font-semibold text-white' : 'font-normal text-neutral-300'}`}>
+                          {s === 1 ? (isHindi ? 'सामान्य (1x)' : 'Normal') : `${s}x`}
+                        </span>
+                        {isActive && <Check className="w-4 h-4 text-blue-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
-                  {/* Toggle Switch */}
-                  <div className="p-2.5 bg-white/5 rounded-xl border border-white/10 flex items-center justify-between">
-                    <div className="space-y-0.5 pr-2">
-                      <p className="text-xs font-bold text-white">
-                        {isHindi ? 'अम्बिएंट लाइटिंग' : 'Ambient Lighting'}
+            {/* Sub-menu: Ambient Mode */}
+            {playerSubMenu === 'ambient' && (
+              <div className="flex flex-col min-h-0 flex-1">
+                <div className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-2 border-b border-white/[0.08] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPlayerSubMenu('main')}
+                    className="w-9 h-9 sm:w-7 sm:h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                    aria-label={isHindi ? 'वापस' : 'Back'}
+                  >
+                    <ArrowLeftIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                  </button>
+                  <span className="text-[15px] sm:text-[13px] font-semibold text-white">
+                    {t('player_ambient_mode', 'Ambient mode')}
+                  </span>
+                </div>
+
+                <div className="p-3 space-y-3 overflow-y-auto overscroll-contain">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isAmbientMode}
+                    onClick={toggleAmbientMode}
+                    className="w-full p-3 bg-white/[0.04] hover:bg-white/[0.07] rounded-xl border border-white/[0.08] flex items-center justify-between gap-3 cursor-pointer text-left transition-colors"
+                  >
+                    <div className="space-y-0.5">
+                      <p className="text-[13px] font-medium text-white">
+                        {isHindi ? 'अम्बिएंट लाइटिंग' : 'Ambient lighting'}
                       </p>
-                      <p className="text-[10px] text-slate-400 leading-tight">
-                        {isHindi 
-                          ? 'वीडियो के रंगों को बैकग्राउंड में ब्लर करके इमर्सिव अनुभव प्रदान करता है' 
-                          : 'Projects blurred video colors into the background for high immersion'}
+                      <p className="text-[11px] text-neutral-400 leading-snug">
+                        {isHindi
+                          ? 'वीडियो के रंगों से प्लेयर के आसपास हल्की रोशनी दिखाता है'
+                          : 'Softly samples video colors behind the player'}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={isAmbientMode}
-                      onClick={toggleAmbientMode}
-                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                        isAmbientMode ? 'bg-amber-500' : 'bg-slate-700'
+                    <div
+                      className={`relative inline-flex h-[20px] w-9 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                        isAmbientMode ? 'bg-[#2563eb]' : 'bg-white/25'
                       }`}
                     >
                       <span
-                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
-                          isAmbientMode ? 'translate-x-5' : 'translate-x-0'
+                        className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                          isAmbientMode ? 'translate-x-4' : 'translate-x-0'
                         }`}
                       />
-                    </button>
-                  </div>
+                    </div>
+                  </button>
 
-                  {/* Intensity Presets (YouTube Better Ambient style) */}
                   {isAmbientMode && (
-                    <div className="space-y-1.5 pt-1">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 px-1">
-                        {isHindi ? 'रोशनी की तीव्रता (Glow Intensity)' : 'Glow Intensity'}
+                    <div className="space-y-1.5">
+                      <span className="text-[11.5px] font-medium text-neutral-400 px-0.5 block">
+                        {isHindi ? 'रोशनी की तीव्रता' : 'Glow intensity'}
                       </span>
                       <div className="grid grid-cols-3 gap-1.5">
                         {[
-                          { id: 'subtle', label: isHindi ? 'सूक्ष्म' : 'Subtle', desc: '36px' },
-                          { id: 'balanced', label: isHindi ? 'संतुलित' : 'Balanced', desc: '56px' },
-                          { id: 'ultra', label: isHindi ? 'अल्ट्रा' : 'Ultra', desc: '76px' },
+                          { id: 'subtle', label: isHindi ? 'सूक्ष्म' : 'Subtle' },
+                          { id: 'balanced', label: isHindi ? 'संतुलित' : 'Balanced' },
+                          { id: 'ultra', label: isHindi ? 'गहरा' : 'Rich' },
                         ].map((item) => (
                           <button
                             key={item.id}
-                            onClick={() => handleAmbientIntensityChange(item.id as any)}
-                            className={`py-2 px-1 rounded-xl text-center border transition-all cursor-pointer ${
+                            type="button"
+                            onClick={() => handleAmbientIntensityChange(item.id as 'subtle' | 'balanced' | 'ultra')}
+                            className={`py-2 px-2 rounded-lg text-[12px] border transition-colors cursor-pointer ${
                               ambientIntensity === item.id
-                                ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 font-bold'
-                                : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10 font-medium'
+                                ? 'bg-blue-600/20 border-blue-500/50 text-white font-semibold'
+                                : 'bg-white/[0.04] border-white/[0.08] text-neutral-300 hover:bg-white/[0.08]'
                             }`}
                           >
-                            <div className="text-[11px] truncate">{item.label}</div>
-                            <div className="text-[9px] text-slate-400">{item.desc}</div>
+                            {item.label}
                           </button>
                         ))}
                       </div>
                     </div>
                   )}
                 </div>
-              )}
-            </motion.div>
+              </div>
+            )}
           </>
-        )}
-      </AnimatePresence>
+        );
+
+        if (useMobileSheetPortal) {
+          return createPortal(
+            <AnimatePresence>
+              {showPlayerMenu && (
+                <div
+                  className="fixed inset-0 z-[140] flex items-end justify-center"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowPlayerMenu(false);
+                  }}
+                >
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.18 }}
+                    className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
+                  />
+                  <motion.div
+                    onClick={(e) => e.stopPropagation()}
+                    initial={{ y: '100%' }}
+                    animate={{ y: 0 }}
+                    exit={{ y: '100%' }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 38 }}
+                    className="relative z-10 w-full max-w-lg bg-[#161618] border-t border-white/10 rounded-t-[20px] max-h-[80dvh] flex flex-col overflow-hidden text-white select-none shadow-[0_-12px_40px_rgba(0,0,0,0.65)] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+                  >
+                    {menuInnerContent}
+                  </motion.div>
+                </div>
+              )}
+            </AnimatePresence>,
+            document.body
+          );
+        }
+
+        return (
+          <AnimatePresence>
+            {showPlayerMenu && (
+              <>
+                <div
+                  onClick={() => setShowPlayerMenu(false)}
+                  className="absolute inset-0 z-45 cursor-default bg-black/40 backdrop-blur-[1px]"
+                />
+                <motion.div
+                  onClick={(e) => e.stopPropagation()}
+                  initial={{ opacity: 0, scale: 0.96, y: 10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 10 }}
+                  transition={{ duration: 0.16, ease: 'easeOut' }}
+                  className={`absolute z-50 bg-[#161618]/95 backdrop-blur-xl border border-white/15 text-white select-none shadow-2xl overflow-hidden flex flex-col max-h-[85%] ${
+                    isFullscreen
+                      ? 'bottom-14 right-4 w-72 rounded-2xl'
+                      : 'w-72 rounded-2xl ' +
+                        (playerMenuAnchor === 'top' ? 'top-12 right-3' : 'bottom-12 right-3')
+                  }`}
+                >
+                  {menuInnerContent}
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
+        );
+      })()}
 
       </div>
     </div>

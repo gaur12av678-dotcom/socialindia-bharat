@@ -19,7 +19,6 @@ import { openShareModal } from '../components/ShareModal';
 import { MediaActionMenu } from '../components/MediaActionMenu';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { FirstVideoEncourageCard } from '../components/FirstVideoEncourageCard';
-import { SuggestedCreatorsStrip } from '../components/SuggestedCreatorsStrip';
 import { AdSenseSlot } from '../components/ads/AdSenseSlot';
 
 export const categoriesList = [
@@ -514,7 +513,6 @@ export const Home: React.FC = () => {
   const [activeAds, setActiveAds] = useState<AdCampaign[]>([]);
   const [adDismissed, setAdDismissed] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [suggestedRefreshVersion, setSuggestedRefreshVersion] = useState(0);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
 
   useEffect(() => {
@@ -989,7 +987,6 @@ export const Home: React.FC = () => {
     persistentHasMoreVideos = true;
     setHasMorePlatformVideos(true);
     try {
-      setSuggestedRefreshVersion((v) => v + 1);
       await fetchHomeVideos(true);
       await fetchHomeShorts(true);
     } finally {
@@ -1630,13 +1627,6 @@ export const Home: React.FC = () => {
         {selectedCategory === 'All' && !loading && (
           <div className="px-3.5 sm:px-0">
             <FirstVideoEncourageCard variant="home" />
-          </div>
-        )}
-
-        {/* 0. Suggested Accounts Strip (Instagram-style, 4-5 random users mostly Blue Tick) */}
-        {selectedCategory === 'All' && (
-          <div className="px-3.5 sm:px-0">
-            <SuggestedCreatorsStrip refreshVersion={suggestedRefreshVersion} />
           </div>
         )}
 

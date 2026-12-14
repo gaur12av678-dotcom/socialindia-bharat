@@ -60,7 +60,8 @@ import {
   Trash2,
   Loader2,
   Smartphone,
-  UserPlus
+  UserPlus,
+  Mic
 } from 'lucide-react';
 import { getInitials, formatTimeAgo, formatShortDate, stopAllMediaPlayback } from '../utils/videoUtils';
 import { authService } from '../services/authService';
@@ -69,8 +70,10 @@ import { UserAvatar } from './UserAvatar';
 import { searchHistoryService, SearchHistoryEntry, POPULAR_SEARCH_SUGGESTIONS } from '../services/searchHistoryService';
 import { CreateActionSheet } from './shorts/CreateActionSheet';
 import { MobileShortsStudio } from './shorts/MobileShortsStudio';
+import { VoiceSearchModal } from './VoiceSearchModal';
 import { chatService } from '../services/chatService';
 import { hasCreatorUploadedLocally } from '../utils/creatorEncouragement';
+import { setPendingUploadFile } from '../utils/pendingUploadMedia';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -139,6 +142,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   // 6. Watch ('watch')
   const shouldHideBottomNav = 
     isWatchPage ||
+    route.path === 'upload' ||
     route.path === 'settings' ||
     route.path === 'search' ||
     route.path === 'advertising' ||
@@ -153,9 +157,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(typeof window !== 'undefined' ? window.innerWidth >= 768 : false);
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [voiceSearchOpen, setVoiceSearchOpen] = useState(false);
   const [searchSuggestionsOpen, setSearchSuggestionsOpen] = useState(false);
   const [searchHistory, setSearchHistory] = useState<SearchHistoryEntry[]>(() => searchHistoryService.getHistory());
   const searchContainerRef = useRef<HTMLDivElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
+  const mobileVideoPickerRef = useRef<HTMLInputElement>(null);
   const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [guestMenuOpen, setGuestMenuOpen] = useState(false);
@@ -166,17 +173,36 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const [createActionSheetOpen, setCreateActionSheetOpen] = useState(false);
   const [mobileShortsStudioOpen, setMobileShortsStudioOpen] = useState(false);
 
-  // Global listener to trigger mobile shorts studio from anywhere in the app
+  // Global listener to trigger mobile shorts studio or mobile search overlay from anywhere
   useEffect(() => {
     const handleOpenStudio = () => {
       stopAllMediaPlayback();
       setMobileShortsStudioOpen(true);
     };
+    const handleOpenMobileSearch = () => {
+      setMobileSearchOpen(true);
+    };
     window.addEventListener('socialindia:open-shorts-studio', handleOpenStudio);
+    window.addEventListener('socialindia:open-mobile-search', handleOpenMobileSearch);
     return () => {
       window.removeEventListener('socialindia:open-shorts-studio', handleOpenStudio);
+      window.removeEventListener('socialindia:open-mobile-search', handleOpenMobileSearch);
     };
   }, []);
+
+  // Lock background scroll & focus input when mobile search overlay is open
+  useEffect(() => {
+    if (!mobileSearchOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const focusTimer = window.setTimeout(() => {
+      mobileSearchInputRef.current?.focus();
+    }, 30);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileSearchOpen]);
 
   // Automatically open shorts camera studio if navigated to create-short
   useEffect(() => {
@@ -498,165 +524,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               ? 'hidden'
               : isWatchPage && isWatchAmbientActive
                 ? 'hidden md:flex sticky top-0 si-watch-ambient-header backdrop-blur-xl border-b border-slate-900/5 dark:border-white/10'
-                : isProfilePage || isWatchPage || isSettingsPage || isDownloadsPage || isNotificationsPage
+                : isProfilePage || isWatchPage || isSettingsPage || isDownloadsPage || isNotificationsPage || route.path === 'upload' || route.path === 'search'
                   ? 'hidden md:flex sticky top-0 bg-white dark:bg-[#0f0f0f] border-b border-slate-100 dark:border-slate-800'
                   : isShortsPage 
                     ? 'hidden md:flex md:sticky top-0 bg-white dark:bg-[#0f0f0f] border-b border-slate-100 dark:border-slate-800 shadow-none' 
                     : 'flex sticky top-0 bg-white dark:bg-[#0f0f0f] border-b border-slate-100 dark:border-slate-800'
           }`}>
             
-            {mobileSearchOpen ? (
-              /* Mobile expanding full-width search block */
-              <div className="flex-1 flex flex-col w-full">
-                <form onSubmit={handleSearchSubmit} className="flex flex-1 items-center gap-2 px-1">
-                  <button 
-                    type="button"
-                    onClick={() => setMobileSearchOpen(false)}
-                    className="min-w-10 min-h-10 p-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-full flex items-center justify-center cursor-pointer shrink-0"
-                    title={isHindi ? 'सर्च बंद करें' : 'Close Search'}
-                  >
-                    <ArrowLeft className="w-5 h-5 stroke-[2.5]" />
-                  </button>
-                  <div className="relative flex-1 flex items-center h-10 px-2 rounded-full border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 shadow-xs">
-                    <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0 ml-1.5 mr-2 stroke-[2.2]" />
-                    <input
-                      type="text"
-                      autoFocus
-                      placeholder={isHindi ? 'वीडियो, चैनल और क्रिएटर्स खोजें...' : 'Search videos, channels and creators...'}
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full bg-transparent text-xs font-bold text-slate-950 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none pr-1"
-                    />
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery('')}
-                        className="text-slate-400 p-1 mr-1 cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                  <button 
-                    type="submit"
-                    className="min-w-14 min-h-10 px-4 bg-[#2563eb] hover:bg-[#1d4ed8] text-white rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer shadow-xs shrink-0"
-                  >
-                    {isHindi ? 'खोजें' : 'Go'}
-                  </button>
-                </form>
-
-                {/* Mobile Search Overlay displaying YouTube-style History & Suggestions */}
-                <div className="fixed inset-x-0 top-14 bottom-0 z-50 bg-white dark:bg-[#0f0f0f] overflow-y-auto p-4 space-y-4">
-                  {(() => {
-                    const queryTrim = searchQuery.trim().toLowerCase();
-                    const matchedHistory = queryTrim
-                      ? searchHistory.filter(h => h.query.toLowerCase().includes(queryTrim))
-                      : searchHistory;
-
-                    const matchedSuggestions = queryTrim
-                      ? POPULAR_SEARCH_SUGGESTIONS.filter(s => s.toLowerCase().includes(queryTrim) && !matchedHistory.some(h => h.query.toLowerCase() === s.toLowerCase()))
-                      : (matchedHistory.length === 0 ? POPULAR_SEARCH_SUGGESTIONS : []);
-
-                    return (
-                      <div className="space-y-4">
-                        {matchedHistory.length > 0 && (
-                          <div className="bg-slate-50 dark:bg-[#16171a] p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800">
-                            <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-200/60 dark:border-slate-800">
-                              <span className="text-xs font-black text-slate-700 dark:text-slate-300 flex items-center gap-1.5 uppercase tracking-wider">
-                                <Clock className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                                {isHindi ? 'हाल की खोजें' : 'Search History'}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => searchHistoryService.clearHistory()}
-                                className="text-[11px] font-bold text-rose-500 hover:underline cursor-pointer"
-                              >
-                                {isHindi ? 'सभी साफ़ करें' : 'Clear All'}
-                              </button>
-                            </div>
-                            <div className="space-y-1">
-                              {matchedHistory.map((item) => (
-                                <div
-                                  key={item.id}
-                                  onClick={() => executeSearch(item.query)}
-                                  className="flex items-center justify-between py-2.5 px-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
-                                >
-                                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                                    <Clock className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
-                                    <span className="font-semibold text-slate-800 dark:text-slate-100 text-sm truncate">
-                                      {item.query}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setSearchQuery(item.query);
-                                      }}
-                                      className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white"
-                                      title="Fill search"
-                                    >
-                                      <ArrowUpLeft className="w-4 h-4" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        searchHistoryService.removeQuery(item.id);
-                                      }}
-                                      className="p-1.5 text-slate-400 hover:text-rose-500"
-                                      title={isHindi ? 'हटाएं' : 'Remove'}
-                                    >
-                                      <X className="w-4 h-4" />
-                                    </button>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {matchedSuggestions.length > 0 && (
-                          <div className="bg-slate-50 dark:bg-[#16171a] p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800">
-                            <span className="text-xs font-black text-slate-700 dark:text-slate-300 flex items-center gap-1.5 uppercase tracking-wider mb-3 pb-2 border-b border-slate-200/60 dark:border-slate-800">
-                              <Flame className="w-3.5 h-3.5 text-orange-500" />
-                              {isHindi ? 'लोकप्रिय खोज सुझाव' : 'Trending Searches'}
-                            </span>
-                            <div className="space-y-1">
-                              {matchedSuggestions.map((term, i) => (
-                                <div
-                                  key={i}
-                                  onClick={() => executeSearch(term)}
-                                  className="flex items-center justify-between py-2.5 px-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
-                                >
-                                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                                    <Search className="w-4 h-4 text-slate-400 shrink-0" />
-                                    <span className="font-semibold text-slate-800 dark:text-slate-200 text-sm truncate">
-                                      {term}
-                                    </span>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setSearchQuery(term);
-                                    }}
-                                    className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white"
-                                  >
-                                    <ArrowUpLeft className="w-4 h-4" />
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </div>
-              </div>
-            ) : (
               <>
                 {/* Left Section */}
                 <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 min-w-0">
@@ -1468,7 +1342,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           )}
                 </div>
               </>
-            )}
       </header>
 
       {/* MAIN LAYOUT */}
@@ -1976,6 +1849,219 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         }}
       />
 
+      {/* MOBILE FULL-SCREEN NATIVE SEARCH SCREEN */}
+      {mobileSearchOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={isHindi ? 'खोजें' : 'Search SocialIndia'}
+          className="fixed inset-0 z-[120] md:hidden bg-white dark:bg-[#0f0f0f] text-slate-900 dark:text-[#f1f1f1] flex flex-col pt-safe animate-in fade-in duration-150"
+        >
+          {/* Native Mobile Top Search Bar */}
+          <form
+            onSubmit={handleSearchSubmit}
+            className="h-14 px-2 flex items-center gap-1.5 border-b border-slate-100 dark:border-white/[0.06] shrink-0"
+          >
+            <button
+              type="button"
+              onClick={() => setMobileSearchOpen(false)}
+              className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-slate-900 dark:text-white active:bg-slate-100 dark:active:bg-white/10 cursor-pointer shrink-0 transition-colors"
+              aria-label={isHindi ? 'वापस जाएं' : 'Back'}
+            >
+              <ArrowLeft className="w-5 h-5 stroke-[2.2]" />
+            </button>
+
+            <div className="flex-1 min-w-0 h-10 px-3.5 rounded-full bg-[#f2f2f2] dark:bg-[#222222] flex items-center gap-2">
+              <input
+                ref={mobileSearchInputRef}
+                type="search"
+                enterKeyHint="search"
+                autoFocus
+                placeholder={isHindi ? 'SocialIndia पर खोजें' : 'Search SocialIndia'}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full min-w-0 bg-transparent text-[15px] font-normal text-slate-900 dark:text-[#f1f1f1] placeholder:text-slate-500 dark:placeholder:text-[#888888] focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+              />
+              {searchQuery && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      mobileSearchInputRef.current?.focus();
+                    }}
+                    className="min-w-[32px] min-h-[32px] rounded-full flex items-center justify-center text-slate-500 dark:text-[#aaaaaa] active:bg-slate-200 dark:active:bg-white/10 cursor-pointer shrink-0"
+                    aria-label={isHindi ? 'साफ़ करें' : 'Clear search'}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="submit"
+                    className="min-w-[32px] min-h-[32px] rounded-full flex items-center justify-center text-slate-900 dark:text-white active:bg-slate-200 dark:active:bg-white/10 cursor-pointer shrink-0"
+                    aria-label={isHindi ? 'खोजें' : 'Submit search'}
+                  >
+                    <Search className="w-4 h-4 stroke-[2.2]" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setVoiceSearchOpen(true)}
+              className="min-w-[40px] min-h-[40px] rounded-full bg-[#f2f2f2] dark:bg-[#222222] text-slate-900 dark:text-white active:scale-95 flex items-center justify-center cursor-pointer shrink-0 transition-transform"
+              aria-label={isHindi ? 'बोलकर खोजें' : 'Voice search'}
+            >
+              <Mic className="w-[18px] h-[18px] stroke-[2.1]" />
+            </button>
+          </form>
+
+          {/* Flat Native Recent Searches & Suggestions List */}
+          <div className="flex-1 overflow-y-auto pb-safe overscroll-contain">
+            {(() => {
+              const queryTrim = searchQuery.trim().toLowerCase();
+              const matchedHistory = queryTrim
+                ? searchHistory.filter(h => h.query.toLowerCase().includes(queryTrim))
+                : searchHistory;
+
+              const matchedSuggestions = queryTrim
+                ? POPULAR_SEARCH_SUGGESTIONS.filter(
+                    s =>
+                      s.toLowerCase().includes(queryTrim) &&
+                      !matchedHistory.some(h => h.query.toLowerCase() === s.toLowerCase())
+                  )
+                : matchedHistory.length === 0
+                  ? POPULAR_SEARCH_SUGGESTIONS
+                  : [];
+
+              return (
+                <div>
+                  {matchedHistory.length > 0 && (
+                    <div>
+                      <div className="px-4 pt-3.5 pb-1.5 flex items-center justify-between gap-3">
+                        <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 dark:text-[#aaaaaa]">
+                          {isHindi ? 'हाल की खोजें' : 'RECENT SEARCHES'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => searchHistoryService.clearHistory()}
+                          className="text-xs font-medium text-red-600 dark:text-[#ff4e45] py-1 px-1 cursor-pointer active:opacity-70"
+                        >
+                          {isHindi ? 'इतिहास साफ़ करें' : 'Clear history'}
+                        </button>
+                      </div>
+
+                      <div>
+                        {matchedHistory.map((item) => (
+                          <div
+                            key={item.id}
+                            onClick={() => executeSearch(item.query)}
+                            className="min-h-[48px] px-4 flex items-center justify-between gap-3 active:bg-slate-100 dark:active:bg-white/[0.06] cursor-pointer transition-colors"
+                          >
+                            <History className="w-[18px] h-[18px] text-slate-500 dark:text-[#aaaaaa] shrink-0" />
+                            <span className="flex-1 min-w-0 text-[15px] font-normal text-slate-900 dark:text-[#f1f1f1] truncate">
+                              {item.query}
+                            </span>
+                            <div className="flex items-center shrink-0 -mr-2">
+                              {queryTrim && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSearchQuery(item.query);
+                                    mobileSearchInputRef.current?.focus();
+                                  }}
+                                  className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-500 dark:text-[#aaaaaa] active:text-slate-900 dark:active:text-white cursor-pointer"
+                                  aria-label={isHindi ? 'सर्च बॉक्स में भरें' : 'Insert search'}
+                                >
+                                  <ArrowUpLeft className="w-[18px] h-[18px]" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  searchHistoryService.removeQuery(item.id);
+                                }}
+                                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-500 dark:text-[#aaaaaa] active:text-slate-900 dark:active:text-white cursor-pointer"
+                                aria-label={isHindi ? 'हटाएं' : 'Remove'}
+                              >
+                                <X className="w-[18px] h-[18px]" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {matchedSuggestions.length > 0 && (
+                    <div className={matchedHistory.length > 0 ? 'mt-2 pt-2 border-t border-slate-100 dark:border-white/[0.06]' : ''}>
+                      {matchedHistory.length === 0 && (
+                        <div className="px-4 pt-3.5 pb-1.5">
+                          <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 dark:text-[#aaaaaa]">
+                            {isHindi ? 'लोकप्रिय खोजें' : 'POPULAR SEARCHES'}
+                          </span>
+                        </div>
+                      )}
+                      <div>
+                        {matchedSuggestions.map((term, i) => (
+                          <div
+                            key={i}
+                            onClick={() => executeSearch(term)}
+                            className="min-h-[48px] px-4 flex items-center justify-between gap-3 active:bg-slate-100 dark:active:bg-white/[0.06] cursor-pointer transition-colors"
+                          >
+                            <Search className="w-[18px] h-[18px] text-slate-500 dark:text-[#aaaaaa] shrink-0" />
+                            <span className="flex-1 min-w-0 text-[15px] font-normal text-slate-900 dark:text-[#f1f1f1] truncate">
+                              {term}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSearchQuery(term);
+                                mobileSearchInputRef.current?.focus();
+                              }}
+                              className="min-w-[40px] min-h-[40px] -mr-2 flex items-center justify-center text-slate-500 dark:text-[#aaaaaa] active:text-slate-900 dark:active:text-white cursor-pointer shrink-0"
+                              aria-label={isHindi ? 'सर्च बॉक्स में भरें' : 'Insert search'}
+                            >
+                              <ArrowUpLeft className="w-[18px] h-[18px]" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* VOICE SEARCH MODAL */}
+      <VoiceSearchModal
+        isOpen={voiceSearchOpen}
+        onClose={() => setVoiceSearchOpen(false)}
+        onTranscript={(transcript) => executeSearch(transcript)}
+      />
+
+      {/* Hidden Native Mobile Video Gallery Picker (Mounted in AppShell so it persists after sheet closes) */}
+      <input
+        ref={mobileVideoPickerRef}
+        type="file"
+        accept="video/*"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) {
+            setPendingUploadFile(file);
+            navigate('upload', undefined, { mode: 'video' });
+          }
+        }}
+      />
+
       {/* MOBILE CREATE ACTION SHEET (YouTube-style: Create Short vs Upload Video vs Post) */}
       <CreateActionSheet 
         isOpen={createActionSheetOpen}
@@ -1984,7 +2070,14 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           stopAllMediaPlayback();
           setMobileShortsStudioOpen(true);
         }}
-        onUploadVideo={() => navigate('upload', undefined, { mode: 'video' })}
+        onUploadVideo={() => {
+          if (typeof window !== 'undefined' && window.innerWidth < 768 && mobileVideoPickerRef.current) {
+            mobileVideoPickerRef.current.value = '';
+            mobileVideoPickerRef.current.click();
+          } else {
+            navigate('upload', undefined, { mode: 'video' });
+          }
+        }}
         isFirstTimeCreator={Boolean(
           activeUid &&
           currentUserProfile &&

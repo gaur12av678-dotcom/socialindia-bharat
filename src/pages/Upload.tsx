@@ -39,7 +39,8 @@ import {
   Video,
   Info,
   HelpCircle,
-  BarChart2
+  BarChart2,
+  Camera
 } from 'lucide-react';
 import { CreatePostBox } from '../components/community/CreatePostBox';
 import { PostCard } from '../components/community/PostCard';
@@ -52,6 +53,7 @@ import {
   markCreatorHasUploaded,
   rewardVideoUploadPoints,
 } from '../utils/creatorEncouragement';
+import { consumePendingUploadFile } from '../utils/pendingUploadMedia';
 
 export const UploadPage: React.FC = () => {
   const { currentUser, currentUserProfile, addToast, refreshProfile, updateUserProfileState, loading: appLoading } = useApp();
@@ -114,11 +116,19 @@ export const UploadPage: React.FC = () => {
   const [isFirstTimeUploader, setIsFirstTimeUploader] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const thumbnailInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     void getCloudinaryConfigAsync();
   }, []);
+
+  useEffect(() => {
+    const pendingFile = consumePendingUploadFile();
+    if (pendingFile) {
+      processSelectedFile(pendingFile);
+    }
+  }, [route.path, route.searchParams]);
 
   // Check if user is uploading their very first video
   useEffect(() => {
@@ -412,7 +422,7 @@ export const UploadPage: React.FC = () => {
       }
 
       if (!finalThumbnailUrl && finalVideoUrl) {
-        finalThumbnailUrl = 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=60';
+        finalThumbnailUrl = '';
       }
 
       const tags = tagsInput.split(',').map(t => t.trim().toLowerCase()).filter(t => t.length > 0).slice(0, 8);
@@ -527,8 +537,44 @@ export const UploadPage: React.FC = () => {
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-      
+    <div className="max-w-6xl mx-auto px-0 md:px-6 py-0 md:py-6 md:space-y-6">
+      {/* Native Mobile Upload Top App Bar */}
+      <div className="md:hidden sticky top-0 z-30 h-14 px-2 bg-white dark:bg-[#0f0f0f] border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1 min-w-0">
+          <button
+            type="button"
+            disabled={isPublishing}
+            onClick={() => {
+              if (currentStep > 1) {
+                setCurrentStep((prev) => (prev - 1) as 1 | 2 | 3 | 4);
+              } else {
+                navigate('home');
+              }
+            }}
+            className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-slate-900 dark:text-white active:bg-slate-100 dark:active:bg-white/10 cursor-pointer shrink-0 disabled:opacity-50"
+            aria-label={currentStep > 1 ? (isHindi ? 'वापस' : 'Back') : (isHindi ? 'बंद करें' : 'Close')}
+          >
+            {currentStep > 1 ? <ArrowLeft className="w-5 h-5 stroke-[2.2]" /> : <X className="w-5 h-5 stroke-[2.2]" />}
+          </button>
+          <h1 className="text-base font-semibold text-slate-900 dark:text-[#f1f1f1] truncate">
+            {currentStep === 1
+              ? uploadMode === 'short'
+                ? (isHindi ? 'क्लिप अपलोड करें' : 'Upload Clip')
+                : (isHindi ? 'वीडियो अपलोड करें' : 'Upload video')
+              : currentStep === 2
+                ? (isHindi ? 'विवरण जोड़ें' : 'Add details')
+                : currentStep === 3
+                  ? (isHindi ? 'वीडियो सेटिंग्स' : 'Video settings')
+                  : (isHindi ? 'दृश्यता और प्रकाशन' : 'Visibility & publish')}
+          </h1>
+        </div>
+        {currentStep > 1 && (
+          <span className="pr-2 text-xs font-medium text-slate-500 dark:text-[#aaaaaa] tabular-nums shrink-0">
+            {currentStep - 1} / 3
+          </span>
+        )}
+      </div>
+
       {/* 1. TOP PREMIUM HERO BANNER (Only for first-time video uploaders; hidden on mobile) */}
       {isFirstTimeUploader && (
         <div className="hidden md:flex relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-50/90 via-white to-amber-50/30 dark:from-[#131722] dark:via-[#161b26] dark:to-[#1a1720] border border-blue-100/90 dark:border-slate-800 shadow-sm p-6 sm:p-8 flex-col md:flex-row items-start md:items-center justify-between gap-6">
@@ -688,10 +734,10 @@ export const UploadPage: React.FC = () => {
       </div>
 
       {/* 3. MAIN UPLOAD AREA / STEP CONTAINER */}
-      <div className="bg-white dark:bg-[#16171a] rounded-3xl p-6 sm:p-10 border border-blue-100/90 dark:border-slate-800 shadow-sm relative overflow-hidden">
+      <div className="bg-white dark:bg-[#0f0f0f] md:bg-white md:dark:bg-[#16171a] md:rounded-3xl p-4 sm:p-6 md:p-10 md:border md:border-blue-100/90 md:dark:border-slate-800 md:shadow-sm relative overflow-hidden">
         
-        {/* Subtle Decorative Indian Tricolor brush strokes in bottom corners */}
-        <div className="absolute -bottom-8 -left-8 w-28 h-28 pointer-events-none opacity-40">
+        {/* Subtle Decorative Indian Tricolor brush strokes in bottom corners (Desktop only) */}
+        <div className="hidden md:block absolute -bottom-8 -left-8 w-28 h-28 pointer-events-none opacity-40">
           <svg viewBox="0 0 100 100" className="w-full h-full">
             <path d="M0,60 Q30,70 50,50 Q70,30 100,40" fill="none" stroke="#FF9933" strokeWidth="12" strokeLinecap="round" />
             <path d="M0,75 Q30,85 50,65 Q70,45 100,55" fill="none" stroke="#FFFFFF" strokeWidth="8" strokeLinecap="round" />
@@ -699,8 +745,8 @@ export const UploadPage: React.FC = () => {
           </svg>
         </div>
 
-        {/* Subtle Ashoka Chakra 24-spoke navy wheel in bottom right corner */}
-        <div className="absolute -bottom-10 -right-10 w-36 h-36 pointer-events-none opacity-25 dark:opacity-10 text-[#000080]">
+        {/* Subtle Ashoka Chakra 24-spoke navy wheel in bottom right corner (Desktop only) */}
+        <div className="hidden md:block absolute -bottom-10 -right-10 w-36 h-36 pointer-events-none opacity-25 dark:opacity-10 text-[#000080]">
           <svg viewBox="0 0 100 100" className="w-full h-full fill-none stroke-current" strokeWidth="1.5">
             <circle cx="50" cy="50" r="42" strokeWidth="2.5" />
             <circle cx="50" cy="50" r="8" fill="currentColor" />
@@ -785,7 +831,7 @@ export const UploadPage: React.FC = () => {
                 </div>
               )}
               
-              {/* Hidden File Input */}
+              {/* Hidden File & Camera Inputs */}
               <input 
                 type="file" 
                 ref={fileInputRef} 
@@ -793,6 +839,15 @@ export const UploadPage: React.FC = () => {
                 accept="video/*" 
                 disabled={isPublishing}
                 className="hidden" 
+              />
+              <input
+                type="file"
+                ref={cameraInputRef}
+                onChange={handleVideoFileSelect}
+                accept="video/*"
+                capture="environment"
+                disabled={isPublishing}
+                className="hidden"
               />
 
               {videoPreviewUrl ? (
@@ -852,17 +907,75 @@ export const UploadPage: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                /* Primary Large Drag & Drop Box with Floating Media Badges */
-                <div 
-                  onDragOver={handleDragOver}
-                  onDragLeave={handleDragLeave}
-                  onDrop={handleDrop}
-                  className={`border-2 border-dashed rounded-3xl p-8 sm:p-14 flex flex-col items-center justify-center text-center transition-all min-h-[380px] relative ${
-                    isDragging 
-                      ? 'border-[#065fd4] bg-blue-50/50 dark:bg-blue-950/30 scale-[1.01]' 
-                      : 'border-blue-200 dark:border-blue-900/60 bg-blue-50/15 dark:bg-slate-900/30 hover:border-[#065fd4]'
-                  }`}
-                >
+                <>
+                  {/* MOBILE NATIVE MEDIA CHOOSER (NO Drag & Drop Web Screen) */}
+                  <div className="md:hidden min-h-[calc(100dvh-11rem)] flex flex-col justify-between py-6">
+                    <div className="flex-1 flex flex-col items-center justify-center text-center px-2 space-y-4">
+                      <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-[#222222] text-slate-900 dark:text-[#f1f1f1] flex items-center justify-center">
+                        <Film className="w-7 h-7 stroke-[1.9]" />
+                      </div>
+                      <div className="space-y-1.5 max-w-xs">
+                        <h2 className="text-lg font-semibold text-slate-900 dark:text-[#f1f1f1]">
+                          {uploadMode === 'short'
+                            ? (isHindi ? 'क्लिप चुनें या रिकॉर्ड करें' : 'Choose or record a Clip')
+                            : (isHindi ? 'अपलोड करने के लिए वीडियो चुनें' : 'Select a video to upload')}
+                        </h2>
+                        <p className="text-xs text-slate-500 dark:text-[#aaaaaa] leading-relaxed">
+                          {isHindi
+                            ? 'अपनी फ़ोन गैलरी से वीडियो चुनें या कैमरे से नया वीडियो रिकॉर्ड करें।'
+                            : 'Choose a video from your device gallery or record one with your camera.'}
+                        </p>
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-[#aaaaaa] tabular-nums">
+                        MP4, MOV, WebM · {isHindi ? 'अधिकतम' : 'Max'} {MAX_VIDEO_SIZE_LABEL}
+                      </p>
+                    </div>
+
+                    <div className="space-y-2.5 pt-4">
+                      <button
+                        type="button"
+                        disabled={isPublishing}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-full h-12 rounded-full bg-[#0f0f0f] dark:bg-[#f1f1f1] text-white dark:text-[#0f0f0f] font-semibold text-sm flex items-center justify-center gap-2.5 active:scale-[0.98] transition-transform cursor-pointer"
+                      >
+                        <FolderOpen className="w-4 h-4" />
+                        <span>{isHindi ? 'गैलरी से वीडियो चुनें' : 'Choose from gallery'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isPublishing}
+                        onClick={() => cameraInputRef.current?.click()}
+                        className="w-full h-12 rounded-full bg-[#f2f2f2] dark:bg-[#222222] text-slate-900 dark:text-[#f1f1f1] font-semibold text-sm flex items-center justify-center gap-2.5 active:scale-[0.98] transition-transform cursor-pointer"
+                      >
+                        <Camera className="w-4 h-4" />
+                        <span>{isHindi ? 'कैमरे से रिकॉर्ड करें' : 'Record with camera'}</span>
+                      </button>
+
+                      {uploadMode === 'short' && (
+                        <button
+                          type="button"
+                          onClick={() => window.dispatchEvent(new CustomEvent('socialindia:open-shorts-studio'))}
+                          className="w-full h-11 rounded-full text-blue-600 dark:text-[#3ea6ff] font-medium text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Zap className="w-3.5 h-3.5" />
+                          <span>{isHindi ? 'क्लिप कैमरा स्टूडियो खोलें' : 'Open Clip Camera Studio'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* DESKTOP LARGE DRAG & DROP BOX (Hidden on mobile) */}
+                  <div 
+                    onDragOver={handleDragOver}
+                    onDragLeave={handleDragLeave}
+                    onDrop={handleDrop}
+                    className={`hidden md:flex border-2 border-dashed rounded-3xl p-8 sm:p-14 flex-col items-center justify-center text-center transition-all min-h-[380px] relative ${
+                      isDragging 
+                        ? 'border-[#065fd4] bg-blue-50/50 dark:bg-blue-950/30 scale-[1.01]' 
+                        : 'border-blue-200 dark:border-blue-900/60 bg-blue-50/15 dark:bg-slate-900/30 hover:border-[#065fd4]'
+                    }`}
+                  >
                   
                   {/* Center Upload Circle with Floating Media Badges */}
                   <div className="relative mb-3">
@@ -949,7 +1062,8 @@ export const UploadPage: React.FC = () => {
                     </button>
                   </div>
 
-                </div>
+                  </div>
+                </>
               )}
 
             </div>
@@ -1331,12 +1445,17 @@ export const UploadPage: React.FC = () => {
                   {isHindi ? 'सारांश समीक्षा' : 'Summary Review'}
                 </h4>
                 <div className="flex items-center gap-3">
-                  <div className="w-20 h-14 rounded-lg overflow-hidden bg-slate-900 shrink-0 border border-slate-200 dark:border-slate-700">
-                    <img 
-                      src={thumbnailPreviewUrl || thumbnailUrl || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=60'} 
-                      alt="" 
-                      className="w-full h-full object-cover" 
-                    />
+                  <div className="w-20 h-14 rounded-lg overflow-hidden bg-slate-900 shrink-0 border border-slate-200 dark:border-slate-700 flex items-center justify-center">
+                    {(thumbnailPreviewUrl || thumbnailUrl) ? (
+                      <img 
+                        src={thumbnailPreviewUrl || thumbnailUrl} 
+                        alt={title || 'Thumbnail preview'} 
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover" 
+                      />
+                    ) : (
+                      <Film className="w-5 h-5 text-slate-400" />
+                    )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{title || (isHindi ? 'शीर्षकहीन वीडियो' : 'Untitled Video')}</p>
@@ -1396,8 +1515,8 @@ export const UploadPage: React.FC = () => {
             </div>
           )}
 
-          {/* Navigation Bottom Action Bar */}
-          <div className="pt-6 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+          {/* Navigation Bottom Action Bar (Hidden on mobile Step 1 before file selection) */}
+          <div className={`pt-6 border-t border-slate-100 dark:border-slate-800 items-center justify-between gap-3 ${currentStep === 1 && !videoPreviewUrl ? 'hidden md:flex' : 'flex'}`}>
             
             {/* Left Action */}
             {currentStep === 1 ? (

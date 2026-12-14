@@ -266,7 +266,13 @@ export const MobileMenu: React.FC = () => {
               </h1>
               <button
                 type="button"
-                onClick={() => navigate('search')}
+                onClick={() => {
+                  if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                    window.dispatchEvent(new CustomEvent('socialindia:open-mobile-search'));
+                  } else {
+                    navigate('search');
+                  }
+                }}
                 className="min-w-[44px] min-h-[44px] -mr-2 rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer transition-colors active:scale-95"
                 aria-label={isHindi ? 'खोजें' : 'Search'}
               >
@@ -396,7 +402,13 @@ export const MobileMenu: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => navigate('search')}
+              onClick={() => {
+                if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                  window.dispatchEvent(new CustomEvent('socialindia:open-mobile-search'));
+                } else {
+                  navigate('search');
+                }
+              }}
               className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer transition-colors active:scale-95"
               aria-label={isHindi ? 'खोजें' : 'Search'}
               title={isHindi ? 'खोजें' : 'Search'}

@@ -6,12 +6,14 @@ import {
   Search as SearchIcon,
   ArrowLeft,
   Clock,
+  History,
   X,
   Check,
   Film,
   Play,
   Users,
   TrendingUp,
+  Mic,
 } from 'lucide-react';
 import { userService } from '../services/userService';
 import { subscriptionService } from '../services/subscriptionService';
@@ -24,6 +26,7 @@ import {
 import { isUserVerified } from '../utils/userUtils';
 import { useTranslation } from '../i18n';
 import { UserAvatar } from '../components/UserAvatar';
+import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import {
   searchHistoryService,
   SearchHistoryEntry,
@@ -408,6 +411,7 @@ export const Search: React.FC = () => {
   const { isHindi } = useTranslation();
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [voiceSearchOpen, setVoiceSearchOpen] = useState(false);
   const [videos, setVideos] = useState<Video[]>([]);
   const [matchingUsers, setMatchingUsers] = useState<User[]>([]);
   const [loadingVideos, setLoadingVideos] = useState(false);
@@ -692,77 +696,88 @@ export const Search: React.FC = () => {
   const isFetching = loadingUsers || loadingVideos;
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-6">
-      {/* Mobile Search Bar */}
-      <div className="flex items-center gap-2 md:hidden">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2 sm:py-6 space-y-4 sm:space-y-6">
+      {/* Mobile Native Top Search Bar */}
+      <div className="flex items-center gap-1.5 md:hidden -mx-2">
         <button
           type="button"
           onClick={() => navigate('home')}
           aria-label={isHindi ? 'वापस जाएं' : 'Back to Home'}
-          className="min-w-[44px] min-h-[44px] -ml-2 rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/10 text-slate-800 dark:text-white cursor-pointer transition-colors"
+          className="min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center active:bg-slate-100 dark:active:bg-white/10 text-slate-900 dark:text-white cursor-pointer transition-colors shrink-0"
         >
-          <ArrowLeft className="w-5 h-5" />
+          <ArrowLeft className="w-5 h-5 stroke-[2.2]" />
         </button>
 
-        <form onSubmit={handleFormSubmit} className="flex-1 relative">
+        <form onSubmit={handleFormSubmit} className="flex-1 min-w-0 h-10 px-3.5 rounded-full bg-[#f2f2f2] dark:bg-[#222222] flex items-center gap-2">
           <input
-            type="text"
+            type="search"
+            enterKeyHint="search"
             required
-            placeholder={
-              isHindi ? 'वीडियो, चैनल, क्लिप्स खोजें...' : 'Search videos, channels, clips...'
-            }
+            placeholder={isHindi ? 'SocialIndia पर खोजें' : 'Search SocialIndia'}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full h-11 pl-4 pr-20 bg-slate-100 dark:bg-[#212121] border border-transparent focus:border-blue-600/50 dark:focus:border-white/25 rounded-full text-sm text-slate-900 dark:text-[#f1f1f1] placeholder:text-slate-500 dark:placeholder:text-[#aaaaaa] focus:outline-none transition-colors"
+            className="w-full min-w-0 bg-transparent text-[15px] text-slate-900 dark:text-[#f1f1f1] placeholder:text-slate-500 dark:placeholder:text-[#888888] focus:outline-none [&::-webkit-search-cancel-button]:hidden"
           />
           {searchTerm && (
-            <button
-              type="button"
-              onClick={() => setSearchTerm('')}
-              aria-label={isHindi ? 'खोज साफ़ करें' : 'Clear search input'}
-              className="absolute right-10 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                aria-label={isHindi ? 'खोज साफ़ करें' : 'Clear search input'}
+                className="min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-500 dark:text-[#aaaaaa] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <button
+                type="submit"
+                aria-label={isHindi ? 'खोजें' : 'Search'}
+                className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-full text-slate-900 dark:text-white cursor-pointer shrink-0"
+              >
+                <SearchIcon className="w-4 h-4 stroke-[2.2]" />
+              </button>
+            </>
           )}
-          <button
-            type="submit"
-            aria-label={isHindi ? 'खोजें' : 'Search'}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[38px] min-h-[38px] flex items-center justify-center rounded-full text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/10 cursor-pointer"
-          >
-            <SearchIcon className="w-4 h-4" />
-          </button>
         </form>
+
+        <button
+          type="button"
+          onClick={() => setVoiceSearchOpen(true)}
+          aria-label={isHindi ? 'बोलकर खोजें' : 'Voice search'}
+          className="min-w-[40px] min-h-[40px] rounded-full bg-[#f2f2f2] dark:bg-[#222222] text-slate-900 dark:text-white active:scale-95 flex items-center justify-center cursor-pointer shrink-0 transition-transform"
+        >
+          <Mic className="w-[18px] h-[18px] stroke-[2.1]" />
+        </button>
       </div>
 
-      {/* Empty Query View: Clean Recent Searches & Trending Suggestions */}
+      {/* Empty Query View: Native Flat Recent Searches on Mobile, Structured on Desktop */}
       {!activeQuery && (
-        <div className="space-y-8 max-w-2xl">
+        <div className="space-y-6 sm:space-y-8 max-w-2xl -mx-4 sm:mx-0">
           {recentSearches.length > 0 && (
-            <section className="space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-200/80 dark:border-white/[0.08] pb-2">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-[#f1f1f1]">
+            <section className="space-y-1 sm:space-y-3">
+              <div className="flex items-center justify-between px-4 sm:px-0 sm:border-b sm:border-slate-200/80 sm:dark:border-white/[0.08] sm:pb-2">
+                <h2 className="text-[11px] sm:text-sm font-semibold uppercase sm:normal-case tracking-[0.06em] sm:tracking-normal text-slate-500 dark:text-[#aaaaaa] sm:text-slate-900 sm:dark:text-[#f1f1f1]">
                   {isHindi ? 'हाल की खोजें' : 'Recent searches'}
                 </h2>
                 <button
                   type="button"
                   onClick={handleClearAll}
-                  className="text-xs font-medium text-blue-600 dark:text-[#3ea6ff] hover:underline cursor-pointer"
+                  className="text-xs font-medium text-red-600 dark:text-[#ff4e45] sm:text-blue-600 sm:dark:text-[#3ea6ff] hover:underline cursor-pointer py-1"
                 >
-                  {isHindi ? 'सभी हटाएं' : 'Clear all'}
+                  {isHindi ? 'इतिहास साफ़ करें' : 'Clear history'}
                 </button>
               </div>
 
-              <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+              <div className="sm:divide-y sm:divide-slate-100 sm:dark:divide-white/[0.06]">
                 {recentSearches.map((item) => (
                   <div
                     key={item.id}
                     onClick={() => handleRecentClick(item.query)}
-                    className="flex items-center justify-between gap-3 min-h-[44px] py-2 px-1 hover:bg-slate-50 dark:hover:bg-white/[0.03] rounded-lg cursor-pointer transition-colors"
+                    className="flex items-center justify-between gap-3 min-h-[48px] px-4 sm:px-1 py-2 active:bg-slate-100 dark:active:bg-white/[0.06] sm:hover:bg-slate-50 sm:dark:hover:bg-white/[0.03] sm:rounded-lg cursor-pointer transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <Clock className="w-4 h-4 text-slate-400 shrink-0" />
-                      <span className="text-sm text-slate-800 dark:text-slate-200 truncate">
+                      <History className="w-[18px] h-[18px] sm:hidden text-slate-500 dark:text-[#aaaaaa] shrink-0" />
+                      <Clock className="hidden sm:block w-4 h-4 text-slate-400 shrink-0" />
+                      <span className="text-[15px] sm:text-sm text-slate-900 dark:text-[#f1f1f1] sm:text-slate-800 sm:dark:text-slate-200 truncate">
                         {item.query}
                       </span>
                     </div>
@@ -770,9 +785,9 @@ export const Search: React.FC = () => {
                       type="button"
                       onClick={(e) => handleRemoveItem(item.id, e)}
                       aria-label={isHindi ? 'खोज हटाएं' : 'Remove search'}
-                      className="min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-white/10 cursor-pointer shrink-0"
+                      className="min-w-[40px] min-h-[40px] sm:min-w-[36px] sm:min-h-[36px] -mr-2 sm:mr-0 rounded-full flex items-center justify-center text-slate-500 dark:text-[#aaaaaa] sm:text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer shrink-0"
                     >
-                      <X className="w-4 h-4" />
+                      <X className="w-[18px] h-[18px] sm:w-4 sm:h-4" />
                     </button>
                   </div>
                 ))}
@@ -780,10 +795,10 @@ export const Search: React.FC = () => {
             </section>
           )}
 
-          <section className="space-y-3">
-            <div className="flex items-center gap-2 border-b border-slate-200/80 dark:border-white/[0.08] pb-2">
-              <TrendingUp className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-[#f1f1f1]">
+          <section className="space-y-3 px-4 sm:px-0">
+            <div className="flex items-center gap-2 sm:border-b sm:border-slate-200/80 sm:dark:border-white/[0.08] sm:pb-2">
+              <TrendingUp className="hidden sm:block w-4 h-4 text-slate-500 dark:text-slate-400" />
+              <h2 className="text-[11px] sm:text-sm font-semibold uppercase sm:normal-case tracking-[0.06em] sm:tracking-normal text-slate-500 dark:text-[#aaaaaa] sm:text-slate-900 sm:dark:text-[#f1f1f1]">
                 {isHindi ? 'लोकप्रिय खोज सुझाव' : 'Popular searches'}
               </h2>
             </div>
@@ -793,7 +808,7 @@ export const Search: React.FC = () => {
                   key={i}
                   type="button"
                   onClick={() => handleRecentClick(sug)}
-                  className="min-h-[36px] px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.07] dark:hover:bg-white/[0.12] text-slate-800 dark:text-slate-200 rounded-lg text-xs font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                  className="min-h-[36px] px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.12] text-slate-800 dark:text-slate-200 rounded-full sm:rounded-lg text-xs font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0"
                 >
                   {sug}
                 </button>
@@ -1024,6 +1039,11 @@ export const Search: React.FC = () => {
           </div>
         </div>
       )}
+      <VoiceSearchModal
+        isOpen={voiceSearchOpen}
+        onClose={() => setVoiceSearchOpen(false)}
+        onTranscript={(transcript) => handleRecentClick(transcript)}
+      />
     </div>
   );
 };

@@ -82,8 +82,9 @@ export const CreateActionSheet: React.FC<CreateActionSheetProps> = ({
             {isHindi ? 'बनाएं' : 'Create'}
           </h2>
           <button 
+            type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#383838] transition-colors cursor-pointer"
+            className="w-11 h-11 -mr-2 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#383838] transition-colors cursor-pointer"
             aria-label={isHindi ? 'बंद करें' : 'Close'}
           >
             <X className="w-5 h-5 stroke-[2.2]" />
@@ -95,6 +96,7 @@ export const CreateActionSheet: React.FC<CreateActionSheetProps> = ({
           
           {/* 1. Create a Short (With official SocialIndia Clips / Shorts logo) */}
           <button
+            type="button"
             onClick={() => {
               onClose();
               onCreateShort();
@@ -109,7 +111,7 @@ export const CreateActionSheet: React.FC<CreateActionSheetProps> = ({
                 {isHindi ? 'क्लिप बनाएं' : 'Create a Clip'}
               </span>
               {isFirstTimeCreator && (
-                <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 text-[10px] font-extrabold shrink-0">
+                <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
                   +{FIRST_VIDEO_TOTAL_POINTS} {isHindi ? 'पॉइंट्स' : 'pts'}
                 </span>
               )}
@@ -118,6 +120,7 @@ export const CreateActionSheet: React.FC<CreateActionSheetProps> = ({
 
           {/* 2. Upload a Video */}
           <button
+            type="button"
             onClick={() => {
               onClose();
               onUploadVideo();
@@ -132,7 +135,7 @@ export const CreateActionSheet: React.FC<CreateActionSheetProps> = ({
                 {isHindi ? 'वीडियो अपलोड करें' : 'Upload a video'}
               </span>
               {isFirstTimeCreator && (
-                <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 text-[10px] font-extrabold shrink-0">
+                <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
                   +{FIRST_VIDEO_TOTAL_POINTS} {isHindi ? 'पॉइंट्स' : 'pts'}
                 </span>
               )}

@@ -11,7 +11,7 @@ import { User, Video, Playlist, ReportCategory, CommunityPost } from '../types';
 import { VideoGrid } from '../components/VideoGrid';
 import { PostCard } from '../components/community/PostCard';
 import { CreatePostBox } from '../components/community/CreatePostBox';
-import { getInitials, formatSubscribers, formatViews, formatTimeAgo } from '../utils/videoUtils';
+import { getInitials, formatSubscribers, formatViews, formatTimeAgo, formatDuration, prewarmVideoPlayback } from '../utils/videoUtils';
 import { compressBanner, compressAvatar } from '../utils/imageUtils';
 import { UserAvatar, updateUserAvatarCache } from '../components/UserAvatar';
 import { openShareModal } from '../components/ShareModal';
@@ -25,6 +25,7 @@ import {
   truncateSeoDescription,
 } from '../utils/seo';
 import { 
+  Home as HomeIcon,
   Video as VideoIcon, 
   Film, 
   Zap, 
@@ -114,7 +115,7 @@ const persistentChannelCache = new Map<string, {
 export const CreatorProfile: React.FC = () => {
   const { route, navigate } = useRouter();
   const { currentUser, currentUserProfile, addToast, loading: appLoading, refreshProfile, updateUserProfileState } = useApp();
-  const { t, isHindi } = useTranslation();
+  const { t, isHindi, formatViews: formatLocalizedViews, formatTime } = useTranslation();
   const activeUid = currentUser?.uid || currentUserProfile?.uid || '';
   
   // Resolve target username safely (remove leading @ and fallback to current logged-in profile if empty)
@@ -199,16 +200,19 @@ export const CreatorProfile: React.FC = () => {
     return true;
   });
 
-  const resolveTab = (subTabStr?: string): 'videos' | 'shorts' | 'playlists' | 'posts' | 'about' => {
+  type CreatorTab = 'home' | 'videos' | 'shorts' | 'playlists' | 'posts' | 'about';
+
+  const resolveTab = (subTabStr?: string): CreatorTab => {
     const raw = (subTabStr || '').toLowerCase().trim();
-    if (raw === 'shorts' || raw === 'short') return 'shorts';
+    if (raw === 'videos' || raw === 'video') return 'videos';
+    if (raw === 'shorts' || raw === 'short' || raw === 'clips' || raw === 'clip') return 'shorts';
     if (raw === 'playlists' || raw === 'playlist') return 'playlists';
     if (raw === 'posts' || raw === 'community' || raw === 'post') return 'posts';
     if (raw === 'about' || raw === 'info') return 'about';
-    return 'videos';
+    return 'home';
   };
 
-  const [activeTab, setActiveTab] = useState<'videos' | 'shorts' | 'playlists' | 'posts' | 'about'>(() => {
+  const [activeTab, setActiveTab] = useState<CreatorTab>(() => {
     return resolveTab(route.subTab || route.searchParams?.tab);
   });
 
@@ -233,12 +237,12 @@ export const CreatorProfile: React.FC = () => {
     }
   }, [route.subTab, route.searchParams?.tab]);
 
-  const handleTabChange = (newTab: 'videos' | 'shorts' | 'playlists' | 'posts' | 'about') => {
+  const handleTabChange = (newTab: CreatorTab) => {
     setActiveTab(newTab);
     const channelHandle = creator?.username || targetUsername || (currentUserProfile?.username ? currentUserProfile.username : '');
     if (channelHandle) {
       const cleanHandle = channelHandle.startsWith('@') ? channelHandle : `@${channelHandle}`;
-      const newHash = newTab === 'videos' ? `#/${cleanHandle}` : `#/${cleanHandle}/${newTab}`;
+      const newHash = newTab === 'home' ? `#/${cleanHandle}` : `#/${cleanHandle}/${newTab}`;
       if (window.location.hash !== newHash) {
         window.location.hash = newHash;
       }
@@ -347,6 +351,14 @@ export const CreatorProfile: React.FC = () => {
   const channelPlaylists = isOwner 
     ? playlists 
     : playlists.filter(p => !p.isPrivate && p.title.toLowerCase() !== 'saved videos');
+
+  const latestVideos = useMemo(() => {
+    return [...videos].sort((a, b) => {
+      const timeA = typeof a.createdAt === 'object' && a.createdAt !== null && 'seconds' in a.createdAt ? (a.createdAt as any).seconds * 1000 : new Date(a.createdAt || 0).getTime() || 0;
+      const timeB = typeof b.createdAt === 'object' && b.createdAt !== null && 'seconds' in b.createdAt ? (b.createdAt as any).seconds * 1000 : new Date(b.createdAt || 0).getTime() || 0;
+      return timeB - timeA;
+    });
+  }, [videos]);
 
   const sortedVideos = useMemo(() => {
     const list = [...videos];
@@ -706,18 +718,22 @@ export const CreatorProfile: React.FC = () => {
   // Loading skeleton (also holds while Firebase Auth hydrates own profile route)
   if ((loading || (appLoading && !targetUsername && !currentUser)) && !creator) {
     return (
-      <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-6 animate-pulse">
+      <div className="px-0 py-3 sm:p-6 max-w-6xl mx-auto space-y-5 sm:space-y-6 animate-pulse">
         {/* Banner Skeleton */}
-        <div className="h-36 sm:h-48 md:h-56 bg-slate-200 dark:bg-white/[0.06] rounded-xl w-full" />
+        <div className="px-3.5 sm:px-0">
+          <div className="h-36 sm:h-48 md:h-56 bg-slate-200 dark:bg-white/[0.06] rounded-xl w-full" />
+        </div>
 
         {/* Channel Details Skeleton */}
-        <div className="flex flex-col sm:flex-row items-center sm:items-center gap-5 sm:gap-7 py-2">
-          <div className="w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32 bg-slate-200 dark:bg-white/[0.08] rounded-full shrink-0" />
-          <div className="flex-1 space-y-3 text-center sm:text-left">
-            <div className="h-7 bg-slate-200 dark:bg-white/[0.08] rounded-lg w-52 mx-auto sm:mx-0" />
-            <div className="h-4 bg-slate-200 dark:bg-white/[0.06] rounded-md w-44 mx-auto sm:mx-0" />
-            <div className="h-4 bg-slate-200 dark:bg-white/[0.06] rounded-md w-72 mx-auto sm:mx-0" />
-            <div className="flex gap-2.5 pt-1 justify-center sm:justify-start">
+        <div className="px-3.5 sm:px-0 grid grid-cols-[64px_1fr] sm:grid-cols-[112px_1fr] md:grid-cols-[128px_1fr] gap-x-4 gap-y-3 sm:gap-x-6 py-1 items-center sm:items-start">
+          <div className="w-16 h-16 sm:w-28 sm:h-28 md:w-32 md:h-32 bg-slate-200 dark:bg-white/[0.08] rounded-full shrink-0" />
+          <div className="space-y-2.5">
+            <div className="h-6 sm:h-7 bg-slate-200 dark:bg-white/[0.08] rounded-lg w-48" />
+            <div className="h-4 bg-slate-200 dark:bg-white/[0.06] rounded-md w-40" />
+          </div>
+          <div className="col-span-2 sm:col-span-1 sm:col-start-2 space-y-2.5">
+            <div className="h-4 bg-slate-200 dark:bg-white/[0.06] rounded-md w-72 max-w-full" />
+            <div className="flex gap-2.5 pt-1">
               <div className="h-9 w-32 bg-slate-200 dark:bg-white/[0.08] rounded-lg" />
               <div className="h-9 w-28 bg-slate-200 dark:bg-white/[0.06] rounded-lg" />
             </div>
@@ -725,15 +741,15 @@ export const CreatorProfile: React.FC = () => {
         </div>
 
         {/* Tabs Skeleton */}
-        <div className="flex gap-6 border-b border-slate-200 dark:border-white/[0.08] pb-3">
-          {[...Array(5)].map((_, i) => (
-            <div key={i} className="h-5 w-16 bg-slate-200 dark:bg-white/[0.06] rounded-md" />
+        <div className="px-3.5 sm:px-0 flex gap-6 border-b border-slate-200 dark:border-white/[0.08] pb-3">
+          {[...Array(6)].map((_, i) => (
+            <div key={i} className="h-5 w-14 bg-slate-200 dark:bg-white/[0.06] rounded-md" />
           ))}
         </div>
 
         {/* Tab-matched Grid Skeleton */}
         {activeTab === 'shorts' ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+          <div className="px-3.5 sm:px-0 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
             {[...Array(5)].map((_, i) => (
               <div key={i} className="flex flex-col space-y-2">
                 <div className="aspect-[9/16] bg-slate-200 dark:bg-white/[0.06] rounded-xl w-full" />
@@ -743,7 +759,7 @@ export const CreatorProfile: React.FC = () => {
             ))}
           </div>
         ) : activeTab === 'playlists' ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="px-3.5 sm:px-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {[...Array(3)].map((_, i) => (
               <div key={i} className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden">
                 <div className="aspect-video bg-slate-200 dark:bg-white/[0.06] relative">
@@ -757,11 +773,11 @@ export const CreatorProfile: React.FC = () => {
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
             {[...Array(6)].map((_, i) => (
               <div key={i} className="space-y-3">
-                <div className="aspect-video bg-slate-200 dark:bg-white/[0.06] rounded-xl w-full" />
-                <div className="flex gap-3">
+                <div className="aspect-video bg-slate-200 dark:bg-white/[0.06] rounded-none sm:rounded-xl w-full" />
+                <div className="flex gap-3 px-3.5 sm:px-0">
                   <div className="w-9 h-9 bg-slate-200 dark:bg-white/[0.06] rounded-full shrink-0" />
                   <div className="flex-1 space-y-2">
                     <div className="h-4 bg-slate-200 dark:bg-white/[0.08] rounded w-[90%]" />
@@ -1020,7 +1036,7 @@ export const CreatorProfile: React.FC = () => {
   const totalVideoCount = loadingVideos && loadingShorts ? null : videos.length + shorts.length;
 
   return (
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
+    <div className="px-0 py-3 sm:p-6 max-w-6xl mx-auto space-y-5 sm:space-y-6">
       {/* Hidden File Input for Device/Gallery Banner Selection */}
       <input
         type="file"
@@ -1031,9 +1047,9 @@ export const CreatorProfile: React.FC = () => {
       />
 
       {/* UNIFIED CHANNEL HEADER */}
-      <header className="space-y-5">
+      <header className="px-3.5 sm:px-0 space-y-4 sm:space-y-5">
         {hasVisibleBanner ? (
-          <div className="relative w-full h-36 sm:h-48 md:h-56 rounded-xl overflow-hidden border border-slate-200/80 dark:border-white/[0.08] bg-slate-100 dark:bg-white/[0.04] group/banner">
+          <div className="relative w-full h-32 sm:h-48 md:h-56 rounded-xl overflow-hidden border border-slate-200/80 dark:border-white/[0.08] bg-slate-100 dark:bg-white/[0.04] group/banner">
             <button
               type="button"
               onClick={() => navigate('home')}
@@ -1078,16 +1094,16 @@ export const CreatorProfile: React.FC = () => {
           </div>
         )}
 
-        {/* Channel Identity & Actions */}
-        <div className="flex flex-col sm:flex-row sm:items-start gap-4 sm:gap-6">
+        {/* Channel Identity & Actions (Compact horizontal Avatar+Meta on mobile, full desktop columns) */}
+        <div className="grid grid-cols-[68px_minmax(0,1fr)] sm:grid-cols-[112px_minmax(0,1fr)] md:grid-cols-[128px_minmax(0,1fr)] gap-x-3.5 gap-y-3 sm:gap-x-6 sm:gap-y-2.5 items-center sm:items-start">
           {/* Avatar */}
-          <div className="relative w-20 h-20 sm:w-28 sm:h-28 md:w-32 md:h-32 rounded-full overflow-hidden shrink-0 ring-1 ring-slate-200 dark:ring-white/[0.12] bg-slate-100 dark:bg-white/[0.06] group">
+          <div className="relative w-[68px] h-[68px] sm:w-28 sm:h-28 md:w-32 md:h-32 sm:row-span-2 rounded-full overflow-hidden shrink-0 ring-1 ring-slate-200 dark:ring-white/[0.12] bg-slate-100 dark:bg-white/[0.06] group">
             <UserAvatar
               uid={creator.uid}
               fallbackPhotoURL={creator.photoURL}
               fallbackDisplayName={creator.displayName}
               size="xl"
-              className="w-full h-full text-2xl sm:text-4xl"
+              className="w-full h-full text-xl sm:text-4xl"
             />
             {isOwner && (
               <>
@@ -1111,61 +1127,62 @@ export const CreatorProfile: React.FC = () => {
             )}
           </div>
 
-          {/* Channel Details & Action Row */}
-          <div className="flex-1 min-w-0 space-y-2.5">
-            <div className="space-y-1">
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-                <span className="truncate">{creator.displayName}</span>
-                {isUserVerified(creator) && (
-                  <CheckCircle2
-                    className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0"
-                    aria-label="Verified Channel"
-                  />
-                )}
-              </h1>
+          {/* Channel Title + Handle/Followers/Videos */}
+          <div className="min-w-0 space-y-1">
+            <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5 sm:gap-2">
+              <span className="truncate">{creator.displayName}</span>
+              {isUserVerified(creator) && (
+                <CheckCircle2
+                  className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600 dark:text-blue-400 shrink-0"
+                  aria-label="Verified Channel"
+                />
+              )}
+            </h1>
 
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-slate-600 dark:text-slate-400 tabular-nums">
-                <span className="font-semibold text-slate-900 dark:text-slate-200">@{creator.username}</span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {isHindi
-                    ? `${formatSubscribers(creator.followersCount).replace(/followers?|subscribers?/i, '').trim()} फ़ॉलोअर्स`
-                    : formatSubscribers(creator.followersCount)}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {totalVideoCount === null ? '—' : totalVideoCount.toLocaleString()}{' '}
-                  {isHindi ? 'वीडियो' : totalVideoCount === 1 ? 'video' : 'videos'}
-                </span>
-                {normalizedWebsite && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <a
-                      href={normalizedWebsite}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline font-medium"
-                    >
-                      <span className="truncate max-w-[180px]">
-                        {normalizedWebsite.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')}
-                      </span>
-                      <ExternalLink className="w-3 h-3 shrink-0" />
-                    </a>
-                  </>
-                )}
-              </div>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] sm:text-[13px] text-slate-600 dark:text-slate-400 tabular-nums">
+              <span className="font-semibold text-slate-900 dark:text-slate-200">@{creator.username}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {isHindi
+                  ? `${formatSubscribers(creator.followersCount).replace(/followers?|subscribers?/i, '').trim()} फ़ॉलोअर्स`
+                  : formatSubscribers(creator.followersCount)}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {totalVideoCount === null ? '—' : totalVideoCount.toLocaleString()}{' '}
+                {isHindi ? 'वीडियो' : totalVideoCount === 1 ? 'video' : 'videos'}
+              </span>
+              {normalizedWebsite && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <a
+                    href={normalizedWebsite}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline font-medium"
+                  >
+                    <span className="truncate max-w-[180px]">
+                      {normalizedWebsite.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')}
+                    </span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                </>
+              )}
             </div>
+          </div>
 
+          {/* Bio & Unified Action Row */}
+          <div className="col-span-2 sm:col-span-1 sm:col-start-2 min-w-0 space-y-2.5">
             {creator.bio && creator.bio.trim() ? (
               <button
                 type="button"
                 onClick={() => handleTabChange('about')}
-                className="block text-left text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed cursor-pointer hover:text-slate-900 dark:hover:text-white transition-colors"
+                className="block text-left text-[13px] sm:text-sm text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed cursor-pointer hover:text-slate-900 dark:hover:text-white transition-colors"
                 title={isHindi ? 'चैनल के बारे में अधिक जानें' : 'More about this channel'}
               >
                 <span className="line-clamp-2">{creator.bio.trim()}</span>
                 <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 mt-0.5 inline-block">
-                  {isHindi ? 'और पढ़ें' : 'More'}
+                  {isHindi ? '...और पढ़ें' : '...more'}
                 </span>
               </button>
             ) : isOwner ? (
@@ -1191,13 +1208,13 @@ export const CreatorProfile: React.FC = () => {
             )}
 
             {/* Unified Action Row */}
-            <div className="pt-1 flex flex-wrap items-center gap-2">
+            <div className="pt-0.5 flex flex-wrap items-center gap-2">
               {isOwner ? (
                 <>
                   <button
                     type="button"
                     onClick={() => navigate('studio')}
-                    className="px-4 py-2 bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 text-[13px] font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="px-4 py-2 bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 text-[13px] font-semibold rounded-full sm:rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <SettingsIcon className="w-4 h-4 shrink-0" />
                     <span>{t('nav_studio', 'Creator Studio')}</span>
@@ -1205,7 +1222,7 @@ export const CreatorProfile: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => navigate('upload')}
-                    className="px-3.5 py-2 bg-white dark:bg-[#141414] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-[13px] font-semibold rounded-lg inline-flex items-center gap-1.5 border border-slate-200 dark:border-white/[0.1] cursor-pointer transition-colors"
+                    className="px-3.5 py-2 bg-white dark:bg-[#141414] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-[13px] font-semibold rounded-full sm:rounded-lg inline-flex items-center gap-1.5 border border-slate-200 dark:border-white/[0.1] cursor-pointer transition-colors"
                   >
                     <Upload className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                     <span>{isHindi ? 'वीडियो अपलोड' : 'Upload'}</span>
@@ -1213,7 +1230,7 @@ export const CreatorProfile: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => navigate('settings', 'profile')}
-                    className="px-3.5 py-2 bg-white dark:bg-[#141414] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-[13px] font-semibold rounded-lg inline-flex items-center gap-1.5 border border-slate-200 dark:border-white/[0.1] cursor-pointer transition-colors"
+                    className="px-3.5 py-2 bg-white dark:bg-[#141414] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-[13px] font-semibold rounded-full sm:rounded-lg inline-flex items-center gap-1.5 border border-slate-200 dark:border-white/[0.1] cursor-pointer transition-colors"
                   >
                     <Pencil className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
                     <span>{isHindi ? 'प्रोफ़ाइल संपादित करें' : 'Edit profile'}</span>
@@ -1222,7 +1239,7 @@ export const CreatorProfile: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleOpenBannerPicker}
-                      className="px-3.5 py-2 bg-white dark:bg-[#141414] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-[13px] font-semibold rounded-lg inline-flex items-center gap-1.5 border border-slate-200 dark:border-white/[0.1] cursor-pointer transition-colors"
+                      className="px-3.5 py-2 bg-white dark:bg-[#141414] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-[13px] font-semibold rounded-full sm:rounded-lg inline-flex items-center gap-1.5 border border-slate-200 dark:border-white/[0.1] cursor-pointer transition-colors"
                       title={isHindi ? 'गैलरी या डिवाइस से बैनर जोड़ें' : 'Add channel banner'}
                     >
                       <Camera className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
@@ -1232,7 +1249,7 @@ export const CreatorProfile: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleShareChannel}
-                    className="px-3.5 py-2 bg-white dark:bg-[#141414] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-[13px] font-semibold rounded-lg inline-flex items-center gap-1.5 border border-slate-200 dark:border-white/[0.1] cursor-pointer transition-colors"
+                    className="px-3.5 py-2 bg-white dark:bg-[#141414] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-[13px] font-semibold rounded-full sm:rounded-lg inline-flex items-center gap-1.5 border border-slate-200 dark:border-white/[0.1] cursor-pointer transition-colors"
                   >
                     <Share2 className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                     <span>{isHindi ? 'शेयर' : 'Share'}</span>
@@ -1244,7 +1261,7 @@ export const CreatorProfile: React.FC = () => {
                     type="button"
                     onClick={handleSubscribeToggle}
                     disabled={subscribing}
-                    className={`min-w-[112px] justify-center px-5 py-2 rounded-lg font-semibold text-[13px] transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5 shrink-0 border ${
+                    className={`min-w-[112px] justify-center px-5 py-2 rounded-full sm:rounded-lg font-semibold text-[13px] transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5 shrink-0 border ${
                       subscribed ? 'si-btn-following' : 'si-btn-follow'
                     }`}
                   >
@@ -1261,7 +1278,7 @@ export const CreatorProfile: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => navigate('chat', creator.uid)}
-                    className="px-3.5 py-2 bg-white dark:bg-[#141414] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-[13px] font-semibold rounded-lg inline-flex items-center gap-1.5 border border-slate-200 dark:border-white/[0.1] cursor-pointer transition-colors"
+                    className="px-3.5 py-2 bg-white dark:bg-[#141414] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-[13px] font-semibold rounded-full sm:rounded-lg inline-flex items-center gap-1.5 border border-slate-200 dark:border-white/[0.1] cursor-pointer transition-colors"
                   >
                     <MessageSquare className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                     <span>{isHindi ? 'मैसेज' : 'Message'}</span>
@@ -1270,7 +1287,7 @@ export const CreatorProfile: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleShareChannel}
-                    className="px-3.5 py-2 bg-white dark:bg-[#141414] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-[13px] font-semibold rounded-lg inline-flex items-center gap-1.5 border border-slate-200 dark:border-white/[0.1] cursor-pointer transition-colors"
+                    className="px-3.5 py-2 bg-white dark:bg-[#141414] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-800 dark:text-slate-100 text-[13px] font-semibold rounded-full sm:rounded-lg inline-flex items-center gap-1.5 border border-slate-200 dark:border-white/[0.1] cursor-pointer transition-colors"
                   >
                     <Share2 className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                     <span>{isHindi ? 'शेयर' : 'Share'}</span>
@@ -1279,7 +1296,7 @@ export const CreatorProfile: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setReportModalOpen(true)}
-                    className="p-2 bg-white dark:bg-[#141414] hover:bg-rose-50 dark:hover:bg-rose-950/30 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg transition-colors cursor-pointer border border-slate-200 dark:border-white/[0.1]"
+                    className="p-2 bg-white dark:bg-[#141414] hover:bg-rose-50 dark:hover:bg-rose-950/30 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-full sm:rounded-lg transition-colors cursor-pointer border border-slate-200 dark:border-white/[0.1]"
                     title={isHindi ? 'चैनल रिपोर्ट करें' : 'Report channel'}
                     aria-label={isHindi ? 'चैनल रिपोर्ट करें' : 'Report channel'}
                   >
@@ -1292,15 +1309,31 @@ export const CreatorProfile: React.FC = () => {
         </div>
       </header>
 
-      {/* PROFILE NAVIGATION TABS */}
+      {/* PROFILE NAVIGATION TABS (YouTube-style Home + Videos + Clips + Playlists + Community + About) */}
       <nav
         aria-label="Channel sections"
-        className="flex border-b border-slate-200 dark:border-white/[0.08] gap-1 sm:gap-5 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        className="px-3.5 sm:px-0 flex border-b border-slate-200 dark:border-white/[0.08] gap-1 sm:gap-5 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
       >
         <button
           type="button"
+          onClick={() => handleTabChange('home')}
+          className={`pb-3 px-2.5 sm:px-2 text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap relative transition-colors ${
+            activeTab === 'home'
+              ? 'font-semibold text-slate-900 dark:text-white'
+              : 'font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+          }`}
+        >
+          <HomeIcon className="w-4 h-4 shrink-0" />
+          <span>{t('nav_home', 'Home')}</span>
+          {activeTab === 'home' && (
+            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-slate-900 dark:bg-white rounded-full" />
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() => handleTabChange('videos')}
-          className={`pb-3 px-2 text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap relative transition-colors ${
+          className={`pb-3 px-2.5 sm:px-2 text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap relative transition-colors ${
             activeTab === 'videos'
               ? 'font-semibold text-slate-900 dark:text-white'
               : 'font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -1319,7 +1352,7 @@ export const CreatorProfile: React.FC = () => {
         <button
           type="button"
           onClick={() => handleTabChange('shorts')}
-          className={`pb-3 px-2 text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap relative transition-colors ${
+          className={`pb-3 px-2.5 sm:px-2 text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap relative transition-colors ${
             activeTab === 'shorts'
               ? 'font-semibold text-slate-900 dark:text-white'
               : 'font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -1338,7 +1371,7 @@ export const CreatorProfile: React.FC = () => {
         <button
           type="button"
           onClick={() => handleTabChange('playlists')}
-          className={`pb-3 px-2 text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap relative transition-colors ${
+          className={`pb-3 px-2.5 sm:px-2 text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap relative transition-colors ${
             activeTab === 'playlists'
               ? 'font-semibold text-slate-900 dark:text-white'
               : 'font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -1357,7 +1390,7 @@ export const CreatorProfile: React.FC = () => {
         <button
           type="button"
           onClick={() => handleTabChange('posts')}
-          className={`pb-3 px-2 text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap relative transition-colors ${
+          className={`pb-3 px-2.5 sm:px-2 text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap relative transition-colors ${
             activeTab === 'posts'
               ? 'font-semibold text-slate-900 dark:text-white'
               : 'font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -1376,7 +1409,7 @@ export const CreatorProfile: React.FC = () => {
         <button
           type="button"
           onClick={() => handleTabChange('about')}
-          className={`pb-3 px-2 text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap relative transition-colors ${
+          className={`pb-3 px-2.5 sm:px-2 text-sm flex items-center gap-2 cursor-pointer whitespace-nowrap relative transition-colors ${
             activeTab === 'about'
               ? 'font-semibold text-slate-900 dark:text-white'
               : 'font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -1391,43 +1424,307 @@ export const CreatorProfile: React.FC = () => {
       </nav>
 
       {/* TAB CONTENT */}
-      <div className="pt-2">
+      <div className="pt-1 sm:pt-2">
+        {/* HOME TAB (YouTube-style Channel Home with Homepage-style mobile video cards + Clips + Playlists + Community shelves) */}
+        {activeTab === 'home' && (
+          <div className="space-y-6 sm:space-y-8">
+            {/* 1. Videos Shelf (Homepage-style full-bleed mobile video cards) */}
+            {(loadingVideos || latestVideos.length > 0) && (
+              <section className="space-y-3 sm:space-y-4">
+                <div className="px-3.5 sm:px-0 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <VideoIcon className="w-4 h-4 text-slate-700 dark:text-slate-300 shrink-0" />
+                    <h2 className="text-[16px] sm:text-lg font-bold text-[#0f0f0f] dark:text-[#f1f1f1]">
+                      {t('tab_videos', 'Videos')}
+                    </h2>
+                  </div>
+                  {latestVideos.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleTabChange('videos')}
+                      className="px-3 py-1 rounded-full text-xs font-semibold text-[#0f0f0f] dark:text-[#f1f1f1] bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] transition-colors cursor-pointer"
+                    >
+                      {isHindi ? 'सभी देखें' : 'View all'}
+                    </button>
+                  )}
+                </div>
+
+                {loadingVideos ? (
+                  <VideoGrid
+                    videos={[]}
+                    loading={true}
+                    skeletonCount={3}
+                    fullBleedMobile={true}
+                    gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-4 sm:gap-6"
+                  />
+                ) : (
+                  <VideoGrid
+                    videos={latestVideos.slice(0, 6)}
+                    loading={false}
+                    hideNotInterested={true}
+                    fullBleedMobile={true}
+                    priorityCount={2}
+                    gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-4 sm:gap-6"
+                  />
+                )}
+              </section>
+            )}
+
+            {/* 2. Clips Shelf (Horizontal swipe strip on mobile matching Homepage) */}
+            {shorts.length > 0 && (
+              <section className="space-y-3 sm:space-y-4">
+                <div className="px-3.5 sm:px-0 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <h2 className="text-[16px] sm:text-lg font-bold text-[#0f0f0f] dark:text-[#f1f1f1]">
+                      {t('tab_shorts', 'Clips')}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange('shorts')}
+                    className="px-3 py-1 rounded-full text-xs font-semibold text-[#0f0f0f] dark:text-[#f1f1f1] bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] transition-colors cursor-pointer"
+                  >
+                    {isHindi ? 'सभी देखें' : 'View all'}
+                  </button>
+                </div>
+
+                <div className="flex overflow-x-auto gap-3 px-3.5 pb-1 snap-x snap-mandatory [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-4 sm:px-0 sm:overflow-visible">
+                  {shorts.slice(0, 10).map((short) => (
+                    <a
+                      key={short.videoId}
+                      href={`/clips/${encodeURIComponent(short.videoId)}?creator=${encodeURIComponent(short.creatorId)}`}
+                      draggable={true}
+                      title={short.title}
+                      onPointerDown={(e) => {
+                        if (e.pointerType === 'touch') return;
+                        videoService.cacheVideo(short);
+                        prewarmVideoPlayback(short.videoUrl, { isShort: true, fileSizeBytes: short.fileSizeBytes, duration: short.duration });
+                      }}
+                      onClick={(e) => {
+                        if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                        e.preventDefault();
+                        navigate('clips', short.videoId, { creator: short.creatorId });
+                      }}
+                      className="w-[41vw] min-w-[144px] max-w-[168px] shrink-0 snap-start sm:w-full sm:min-w-0 sm:max-w-none sm:shrink group flex flex-col cursor-pointer"
+                    >
+                      <div className="relative rounded-xl overflow-hidden aspect-[9/16] bg-slate-100 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.08]">
+                        {short.thumbnailUrl ? (
+                          <img
+                            src={short.thumbnailUrl}
+                            alt={short.title}
+                            referrerPolicy="no-referrer"
+                            draggable={false}
+                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 pointer-events-none select-none"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-slate-400 dark:text-slate-600">
+                            <Zap className="w-8 h-8" />
+                          </div>
+                        )}
+                        {short.duration ? (
+                          <span className="duration-badge">{formatDuration(short.duration)}</span>
+                        ) : null}
+                      </div>
+
+                      <div className="mt-2 px-0.5 space-y-0.5">
+                        <h4 className="text-[13px] font-semibold text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                          {short.title}
+                        </h4>
+                        <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                          <span>{formatLocalizedViews(short.viewsCount || 0)}</span>
+                        </div>
+                      </div>
+                    </a>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 3. Playlists Shelf */}
+            {channelPlaylists.length > 0 && (
+              <section className="px-3.5 sm:px-0 space-y-3 sm:space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Bookmark className="w-4 h-4 text-slate-700 dark:text-slate-300 shrink-0" />
+                    <h2 className="text-[16px] sm:text-lg font-bold text-[#0f0f0f] dark:text-[#f1f1f1]">
+                      {t('tab_playlists', 'Playlists')}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange('playlists')}
+                    className="px-3 py-1 rounded-full text-xs font-semibold text-[#0f0f0f] dark:text-[#f1f1f1] bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] transition-colors cursor-pointer"
+                  >
+                    {isHindi ? 'सभी देखें' : 'View all'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                  {channelPlaylists.slice(0, 3).map((pl) => {
+                    const plTargetUrl = pl.videoIds && pl.videoIds.length > 0
+                      ? `#/watch/${pl.videoIds[0]}?list=${pl.playlistId}`
+                      : `#/playlist/${pl.playlistId}`;
+                    return (
+                      <a
+                        key={pl.playlistId}
+                        href={plTargetUrl}
+                        draggable={true}
+                        title={pl.title}
+                        onClick={(e) => {
+                          if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                          e.preventDefault();
+                          if (pl.videoIds && pl.videoIds.length > 0) {
+                            navigate('watch', pl.videoIds[0], { list: pl.playlistId });
+                          } else {
+                            addToast(isHindi ? 'यह प्लेलिस्ट अभी खाली है।' : 'This playlist is currently empty.', 'info');
+                          }
+                        }}
+                        className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-white/[0.08] hover:border-slate-300 dark:hover:border-white/[0.16] rounded-xl overflow-hidden transition-colors cursor-pointer group block"
+                      >
+                        <div className="aspect-video bg-slate-100 dark:bg-white/[0.05] relative overflow-hidden flex items-center justify-center">
+                          {pl.thumbnailUrl ? (
+                            <img
+                              src={pl.thumbnailUrl}
+                              alt={pl.title}
+                              referrerPolicy="no-referrer"
+                              draggable={false}
+                              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 pointer-events-none select-none"
+                            />
+                          ) : (
+                            <Film className="w-9 h-9 text-slate-400 dark:text-slate-600" />
+                          )}
+                          <div className="absolute inset-y-0 right-0 w-1/3 bg-black/75 flex flex-col items-center justify-center text-white p-2 pointer-events-none">
+                            <Bookmark className="w-4 h-4 mb-1 text-white/80" />
+                            <span className="text-sm font-semibold tabular-nums">{pl.videoIds?.length || 0}</span>
+                            <span className="text-[11px] text-white/75">{isHindi ? 'वीडियो' : 'videos'}</span>
+                          </div>
+                        </div>
+                        <div className="p-3.5 sm:p-4 space-y-1">
+                          <h4 className="text-sm font-semibold text-slate-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                            {pl.title}
+                          </h4>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
+                            {pl.description || (isHindi ? 'SocialIndia पर निर्मित प्लेलिस्ट' : 'Playlist on SocialIndia')}
+                          </p>
+                        </div>
+                      </a>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* 4. Latest Community Post Preview */}
+            {posts.length > 0 && (
+              <section className="px-3.5 sm:px-0 space-y-3 sm:space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <MessageSquare className="w-4 h-4 text-slate-700 dark:text-slate-300 shrink-0" />
+                    <h2 className="text-[16px] sm:text-lg font-bold text-[#0f0f0f] dark:text-[#f1f1f1]">
+                      {isHindi ? 'कम्युनिटी' : 'Community'}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange('posts')}
+                    className="px-3 py-1 rounded-full text-xs font-semibold text-[#0f0f0f] dark:text-[#f1f1f1] bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] transition-colors cursor-pointer"
+                  >
+                    {isHindi ? 'सभी देखें' : 'View all'}
+                  </button>
+                </div>
+
+                <div className="max-w-2xl">
+                  <PostCard
+                    post={posts[0]}
+                    onPostDeleted={(deletedId) => {
+                      setPosts((prev) => prev.filter((item) => item.postId !== deletedId));
+                    }}
+                  />
+                </div>
+              </section>
+            )}
+
+            {/* Empty Channel Home State */}
+            {!loadingVideos && !loadingShorts && !loadingPlaylists && !loadingPosts &&
+              videos.length === 0 && shorts.length === 0 && channelPlaylists.length === 0 && posts.length === 0 && (
+              <div className="mx-3.5 sm:mx-0 py-16 px-4 border border-dashed border-slate-200 dark:border-white/[0.08] rounded-xl text-center flex flex-col items-center justify-center space-y-2.5 bg-slate-50/40 dark:bg-white/[0.01]">
+                <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-white/[0.06] flex items-center justify-center text-slate-400 dark:text-slate-500">
+                  <HomeIcon className="w-6 h-6" />
+                </div>
+                <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  {isHindi ? 'इस चैनल पर अभी कोई सामग्री नहीं है' : 'This channel has no content yet'}
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm leading-relaxed">
+                  {isOwner
+                    ? (isHindi ? 'अपना पहला वीडियो या क्लिप अपलोड करें और इसे अपने चैनल होम पर दिखाएं।' : 'Upload your first video or Clip to showcase it on your channel Home.')
+                    : (isHindi ? 'इस क्रिएटर ने अभी तक कोई वीडियो, क्लिप या पोस्ट अपलोड नहीं किया है।' : 'This creator has not shared any videos, Clips, or posts yet.')}
+                </p>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('upload')}
+                    className="mt-2 px-4 py-2 bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'वीडियो अपलोड करें' : 'Upload video'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* VIDEOS TAB */}
         {activeTab === 'videos' && (
           <div className="space-y-4">
             {(videos.length > 0 || loadingVideos) && (
-              <div className="inline-flex items-center p-1 bg-slate-100 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.08] rounded-lg gap-0.5">
-                {(['latest', 'popular', 'oldest'] as const).map((mode) => {
-                  const labels = {
-                    latest: isHindi ? 'नवीनतम' : 'Latest',
-                    popular: isHindi ? 'लोकप्रिय' : 'Popular',
-                    oldest: isHindi ? 'पुराने' : 'Oldest',
-                  };
-                  const active = videoSort === mode;
-                  return (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => setVideoSort(mode)}
-                      className={`px-3 py-1 text-xs font-medium rounded-md cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-white dark:bg-[#1a1a1a] text-slate-900 dark:text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {labels[mode]}
-                    </button>
-                  );
-                })}
+              <div className="px-3.5 sm:px-0">
+                <div className="inline-flex items-center p-1 bg-slate-100 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.08] rounded-lg gap-0.5">
+                  {(['latest', 'popular', 'oldest'] as const).map((mode) => {
+                    const labels = {
+                      latest: isHindi ? 'नवीनतम' : 'Latest',
+                      popular: isHindi ? 'लोकप्रिय' : 'Popular',
+                      oldest: isHindi ? 'पुराने' : 'Oldest',
+                    };
+                    const active = videoSort === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setVideoSort(mode)}
+                        className={`px-3 py-1 text-xs font-medium rounded-md cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-white dark:bg-[#1a1a1a] text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {labels[mode]}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
             {loadingVideos ? (
-              <VideoGrid videos={[]} loading={true} />
+              <VideoGrid
+                videos={[]}
+                loading={true}
+                fullBleedMobile={true}
+                gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-4 sm:gap-6"
+              />
             ) : sortedVideos.length > 0 ? (
-              <VideoGrid videos={sortedVideos} loading={false} hideNotInterested={true} />
+              <VideoGrid
+                videos={sortedVideos}
+                loading={false}
+                hideNotInterested={true}
+                fullBleedMobile={true}
+                gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-4 sm:gap-6"
+              />
             ) : (
-              <div className="py-16 px-4 border border-dashed border-slate-200 dark:border-white/[0.08] rounded-xl text-center flex flex-col items-center justify-center space-y-2.5 bg-slate-50/40 dark:bg-white/[0.01]">
+              <div className="mx-3.5 sm:mx-0 py-16 px-4 border border-dashed border-slate-200 dark:border-white/[0.08] rounded-xl text-center flex flex-col items-center justify-center space-y-2.5 bg-slate-50/40 dark:bg-white/[0.01]">
                 <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-white/[0.06] flex items-center justify-center text-slate-400 dark:text-slate-500">
                   <VideoIcon className="w-6 h-6" />
                 </div>
@@ -1456,7 +1753,7 @@ export const CreatorProfile: React.FC = () => {
 
         {/* SHORTS / CLIPS TAB */}
         {activeTab === 'shorts' && (
-          <div className="space-y-4">
+          <div className="px-3.5 sm:px-0 space-y-4">
             {loadingShorts ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
                 {Array.from({ length: 5 }).map((_, idx) => (
@@ -1522,11 +1819,11 @@ export const CreatorProfile: React.FC = () => {
                         {short.title}
                       </h4>
                       <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        <span>{formatViews(short.viewsCount || 0)}</span>
+                        <span>{formatLocalizedViews(short.viewsCount || 0)}</span>
                         {short.createdAt && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="truncate">{formatTimeAgo(short.createdAt)}</span>
+                            <span className="truncate">{formatTime(short.createdAt)}</span>
                           </>
                         )}
                       </div>
@@ -1564,7 +1861,7 @@ export const CreatorProfile: React.FC = () => {
 
         {/* PLAYLISTS TAB */}
         {activeTab === 'playlists' && (
-          <div className="space-y-4">
+          <div className="px-3.5 sm:px-0 space-y-4">
             {loadingPlaylists ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {Array.from({ length: 3 }).map((_, idx) => (
@@ -1668,7 +1965,7 @@ export const CreatorProfile: React.FC = () => {
 
         {/* COMMUNITY / POSTS TAB */}
         {activeTab === 'posts' && (
-          <div className="max-w-2xl mx-auto space-y-5">
+          <div className="px-3.5 sm:px-0 max-w-2xl mx-auto space-y-5">
             {isOwner && (
               <div id="creator-post-creation-box" className="scroll-mt-20">
                 <CreatePostBox
@@ -1733,7 +2030,7 @@ export const CreatorProfile: React.FC = () => {
 
         {/* ABOUT TAB */}
         {activeTab === 'about' && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="px-3.5 sm:px-0 grid grid-cols-1 md:grid-cols-3 gap-5">
             {/* Description & Details (Left 2 cols) */}
             <div className="md:col-span-2 space-y-5">
               <div className="bg-white dark:bg-[#141414] border border-slate-200/80 dark:border-white/[0.08] p-5 rounded-xl space-y-3.5">

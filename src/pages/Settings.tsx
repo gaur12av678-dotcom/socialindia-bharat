@@ -35,7 +35,9 @@ import {
   ExternalLink,
   AlertCircle,
   Lock,
-  RefreshCw
+  RefreshCw,
+  PlayCircle,
+  Subtitles
 } from 'lucide-react';
 import { payoutService } from '../services/payoutService';
 import { WithdrawalRequest, Video, VerificationRequest } from '../types';
@@ -127,6 +129,29 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
   const [age, setAge] = useState('Not selected');
   const [newsletter, setNewsletter] = useState<'active' | 'inactive'>('active');
   const [allowComments, setAllowComments] = useState<boolean>(() => currentUserProfile?.allowComments !== false);
+  const [autoplayEnabled, setAutoplayEnabled] = useState<boolean>(() => {
+    try { return localStorage.getItem('socialindia_autoplay') !== 'false'; } catch { return true; }
+  });
+  const [captionsEnabled, setCaptionsEnabled] = useState<boolean>(() => {
+    try { return localStorage.getItem('socialindia_captions') === 'true'; } catch { return false; }
+  });
+
+  useEffect(() => {
+    const syncAutoplay = (e: Event) => {
+      const val = (e as CustomEvent<{ enabled?: boolean }>).detail?.enabled;
+      if (typeof val === 'boolean') setAutoplayEnabled(val);
+    };
+    const syncCaptions = (e: Event) => {
+      const val = (e as CustomEvent<{ enabled?: boolean }>).detail?.enabled;
+      if (typeof val === 'boolean') setCaptionsEnabled(val);
+    };
+    window.addEventListener('socialindia:autoplay-change', syncAutoplay);
+    window.addEventListener('socialindia:captions-change', syncCaptions);
+    return () => {
+      window.removeEventListener('socialindia:autoplay-change', syncAutoplay);
+      window.removeEventListener('socialindia:captions-change', syncCaptions);
+    };
+  }, []);
 
   // Profile Form
   const [displayName, setDisplayName] = useState('');
@@ -1463,6 +1488,94 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                     >
                       {isHindi ? 'निष्क्रिय' : 'Inactive'}
                     </button>
+                  </div>
+                </div>
+
+                {/* Playback Preferences: Autoplay & Captions */}
+                <div className="border-t border-slate-200 dark:border-slate-800 pt-5 space-y-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {isHindi ? 'वीडियो प्लेबैक' : 'Video playback'}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {isHindi
+                        ? 'इस डिवाइस पर वीडियो ऑटो-प्ले और कैप्शन की प्राथमिकताएं सेट करें।'
+                        : 'Configure default autoplay and caption behavior on this device.'}
+                    </p>
+                  </div>
+
+                  <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1115]">
+                    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <PlayCircle className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-slate-900 dark:text-white">
+                            {isHindi ? 'ऑटो-प्ले' : 'Autoplay'}
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {isHindi ? 'वीडियो खत्म होने पर अगला वीडियो अपने आप चलाएं' : 'Automatically play the next recommended video'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={autoplayEnabled}
+                        onClick={() => {
+                          const next = !autoplayEnabled;
+                          setAutoplayEnabled(next);
+                          try {
+                            localStorage.setItem('socialindia_autoplay', String(next));
+                            window.dispatchEvent(new CustomEvent('socialindia:autoplay-change', { detail: { enabled: next } }));
+                          } catch {}
+                        }}
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-200 ${
+                          autoplayEnabled ? 'bg-[#065fd4]' : 'bg-slate-300 dark:bg-slate-700'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                            autoplayEnabled ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Subtitles className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-slate-900 dark:text-white">
+                            {isHindi ? 'कैप्शन / सबटाइटल' : 'Captions'}
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {isHindi ? 'उपलब्ध होने पर वीडियो में सबटाइटल दिखाएं' : 'Show subtitles by default when available'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={captionsEnabled}
+                        onClick={() => {
+                          const next = !captionsEnabled;
+                          setCaptionsEnabled(next);
+                          try {
+                            localStorage.setItem('socialindia_captions', String(next));
+                            window.dispatchEvent(new CustomEvent('socialindia:captions-change', { detail: { enabled: next } }));
+                          } catch {}
+                        }}
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors duration-200 ${
+                          captionsEnabled ? 'bg-[#065fd4]' : 'bg-slate-300 dark:bg-slate-700'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                            captionsEnabled ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
                   </div>
                 </div>
 
