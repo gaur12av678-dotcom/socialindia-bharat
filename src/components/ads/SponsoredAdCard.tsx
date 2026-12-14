@@ -9,12 +9,14 @@ import { useTranslation } from '../../i18n';
 interface SponsoredAdCardProps {
   ad: AdCampaign;
   layout?: 'feed' | 'sidebar' | 'inline';
+  fullBleedMobile?: boolean;
   onDismiss?: () => void;
 }
 
 export const SponsoredAdCard: React.FC<SponsoredAdCardProps> = ({
   ad,
   layout = 'feed',
+  fullBleedMobile = false,
   onDismiss,
 }) => {
   const { navigate } = useRouter();
@@ -23,6 +25,7 @@ export const SponsoredAdCard: React.FC<SponsoredAdCardProps> = ({
   const [socialVideo, setSocialVideo] = useState<Video | null>(null);
   const [isDismissed, setIsDismissed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [thumbFailed, setThumbFailed] = useState(false);
 
   useEffect(() => {
     if (!impressionRecorded.current && ad.adId) {
@@ -71,7 +74,7 @@ export const SponsoredAdCard: React.FC<SponsoredAdCardProps> = ({
 
   if (isDismissed) return null;
 
-  const displayThumbnail = socialVideo?.thumbnailUrl || ad.bannerUrl || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=800&q=80';
+  const displayThumbnail = socialVideo?.thumbnailUrl || ad.bannerUrl || '';
   const displayTitle = ad.headline || ad.title || socialVideo?.title || 'Promoted Content';
   const displayAuthor = ad.creatorUsername || socialVideo?.creatorDisplayName || ad.sponsorName || 'Promoter';
 
@@ -170,13 +173,23 @@ export const SponsoredAdCard: React.FC<SponsoredAdCardProps> = ({
       {/* 16:9 Thumbnail Section */}
       <div 
         onClick={handleMediaOrTitleClick}
-        className="relative w-full aspect-video bg-slate-900 dark:bg-[#1e293b] shrink-0 rounded-2xl overflow-hidden shadow-xs border border-slate-100 dark:border-slate-800/80 cursor-pointer"
+        className={`relative w-full aspect-video bg-slate-900 dark:bg-[#1e293b] shrink-0 ${
+          fullBleedMobile ? 'rounded-none sm:rounded-2xl border-0 sm:border' : 'rounded-2xl border'
+        } overflow-hidden shadow-xs border-slate-100 dark:border-slate-800/80 cursor-pointer`}
       >
-        <img 
-          src={displayThumbnail} 
-          alt={displayTitle} 
-          className="w-full h-full object-cover group-hover:scale-103 transition-transform duration-300"
-        />
+        {displayThumbnail && !thumbFailed ? (
+          <img 
+            src={displayThumbnail} 
+            alt={displayTitle} 
+            referrerPolicy="no-referrer"
+            onError={() => setThumbFailed(true)}
+            className="w-full h-full object-cover group-hover:scale-103 transition-transform duration-300"
+          />
+        ) : (
+          <div className="w-full h-full bg-gradient-to-br from-slate-800 via-slate-900 to-amber-950/70 flex items-center justify-center p-4 text-center">
+            <span className="text-sm font-bold text-white/85 line-clamp-2 max-w-[85%]">{displayTitle}</span>
+          </div>
+        )}
 
         {/* Small Sponsored Badge */}
         <div className="absolute top-2.5 left-2.5 px-2 py-0.5 bg-amber-500 text-slate-950 font-black text-[10px] rounded-md uppercase tracking-wider shadow-md flex items-center gap-1">
@@ -195,7 +208,7 @@ export const SponsoredAdCard: React.FC<SponsoredAdCardProps> = ({
       </div>
 
       {/* Info Row Below Thumbnail */}
-      <div className="mt-3 flex items-start gap-3">
+      <div className={fullBleedMobile ? 'mt-0 px-3.5 pt-3 pb-1 sm:mt-3 sm:px-0 sm:pt-0 sm:pb-0 flex items-start gap-3' : 'mt-3 flex items-start gap-3'}>
         
         {/* Sponsor Avatar */}
         <div 

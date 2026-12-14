@@ -76,7 +76,7 @@ import {
 export const Watch: React.FC = () => {
   const { route, navigate } = useRouter();
   const { currentUser, currentUserProfile, addToast, refreshProfile } = useApp();
-  const { t, isHindi, formatTime } = useTranslation();
+  const { t, isHindi, formatTime, formatViews: formatLocalizedViews } = useTranslation();
   const videoId = route.param || route.searchParams?.v || route.searchParams?.id;
 
   const activeUid = currentUser?.uid || currentUserProfile?.uid || '';
@@ -1135,15 +1135,19 @@ export const Watch: React.FC = () => {
               </div>
             </div>
           </div>
-          <div className="w-full lg:w-[380px] xl:w-[402px] shrink-0 space-y-4 px-4 sm:px-0">
-            <div className="h-4 bg-slate-100 dark:bg-[#1e293b] rounded-lg w-1/3 animate-pulse mb-6" />
+          <div className="w-full lg:w-[380px] xl:w-[402px] shrink-0 space-y-4 px-0 sm:px-0">
+            <div className="px-3.5 sm:px-0">
+              <div className="h-4 bg-slate-100 dark:bg-[#1e293b] rounded-lg w-1/3 animate-pulse mb-2" />
+            </div>
             {Array.from({ length: 5 }).map((_, idx) => (
-              <div key={idx} className="flex gap-3 animate-pulse">
-                <div className="w-36 sm:w-40 aspect-video bg-slate-100 dark:bg-[#1e293b] rounded-xl shrink-0" />
-                <div className="flex-1 space-y-2 py-1">
-                  <div className="h-4 bg-slate-100 dark:bg-[#1e293b] rounded-lg" />
-                  <div className="h-3 bg-slate-100 dark:bg-[#1e293b] rounded-lg w-2/3" />
-                  <div className="h-3 bg-slate-100 dark:bg-[#1e293b] rounded-lg w-1/2" />
+              <div key={idx} className="flex flex-col md:flex-row gap-3 animate-pulse">
+                <div className="w-full md:w-40 aspect-video bg-slate-100 dark:bg-[#1e293b] rounded-none sm:rounded-xl shrink-0" />
+                <div className="flex items-start gap-3 flex-1 px-3.5 sm:px-0 md:py-1">
+                  <div className="w-9 h-9 rounded-full bg-slate-100 dark:bg-[#1e293b] shrink-0 md:hidden" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-4 bg-slate-100 dark:bg-[#1e293b] rounded-lg" />
+                    <div className="h-3 bg-slate-100 dark:bg-[#1e293b] rounded-lg w-2/3" />
+                  </div>
                 </div>
               </div>
             ))}
@@ -2928,8 +2932,8 @@ export const Watch: React.FC = () => {
       <div
         className={`w-full lg:w-[380px] xl:w-[402px] shrink-0 space-y-4 relative z-20 mt-6 lg:mt-0 ${
           isTheaterMode
-            ? 'lg:col-start-3 lg:row-start-2 px-3.5 sm:px-6 lg:px-0'
-            : 'lg:col-start-2 lg:row-start-1 lg:row-span-2 px-3.5 sm:px-0'
+            ? 'lg:col-start-3 lg:row-start-2 px-0 sm:px-6 lg:px-0'
+            : 'lg:col-start-2 lg:row-start-1 lg:row-span-2 px-0'
         }`}
       >
         
@@ -3079,7 +3083,9 @@ export const Watch: React.FC = () => {
         )}
         {/* Promoted / Sponsored User Ad */}
         {isOnline && activeAds.length > 0 && (
-          <SponsoredAdCard ad={activeAds[0]} layout="sidebar" />
+          <div className="px-3.5 sm:px-0">
+            <SponsoredAdCard ad={activeAds[0]} layout="sidebar" />
+          </div>
         )}
 
         {/* Google AdSense Watch Sidebar Banner (when Admin configured and viewer is not ad-free GoPro) */}
@@ -3088,11 +3094,13 @@ export const Watch: React.FC = () => {
           videoAdsConfig?.adsensePublisherId &&
           videoAdsConfig?.adsenseBannerSlotId &&
           !(videoAdsConfig?.skipForGoPro && currentUserProfile?.isPro) && (
-            <AdSenseSlot
-              publisherId={videoAdsConfig.adsensePublisherId}
-              slotId={videoAdsConfig.adsenseBannerSlotId}
-              className="rounded-2xl overflow-hidden bg-white dark:bg-[#111827] border border-slate-200/70 dark:border-[#334155] p-2"
-            />
+            <div className="px-3.5 sm:px-0">
+              <AdSenseSlot
+                publisherId={videoAdsConfig.adsensePublisherId}
+                slotId={videoAdsConfig.adsenseBannerSlotId}
+                className="rounded-2xl overflow-hidden bg-white dark:bg-[#111827] border border-slate-200/70 dark:border-[#334155] p-2"
+              />
+            </div>
           )}
 
         {/* Category Filter Pills (YouTube Style - online or when offline downloads exist) */}
@@ -3120,14 +3128,16 @@ export const Watch: React.FC = () => {
 
         {/* External Native / Iframe Ad Banner (300x250 above Suggested videos) */}
         {isOnline && (
-          <ExternalBannerAd
-            key={video.videoId}
-            label={isHindi ? 'विज्ञापन' : 'Advertisement'}
-          />
+          <div className="px-3.5 sm:px-0">
+            <ExternalBannerAd
+              key={video.videoId}
+              label={isHindi ? 'विज्ञापन' : 'Advertisement'}
+            />
+          </div>
         )}
 
         {(isOnline || displayedSidebarVideos.length > 0) && (
-          <div className="px-1 pb-1 text-xs font-bold text-slate-600 dark:text-slate-300">
+          <div className="px-3.5 sm:px-1 pb-0.5 text-sm md:text-xs font-bold text-slate-800 dark:text-slate-200">
             {!isOnline
               ? (isHindi ? 'ऑफ़लाइन डाउनलोड्स' : 'Offline downloads')
               : (isHindi ? 'सुझाए गए वीडियो' : 'Suggested videos')}
@@ -3135,10 +3145,10 @@ export const Watch: React.FC = () => {
         )}
         
         {/* Related Videos List with YouTube-style Dynamic Algorithm & Infinite Scroll */}
-        <div className="space-y-5 md:space-y-2.5">
+        <div className="space-y-4 md:space-y-2.5">
           {displayedSidebarVideos.length === 0 ? (
             !isOnline ? (
-              <div className="py-6 px-4 text-center bg-slate-50 dark:bg-white/[0.04] rounded-xl border border-slate-200/80 dark:border-white/[0.08] space-y-2.5">
+              <div className="mx-3.5 sm:mx-0 py-6 px-4 text-center bg-slate-50 dark:bg-white/[0.04] rounded-xl border border-slate-200/80 dark:border-white/[0.08] space-y-2.5">
                 <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
                   {isHindi
                     ? 'कोई अन्य ऑफ़लाइन डाउनलोड वीडियो उपलब्ध नहीं है।'
@@ -3153,7 +3163,7 @@ export const Watch: React.FC = () => {
                 </button>
               </div>
             ) : (
-              <div className="py-8 px-4 text-center bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800">
+              <div className="mx-3.5 sm:mx-0 py-8 px-4 text-center bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800">
                 <p className="text-xs text-slate-500 font-medium">
                   {isHindi ? 'इस श्रेणी में कोई संबंधित वीडियो नहीं है।' : 'No related videos in this category.'}
                 </p>
@@ -3171,10 +3181,12 @@ export const Watch: React.FC = () => {
             displayedSidebarVideos.map((v) => {
               const relWatchUrl = `#/watch/${v.videoId}`;
               const relCreatorUrl = v.creatorUsername ? `#/@${v.creatorUsername}` : `#/creator/${v.creatorId}`;
+              const cachedRelCreator = v.creatorId ? userService.getCachedUserProfile(v.creatorId) : null;
+              const isRelVerified = cachedRelCreator ? isUserVerified(cachedRelCreator) : false;
               return (
                 <div 
                   key={v.videoId}
-                  className={`flex flex-col md:flex-row md:items-start gap-2.5 bg-transparent border-0 p-0 rounded-xl transition-colors group relative ${activeRelatedMenuId === v.videoId ? 'z-[60]' : 'z-0'}`}
+                  className={`flex flex-col md:flex-row md:items-start gap-0 md:gap-2.5 bg-transparent border-0 p-0 rounded-none sm:rounded-xl transition-colors group relative ${activeRelatedMenuId === v.videoId ? 'z-[60]' : 'z-0'}`}
                 >
                   {/* 16:9 Thumbnail with Duration Badge (Link with draggable false on img) */}
                   <a
@@ -3194,7 +3206,7 @@ export const Watch: React.FC = () => {
                       navigate('watch', v.videoId);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    className="relative block w-full md:w-[168px] aspect-video bg-slate-900 shrink-0 rounded-xl md:rounded-lg overflow-hidden cursor-pointer"
+                    className="relative block w-full md:w-[168px] aspect-video bg-slate-900 shrink-0 rounded-none sm:rounded-xl md:rounded-lg overflow-hidden cursor-pointer"
                   >
                     {v.thumbnailUrl ? (
                       <img 
@@ -3203,11 +3215,13 @@ export const Watch: React.FC = () => {
                         loading="lazy"
                         decoding="async"
                         draggable={false}
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 pointer-events-none select-none" 
                       />
                     ) : (
-                      <div className="w-full h-full bg-gradient-to-br from-slate-800 to-slate-950 flex items-center justify-center">
-                        <PlayIcon className="w-6 h-6 text-white/35" />
+                      <div className="w-full h-full bg-gradient-to-br from-slate-800 via-slate-900 to-blue-950 flex flex-col items-center justify-center p-3 text-center">
+                        <PlayIcon className="w-6 h-6 text-white/50 mb-1" />
+                        <span className="text-[11px] font-semibold text-white/75 line-clamp-1 max-w-[85%]">{v.title}</span>
                       </div>
                     )}
                     {/* Duration Badge */}
@@ -3219,7 +3233,7 @@ export const Watch: React.FC = () => {
                   </a>
 
                   {/* Mobile: Avatar + Title/Meta + 3-Dots row below thumbnail | Desktop: Video Info + 3-Dots beside thumbnail */}
-                  <div className="flex items-start gap-3 flex-1 min-w-0 w-full">
+                  <div className="flex items-start gap-3 flex-1 min-w-0 w-full px-3.5 pt-3 pb-1 sm:px-0 sm:pt-3 sm:pb-0 md:p-0">
                     {/* Creator Avatar (YouTube Mobile Style) */}
                     <a
                       href={relCreatorUrl}
@@ -3228,7 +3242,7 @@ export const Watch: React.FC = () => {
                         e.preventDefault();
                         navigate('creator', v.creatorUsername || v.creatorId);
                       }}
-                      className="md:hidden shrink-0 pt-0.5 block"
+                      className="md:hidden shrink-0 mt-0.5 block"
                       title={v.creatorDisplayName || v.creatorUsername}
                     >
                       <UserAvatar
@@ -3236,12 +3250,12 @@ export const Watch: React.FC = () => {
                         fallbackPhotoURL={v.creatorPhotoURL}
                         fallbackDisplayName={v.creatorDisplayName || v.creatorUsername}
                         size="sm"
-                        className="border border-slate-200 dark:border-slate-800 shadow-xs"
+                        className="border border-slate-100 dark:border-slate-800 shadow-xs"
                       />
                     </a>
 
                     {/* Video Info */}
-                    <div className="min-w-0 flex-1 flex flex-col justify-between py-0.5">
+                    <div className="min-w-0 flex-1 flex flex-col justify-between pr-0.5 md:pr-0 md:py-0.5">
                       <a
                         href={relWatchUrl}
                         draggable={true}
@@ -3258,13 +3272,13 @@ export const Watch: React.FC = () => {
                           navigate('watch', v.videoId);
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
-                        className="block text-[13px] sm:text-sm md:text-xs font-bold text-slate-900 dark:text-[#F8FAFC] leading-snug line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-blue-400 cursor-pointer"
+                        className="block text-[15px] sm:text-[14px] md:text-xs font-medium sm:font-bold text-[#0f0f0f] dark:text-[#f1f1f1] leading-[1.35] sm:leading-snug line-clamp-2 mb-0.5 md:mb-0 group-hover:text-blue-600 dark:group-hover:text-blue-400 cursor-pointer"
                       >
                         {v.title}
                       </a>
                       
-                      {/* Mobile YouTube-style inline metadata */}
-                      <div className="mt-1 flex md:hidden flex-wrap items-center gap-x-1.5 text-[11px] text-slate-500 dark:text-[#94A3B8] font-medium">
+                      {/* Mobile YouTube-style single-line metadata (Channel • views • time) */}
+                      <div className="flex md:hidden items-center gap-1 text-[12px] leading-[1.35] text-[#606060] dark:text-[#aaaaaa] font-normal min-w-0 overflow-hidden">
                         <a
                           href={relCreatorUrl}
                           onClick={(e) => {
@@ -3272,14 +3286,25 @@ export const Watch: React.FC = () => {
                             e.preventDefault();
                             navigate('creator', v.creatorUsername || v.creatorId);
                           }}
-                          className="truncate max-w-[140px] hover:text-slate-900 dark:hover:text-white"
+                          className="inline-flex items-center gap-1 min-w-0 shrink hover:text-[#0f0f0f] dark:hover:text-white transition-colors cursor-pointer"
                         >
-                          {v.creatorDisplayName}
+                          <span className="truncate">{v.creatorDisplayName || v.creatorUsername || 'Creator'}</span>
+                          {isRelVerified && (
+                            <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white" title="Verified Creator" aria-label="Verified Creator">
+                              <svg className="h-2.5 w-2.5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                <path d="m5 12.5 4.2 4.2L19 7" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+                              </svg>
+                            </span>
+                          )}
                         </a>
-                        <span>•</span>
-                        <span>{formatViews(v.viewsCount).replace(/\s+views?$/i, '')} {isHindi ? 'व्यूज' : 'views'}</span>
-                        <span>•</span>
-                        <span>{formatTimeAgo(v.createdAt)}</span>
+                        <span aria-hidden="true" className="shrink-0">•</span>
+                        <span className="shrink-0 whitespace-nowrap tabular-nums">
+                          {formatLocalizedViews(v.viewsCount || 0)}
+                        </span>
+                        <span aria-hidden="true" className="shrink-0">•</span>
+                        <span className="shrink-0 whitespace-nowrap">
+                          {formatTime(v.createdAt)}
+                        </span>
                       </div>
 
                       {/* Desktop Sidebar stacked metadata */}
@@ -3294,12 +3319,19 @@ export const Watch: React.FC = () => {
                           }}
                           className="text-[11px] text-slate-500 dark:text-[#94A3B8] font-medium truncate flex items-center gap-1 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                         >
-                          <span>{v.creatorDisplayName}</span>
+                          <span className="truncate">{v.creatorDisplayName || v.creatorUsername || 'Creator'}</span>
+                          {isRelVerified && (
+                            <span className="inline-flex h-3 w-3 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white" title="Verified Creator" aria-label="Verified Creator">
+                              <svg className="h-2 w-2" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                <path d="m5 12.5 4.2 4.2L19 7" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+                              </svg>
+                            </span>
+                          )}
                         </a>
 
                         {/* Views Count and Upload Date */}
-                        <p className="text-[11px] text-slate-500 dark:text-[#94A3B8] font-medium">
-                          {formatViews(v.viewsCount).replace(/\s+views?$/i, '')} {isHindi ? 'व्यूज' : 'views'} • {formatTimeAgo(v.createdAt)}
+                        <p className="text-[11px] text-slate-500 dark:text-[#94A3B8] font-medium tabular-nums">
+                          {formatLocalizedViews(v.viewsCount || 0)} • {formatTime(v.createdAt)}
                         </p>
                       </div>
                     </div>
@@ -3313,7 +3345,7 @@ export const Watch: React.FC = () => {
                           relatedMenuAnchorRef.current = e.currentTarget;
                           setActiveRelatedMenuId(activeRelatedMenuId === v.videoId ? null : v.videoId);
                         }}
-                        className="w-9 h-9 -mr-1.5 -mt-1 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 cursor-pointer transition-colors"
+                        className="w-10 h-10 -mr-2.5 -mt-1.5 md:w-8 md:h-8 md:-mr-1.5 md:-mt-1 flex items-center justify-center text-[#0f0f0f]/80 hover:text-[#0f0f0f] dark:text-[#aaaaaa] dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 cursor-pointer transition-colors"
                         title={isHindi ? 'वीडियो विकल्प' : 'Video options'}
                         aria-label={isHindi ? 'वीडियो विकल्प' : 'Video options'}
                         aria-haspopup="menu"

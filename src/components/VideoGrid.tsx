@@ -19,6 +19,7 @@ interface VideoGridProps {
   hideNotInterested?: boolean;
   showResumeBar?: boolean;
   disableResume?: boolean;
+  fullBleedMobile?: boolean;
 }
 
 const VideoGridComponent: React.FC<VideoGridProps> = ({
@@ -33,7 +34,8 @@ const VideoGridComponent: React.FC<VideoGridProps> = ({
   priorityCount = 3,
   hideNotInterested = false,
   showResumeBar = false,
-  disableResume = true
+  disableResume = true,
+  fullBleedMobile = false
 }) => {
   const { navigate } = useRouter();
   const { currentUser } = useApp();
@@ -48,12 +50,12 @@ const VideoGridComponent: React.FC<VideoGridProps> = ({
             className="flex flex-col space-y-3 animate-pulse"
           >
             {/* Thumbnail skeleton with duration badge */}
-            <div className="aspect-video bg-[#dbe2ee] dark:bg-slate-800 rounded-2xl relative overflow-hidden shadow-xs">
+            <div className={`aspect-video bg-[#dbe2ee] dark:bg-slate-800 ${fullBleedMobile ? 'rounded-none sm:rounded-2xl' : 'rounded-2xl'} relative overflow-hidden shadow-xs`}>
               <div className="absolute bottom-2.5 right-2.5 h-4 w-9 bg-[#bcc8dc] dark:bg-slate-700 rounded-md" />
             </div>
 
             {/* Avatar, title & meta lines, and 3-dots */}
-            <div className="flex items-start gap-2.5 pt-1 px-0.5">
+            <div className={`flex items-start gap-2.5 pt-1 ${fullBleedMobile ? 'px-3.5 sm:px-0.5' : 'px-0.5'}`}>
               <div className="w-9 h-9 rounded-full bg-[#dbe2ee] dark:bg-slate-800 shrink-0" />
               <div className="flex-1 min-w-0 space-y-2 pt-0.5">
                 <div className="h-3.5 bg-[#dbe2ee] dark:bg-slate-800 rounded-full w-[88%]" />
@@ -73,6 +75,7 @@ const VideoGridComponent: React.FC<VideoGridProps> = ({
         <SponsoredAdCard
           ad={activeAds[0]}
           layout="feed"
+          fullBleedMobile={fullBleedMobile}
           onDismiss={onDismissAd}
         />
       </div>
@@ -91,6 +94,7 @@ const VideoGridComponent: React.FC<VideoGridProps> = ({
             <SponsoredAdCard 
               ad={activeAds[0]} 
               layout="feed" 
+              fullBleedMobile={fullBleedMobile}
               onDismiss={onDismissAd} 
             />
           )}
@@ -101,6 +105,7 @@ const VideoGridComponent: React.FC<VideoGridProps> = ({
             hideNotInterested={hideNotInterested}
             showResumeBar={showResumeBar}
             disableResume={disableResume}
+            fullBleedMobile={fullBleedMobile}
           />
         </React.Fragment>
       ))}
@@ -110,6 +115,7 @@ const VideoGridComponent: React.FC<VideoGridProps> = ({
         <SponsoredAdCard 
           ad={activeAds[0]} 
           layout="feed" 
+          fullBleedMobile={fullBleedMobile}
           onDismiss={onDismissAd} 
         />
       )}

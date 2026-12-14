@@ -1625,20 +1625,24 @@ export const Home: React.FC = () => {
           }}
         />
       ) : (
-      <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
+      <div className="px-0 py-3 sm:p-4 md:p-6 space-y-5 sm:space-y-6 max-w-7xl mx-auto">
         {/* Top-of-feed creator prompt (placed above feed for 0-video users) */}
         {selectedCategory === 'All' && !loading && (
-          <FirstVideoEncourageCard variant="home" />
+          <div className="px-3.5 sm:px-0">
+            <FirstVideoEncourageCard variant="home" />
+          </div>
         )}
 
         {/* 0. Suggested Accounts Strip (Instagram-style, 4-5 random users mostly Blue Tick) */}
         {selectedCategory === 'All' && (
-          <SuggestedCreatorsStrip refreshVersion={suggestedRefreshVersion} />
+          <div className="px-3.5 sm:px-0">
+            <SuggestedCreatorsStrip refreshVersion={suggestedRefreshVersion} />
+          </div>
         )}
 
         {/* 1. Recommended Videos Section (Row 1) */}
-        <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="space-y-3 sm:space-y-4">
+        <div className="flex items-center justify-between px-3.5 sm:px-0">
           <div className="flex items-center gap-2">
             <Flame className="w-5 h-5 text-red-500 fill-red-500 shrink-0" />
             <h2 className="text-base md:text-lg font-black tracking-tight text-slate-900 dark:text-white">
@@ -1668,24 +1672,25 @@ export const Home: React.FC = () => {
           loading={loading} 
           skeletonCount={selectedCategory === 'All' ? 3 : 6}
           priorityCount={3}
+          fullBleedMobile={true}
           activeAds={adDismissed ? [] : activeAds}
           onDismissAd={() => setAdDismissed(true)}
-          gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6"
+          gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 sm:gap-6"
           emptyHeading={isHindi ? 'अभी कोई वीडियो उपलब्ध नहीं है' : 'No videos available yet'}
           emptyMessage={isHindi ? 'सोशलइंडिया पर प्रकाशित वीडियो यहां दिखाई देंगे।' : 'Videos published on SocialIndia will appear here.'}
         />
         {selectedCategory !== 'All' && !loading && videos.length > 0 && (
           <>
             {isLoadingMoreVideos && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6" aria-label={isHindi ? 'वीडियो लोड हो रहे हैं' : 'Loading more videos'}>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 sm:gap-6" aria-label={isHindi ? 'वीडियो लोड हो रहे हैं' : 'Loading more videos'}>
                 {Array.from({ length: 12 }).map((_, idx) => (
                   <div
                     key={idx}
                     style={{ animationDelay: `${idx * 70}ms` }}
                     className="flex flex-col space-y-3 animate-pulse"
                   >
-                    <div className="aspect-video bg-[#dbe2ee] dark:bg-slate-800 rounded-2xl" />
-                    <div className="flex items-start gap-2.5 pt-1 px-0.5">
+                    <div className="aspect-video bg-[#dbe2ee] dark:bg-slate-800 rounded-none sm:rounded-2xl" />
+                    <div className="flex items-start gap-2.5 pt-1 px-3.5 sm:px-0.5">
                       <div className="w-9 h-9 rounded-full bg-[#dbe2ee] dark:bg-slate-800 shrink-0" />
                       <div className="flex-1 space-y-2 pt-0.5">
                         <div className="h-3.5 bg-[#dbe2ee] dark:bg-slate-800 rounded-full w-[88%]" />
@@ -1705,8 +1710,8 @@ export const Home: React.FC = () => {
 
       {/* 2. Clips Section (Progressive vertical-video shelf with algorithmic rotation) */}
       {selectedCategory === 'All' && (loadingShorts || shorts.length > 0) && (
-        <div className="space-y-4 pt-2">
-          <div className="flex items-center justify-between">
+        <div className="space-y-3.5 sm:space-y-4 pt-2">
+          <div className="flex items-center justify-between px-3.5 sm:px-0">
             <div className="flex items-center gap-2.5">
               <ShortsLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 drop-shadow-sm" />
               <h2 className="text-lg sm:text-xl font-black tracking-tight text-slate-900 dark:text-white">
@@ -1735,7 +1740,7 @@ export const Home: React.FC = () => {
             <div
               data-no-scrollbar="true"
               style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-              className="flex gap-3 overflow-x-hidden md:grid md:grid-cols-5 md:gap-4 py-1 px-0.5"
+              className="flex gap-3 overflow-x-hidden md:grid md:grid-cols-5 md:gap-4 py-1 px-3.5 sm:px-0.5"
             >
               {[...Array(5)].map((_, i) => (
                 <div 
@@ -1757,7 +1762,7 @@ export const Home: React.FC = () => {
             <div
               data-no-scrollbar="true"
               style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-              className="flex gap-3 overflow-x-auto snap-x snap-mandatory scrollbar-none no-scrollbar scroll-smooth md:grid md:grid-cols-5 md:gap-4 md:overflow-visible py-1 px-0.5"
+              className="flex gap-3 overflow-x-auto snap-x snap-mandatory scrollbar-none no-scrollbar scroll-smooth md:grid md:grid-cols-5 md:gap-4 md:overflow-visible py-1 px-3.5 sm:px-0.5"
             >
               {shorts.map((short, idx) => (
                 <HomeClipCard
@@ -1783,17 +1788,19 @@ export const Home: React.FC = () => {
         !loading &&
         !currentUserProfile?.isPro &&
         (firstRowVideos.length > 0 || shorts.length > 0) && (
-          <AdSenseSlot
-            publisherId="ca-pub-8758374442417722"
-            slotId="3854157394"
-            format="auto"
-          />
+          <div className="px-3.5 sm:px-0">
+            <AdSenseSlot
+              publisherId="ca-pub-8758374442417722"
+              slotId="3854157394"
+              format="auto"
+            />
+          </div>
         )}
 
       {/* 3. More Videos Section (YouTube Algorithm Recommended Videos + Infinite Platform Scroll) */}
       {selectedCategory === 'All' && (allMoreVideos.length > 0 || loading || isLoadingMoreVideos) && (
-        <div className="space-y-4 pt-4 border-t border-slate-100 dark:border-slate-800">
-          <div className="flex items-center justify-between">
+        <div className="space-y-3 sm:space-y-4 pt-3 sm:pt-4 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex items-center justify-between px-3.5 sm:px-0">
             <h2 className="text-base md:text-lg font-black tracking-tight text-slate-900 dark:text-white">
               {isHindi ? 'आपके लिए और वीडियो' : 'More Videos For You'}
             </h2>
@@ -1804,8 +1811,9 @@ export const Home: React.FC = () => {
             loading={loading && allMoreVideos.length === 0} 
             skeletonCount={3}
             priorityCount={0}
+            fullBleedMobile={true}
             activeAds={[]}
-            gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6"
+            gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 sm:gap-6"
             emptyHeading={isHindi ? 'कोई और वीडियो नहीं' : 'No more videos'}
             emptyMessage={isHindi ? 'अधिक वीडियो प्रकाशित होने पर यहां दिखाई देंगे।' : 'More videos will appear here.'}
           />
@@ -1814,11 +1822,11 @@ export const Home: React.FC = () => {
           {!loading && canRevealOrFetchMore && (
             <div ref={moreSentinelRef} className="pt-2 pb-6 flex flex-col items-center justify-center gap-3">
               {isLoadingMoreVideos ? (
-                <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+                <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 sm:gap-6">
                   {[0, 1, 2].map((idx) => (
                     <div key={idx} className="flex flex-col space-y-3 animate-pulse">
-                      <div className="aspect-video bg-[#dbe2ee] dark:bg-slate-800 rounded-2xl" />
-                      <div className="flex items-start gap-2.5 pt-1">
+                      <div className="aspect-video bg-[#dbe2ee] dark:bg-slate-800 rounded-none sm:rounded-2xl" />
+                      <div className="flex items-start gap-2.5 pt-1 px-3.5 sm:px-0">
                         <div className="w-9 h-9 rounded-full bg-[#dbe2ee] dark:bg-slate-800 shrink-0" />
                         <div className="flex-1 space-y-2 pt-0.5">
                           <div className="h-3.5 bg-[#dbe2ee] dark:bg-slate-800 rounded-full w-[85%]" />

@@ -24,7 +24,8 @@ import {
   ArrowDownToLine, 
   Bookmark, 
   Clock, 
-  Ban 
+  Ban,
+  Play
 } from 'lucide-react';
 
 interface CacheEntry {
@@ -54,6 +55,7 @@ interface VideoCardProps {
   hideNotInterested?: boolean;
   showResumeBar?: boolean;
   disableResume?: boolean;
+  fullBleedMobile?: boolean;
 }
 
 const VideoCardComponent: React.FC<VideoCardProps> = ({
@@ -63,15 +65,18 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
   hideNotInterested = false,
   showResumeBar = false,
   disableResume = true,
+  fullBleedMobile = false,
 }) => {
   const { navigate } = useRouter();
   const { currentUser, addToast } = useApp();
-  const { t, isHindi, formatTime } = useTranslation();
+  const { t, isHindi, formatTime, formatViews: formatLocalizedViews } = useTranslation();
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
 
   useEffect(() => {
     setImageLoaded(false);
+    setImageFailed(false);
     if (imgRef.current) {
       delete imgRef.current.dataset.fallbackApplied;
     }
@@ -268,37 +273,52 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
         onClick={handleCardClick}
         draggable={true}
         title={video.title}
-        className={`relative block w-full ${video.isShort ? 'aspect-[9/16] max-w-[240px]' : 'aspect-video'} bg-slate-100 dark:bg-[#1a2333] shrink-0 rounded-xl overflow-hidden cursor-pointer`}
+        className={`relative block w-full ${video.isShort ? 'aspect-[9/16] max-w-[240px]' : 'aspect-video'} bg-slate-100 dark:bg-[#1a2333] shrink-0 ${
+          fullBleedMobile && !video.isShort ? 'rounded-none sm:rounded-xl' : 'rounded-xl'
+        } overflow-hidden cursor-pointer`}
       >
         {/* Progressive shimmer placeholder while image loads */}
-        {!imageLoaded && (
+        {!imageLoaded && !imageFailed && (
           <div className="absolute inset-0 bg-slate-200 dark:bg-slate-800 animate-pulse flex items-center justify-center">
             <div className="w-8 h-8 rounded-full bg-slate-300 dark:bg-slate-700/50" />
           </div>
         )}
 
-        <img 
-          ref={imgRef}
-          src={video.thumbnailUrl} 
-          alt={video.title} 
-          loading={priority ? 'eager' : 'lazy'}
-          fetchPriority={priority ? 'high' : 'auto'}
-          decoding="async"
-          draggable={false}
-          onLoad={() => setImageLoaded(true)}
-          className={`w-full h-full object-cover transition-opacity duration-200 pointer-events-none select-none ${
-            imageLoaded ? 'opacity-100' : 'opacity-0'
-          }`}
-          onError={(e) => {
-            if (e.currentTarget.dataset.fallbackApplied) {
+        {video.thumbnailUrl && !imageFailed ? (
+          <img 
+            ref={imgRef}
+            src={video.thumbnailUrl} 
+            alt={video.title} 
+            loading={priority ? 'eager' : 'lazy'}
+            fetchPriority={priority ? 'high' : 'auto'}
+            decoding="async"
+            draggable={false}
+            referrerPolicy="no-referrer"
+            onLoad={() => setImageLoaded(true)}
+            className={`w-full h-full object-cover transition-opacity duration-200 pointer-events-none select-none ${
+              imageLoaded ? 'opacity-100' : 'opacity-0'
+            }`}
+            onError={(e) => {
+              if (!e.currentTarget.dataset.fallbackApplied) {
+                e.currentTarget.dataset.fallbackApplied = '1';
+                const fallbackThumb = extractVideoThumbnail(video.videoUrl);
+                if (fallbackThumb && fallbackThumb !== e.currentTarget.src) {
+                  e.currentTarget.src = fallbackThumb;
+                  return;
+                }
+              }
+              setImageFailed(true);
               setImageLoaded(true);
-              return;
-            }
-            e.currentTarget.dataset.fallbackApplied = '1';
-            const fallbackThumb = extractVideoThumbnail(video.videoUrl);
-            e.currentTarget.src = fallbackThumb || "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=60";
-          }}
-        />
+            }}
+          />
+        ) : (
+          <div className="w-full h-full bg-gradient-to-br from-slate-800 via-slate-900 to-blue-950 flex flex-col items-center justify-center p-4 text-center pointer-events-none">
+            <div className="w-11 h-11 rounded-full bg-white/15 backdrop-blur-xs flex items-center justify-center text-white mb-2">
+              <Play className="w-5 h-5 fill-current ml-0.5" />
+            </div>
+            <span className="text-xs font-semibold text-white/80 line-clamp-1 max-w-[85%]">{video.title}</span>
+          </div>
+        )}
         {isLive ? (
           <div className="absolute bottom-2 right-2 px-2 py-0.5 bg-red-600 text-white font-black text-[10px] rounded-md tracking-wider shadow-md flex items-center gap-1.5 uppercase pointer-events-none">
             <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
@@ -353,39 +373,77 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
       </a>
 
       {/* Content block */}
-      <div className="mt-3 flex items-start gap-3">
-        {imageLoaded ? (
-          <a
-            href={creatorUrl}
-            onClick={handleCreatorClick}
-            className="shrink-0 block"
-            title={video.creatorDisplayName || video.creatorUsername}
-          >
-            <UserAvatar
-              uid={video.creatorId}
-              fallbackPhotoURL={video.creatorPhotoURL}
-              fallbackDisplayName={video.creatorDisplayName || video.creatorUsername}
-              size="sm"
-              className="border border-slate-100 dark:border-slate-800 shadow-xs cursor-pointer hover:opacity-90"
-            />
-          </a>
-        ) : (
-          <div className="w-9 h-9 rounded-full bg-[#dbe2ee] dark:bg-slate-800 shrink-0 animate-pulse" />
-        )}
+      <div
+        className={
+          fullBleedMobile
+            ? 'mt-0 px-3.5 pt-3 pb-1 sm:mt-3 sm:px-0 sm:pt-0 sm:pb-0 flex items-start gap-3'
+            : 'mt-3 flex items-start gap-3'
+        }
+      >
+        <a
+          href={creatorUrl}
+          onClick={handleCreatorClick}
+          className="shrink-0 block mt-0.5"
+          title={video.creatorDisplayName || video.creatorUsername}
+        >
+          <UserAvatar
+            uid={video.creatorId}
+            fallbackPhotoURL={video.creatorPhotoURL}
+            fallbackDisplayName={video.creatorDisplayName || video.creatorUsername}
+            size="sm"
+            className="border border-slate-100 dark:border-slate-800 shadow-xs cursor-pointer hover:opacity-90"
+          />
+        </a>
 
         {/* Video metadata */}
-        <div className="flex-1 min-w-0 pr-1">
+        <div className="flex-1 min-w-0 pr-0.5 sm:pr-1">
           <a
             href={watchUrl}
             onPointerDown={handleCardPointerDown}
             onClick={handleCardClick}
             draggable={true}
             title={video.title}
-            className="block text-[14px] font-bold text-slate-900 dark:text-white leading-snug line-clamp-2 mb-1 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors cursor-pointer"
+            className="block text-[15px] sm:text-[14px] font-medium sm:font-bold text-[#0f0f0f] dark:text-[#f1f1f1] leading-[1.35] sm:leading-snug line-clamp-2 mb-0.5 sm:mb-1 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors cursor-pointer"
           >
             {video.title}
           </a>
-          <div className="flex flex-col text-[12px] text-slate-600 dark:text-slate-400 font-medium leading-relaxed">
+
+          {/* Mobile: Crisp YouTube-style single metadata line (Channel • views • time) */}
+          <div className="flex sm:hidden items-center gap-1 text-[12px] leading-[1.35] text-[#606060] dark:text-[#aaaaaa] font-normal min-w-0 overflow-hidden">
+            <a
+              href={creatorUrl}
+              onClick={handleCreatorClick}
+              className="inline-flex items-center gap-1 min-w-0 shrink hover:text-[#0f0f0f] dark:hover:text-white transition-colors cursor-pointer"
+            >
+              <span className="truncate">{video.creatorDisplayName || video.creatorUsername || 'Creator'}</span>
+              {isVerified && (
+                <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white" title="Verified Creator" aria-label="Verified Creator">
+                  <svg className="h-2.5 w-2.5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="m5 12.5 4.2 4.2L19 7" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </span>
+              )}
+            </a>
+            <span aria-hidden="true" className="shrink-0">•</span>
+            {isLive ? (
+              <span className="shrink-0 text-red-600 dark:text-red-400 font-semibold whitespace-nowrap">
+                {formatLocalizedViews(video.viewsCount || 0)} {isHindi ? 'लाइव' : 'watching'}
+              </span>
+            ) : (
+              <>
+                <span className="shrink-0 whitespace-nowrap tabular-nums">
+                  {formatLocalizedViews(video.viewsCount || 0)}
+                </span>
+                <span aria-hidden="true" className="shrink-0">•</span>
+                <span className="shrink-0 whitespace-nowrap">
+                  {formatTime(video.createdAt)}
+                </span>
+              </>
+            )}
+          </div>
+
+          {/* Desktop: Classic 2-line creator + views/time */}
+          <div className="hidden sm:flex flex-col text-[12px] text-slate-600 dark:text-slate-400 font-medium leading-relaxed">
             <a 
               href={creatorUrl}
               onClick={handleCreatorClick}
@@ -404,11 +462,11 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
               {isLive ? (
                 <span className="text-red-600 dark:text-red-400 font-bold flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse" />
-                  {formatViews(video.viewsCount || 0)} {isHindi ? 'लाइव देख रहे हैं' : 'watching now'}
+                  {formatLocalizedViews(video.viewsCount || 0)} {isHindi ? 'लाइव देख रहे हैं' : 'watching now'}
                 </span>
               ) : (
                 <>
-                  <span>{formatViews(video.viewsCount)} {isHindi ? 'व्यूज़' : ''}</span>
+                  <span className="tabular-nums">{formatLocalizedViews(video.viewsCount || 0)}</span>
                   <span className="text-[8px] opacity-40">•</span>
                   <span>{formatTime(video.createdAt)}</span>
                 </>
@@ -432,7 +490,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
               }
               setShowMenu(nextOpen);
             }}
-            className="w-9 h-9 -mr-1.5 -mt-1 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 cursor-pointer transition-colors"
+            className="w-10 h-10 -mr-2.5 -mt-1.5 sm:w-9 sm:h-9 sm:-mr-1.5 sm:-mt-1 flex items-center justify-center text-[#0f0f0f]/80 hover:text-[#0f0f0f] dark:text-[#aaaaaa] dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 cursor-pointer transition-colors"
             title={isHindi ? 'वीडियो विकल्प' : 'Video options'}
             aria-label={isHindi ? 'वीडियो विकल्प' : 'Video options'}
             aria-haspopup="menu"
