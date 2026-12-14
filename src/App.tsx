@@ -23,6 +23,7 @@ import { Home } from './pages/Home';
 import { Downloads } from './pages/Downloads';
 import { AdInfoPage } from './pages/AdInfo';
 import { ChatPage } from './pages/Chat';
+import { GetAppPage } from './pages/GetApp';
 
 const CHUNK_RELOAD_GUARD_KEY = 'socialindia_chunk_reload_at';
 
@@ -446,6 +447,10 @@ function MainAppContent() {
       'adinfo',
       'ad-info',
       'ad',
+      'download-app',
+      'get-app',
+      'apk',
+      'app',
     ]);
     if (!exemptPaths.has(route.path)) {
       try {
@@ -520,6 +525,14 @@ function MainAppContent() {
   }
   if (route.path === 'adinfo' || route.path === 'ad-info' || route.path === 'ad') {
     return <AdInfoPage />;
+  }
+  if (
+    route.path === 'download-app' ||
+    route.path === 'get-app' ||
+    route.path === 'apk' ||
+    route.path === 'app'
+  ) {
+    return <GetAppPage />;
   }
 
   // Hard Auth Gate: No preview of feeds, videos, clips, search, or profiles until signed in
