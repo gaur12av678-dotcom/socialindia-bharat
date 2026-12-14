@@ -439,8 +439,8 @@ export const adminService = {
       nativeOverlayDurationSeconds: 5,
       adNetworkMode: 'vast_first',
       vastTagUrl: '',
-      adsensePublisherId: '',
-      adsenseBannerSlotId: '',
+      adsensePublisherId: 'ca-pub-8758374442417722',
+      adsenseBannerSlotId: '3854157394',
       creatorSharePercent: 55,
       skipForGoPro: true,
       platformFallbackSponsor: {
@@ -465,6 +465,8 @@ export const adminService = {
         const merged: VideoAdsConfig = {
           ...defaults,
           ...data,
+          adsensePublisherId: (data.adsensePublisherId || '').trim() || defaults.adsensePublisherId,
+          adsenseBannerSlotId: (data.adsenseBannerSlotId || '').trim() || defaults.adsenseBannerSlotId,
           platformFallbackSponsor: {
             ...defaults.platformFallbackSponsor!,
             ...(data.platformFallbackSponsor || {}),

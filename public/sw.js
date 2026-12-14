@@ -1,5 +1,5 @@
 // SocialIndia Real Offline Service Worker
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
 const CACHE_NAME = `socialindia-shell-v${VERSION}`;
 
 // Populated automatically during Vite production build with all /assets/*.js & /assets/*.css chunks
@@ -147,6 +147,7 @@ self.addEventListener('fetch', (event) => {
   const isCrawlerOrVerificationFile =
     url.pathname.endsWith('.xml') ||
     url.pathname === '/robots.txt' ||
+    url.pathname === '/ads.txt' ||
     url.pathname === '/app-version.json' ||
     /^\/google[a-z0-9]+\.html$/i.test(url.pathname);
 

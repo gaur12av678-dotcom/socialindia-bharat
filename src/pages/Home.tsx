@@ -20,6 +20,7 @@ import { MediaActionMenu } from '../components/MediaActionMenu';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { FirstVideoEncourageCard } from '../components/FirstVideoEncourageCard';
 import { SuggestedCreatorsStrip } from '../components/SuggestedCreatorsStrip';
+import { AdSenseSlot } from '../components/ads/AdSenseSlot';
 
 export const categoriesList = [
   'All', 'Music', 'Gaming', 'Technology', 'Education', 'News', 'Sports', 'Entertainment', 'Coding', 'Lifestyle', 'Science', 'Vlogs', 'Comedy',
@@ -415,7 +416,7 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
 });
 
 export const Home: React.FC = () => {
-  const { currentUser, addToast } = useApp();
+  const { currentUser, currentUserProfile, addToast } = useApp();
   const { route, navigate } = useRouter();
   const { t, isHindi } = useTranslation();
   const openHomeShort = React.useCallback((id: string) => navigate('shorts', id), [navigate]);
@@ -1776,6 +1777,18 @@ export const Home: React.FC = () => {
         </div>
       )}
 
+      {/* Google AdSense Home Display Ad (skipped for ad-free Pro members) */}
+      {selectedCategory === 'All' &&
+        isOnline &&
+        !loading &&
+        !currentUserProfile?.isPro &&
+        (firstRowVideos.length > 0 || shorts.length > 0) && (
+          <AdSenseSlot
+            publisherId="ca-pub-8758374442417722"
+            slotId="3854157394"
+            format="auto"
+          />
+        )}
 
       {/* 3. More Videos Section (YouTube Algorithm Recommended Videos + Infinite Platform Scroll) */}
       {selectedCategory === 'All' && (allMoreVideos.length > 0 || loading || isLoadingMoreVideos) && (

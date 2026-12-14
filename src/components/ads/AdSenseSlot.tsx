@@ -19,16 +19,22 @@ export const AdSenseSlot: React.FC<AdSenseSlotProps> = ({
   className = '',
   format = 'auto',
 }) => {
-  const pushedRef = useRef(false);
+  const insRef = useRef<HTMLModElement | null>(null);
+  const pushedKeyRef = useRef<string>('');
   const cleanPub = (publisherId || '').trim();
   const cleanSlot = (slotId || '').trim();
+  const slotKey = `${cleanPub}:${cleanSlot}`;
 
   useEffect(() => {
     if (!cleanPub || !cleanSlot) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     const scriptId = 'si-adsense-script';
-    if (!document.getElementById(scriptId)) {
+    const existingScript =
+      document.getElementById(scriptId) ||
+      document.querySelector('script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]');
+
+    if (!existingScript) {
       const s = document.createElement('script');
       s.id = scriptId;
       s.async = true;
@@ -37,25 +43,30 @@ export const AdSenseSlot: React.FC<AdSenseSlotProps> = ({
       document.head.appendChild(s);
     }
 
-    if (!pushedRef.current) {
-      pushedRef.current = true;
+    const insEl = insRef.current;
+    if (insEl && pushedKeyRef.current !== slotKey && !insEl.dataset.adsbygoogleStatus) {
+      pushedKeyRef.current = slotKey;
       try {
         (window.adsbygoogle = window.adsbygoogle || []).push({});
       } catch {
-        // Ignore AdSense push errors when blocked by adblockers
+        // Ignore AdSense push errors when blocked by adblockers or hidden container
       }
     }
-  }, [cleanPub, cleanSlot]);
+  }, [cleanPub, cleanSlot, slotKey]);
 
   if (!cleanPub || !cleanSlot) return null;
   if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
 
   return (
-    <div className={`w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-2 ${className}`}>
+    <div
+      className={`w-full overflow-hidden rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#111827] p-2.5 ${className}`}
+    >
       <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 pb-1">
         Advertisement
       </p>
       <ins
+        key={slotKey}
+        ref={insRef}
         className="adsbygoogle block w-full"
         style={{ display: 'block' }}
         data-ad-client={cleanPub}
