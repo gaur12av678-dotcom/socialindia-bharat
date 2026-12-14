@@ -13,6 +13,18 @@ const USER_CACHE_TTL_MS = 60000; // 60 seconds TTL with stale-while-revalidate
 let usersDirectoryMemoryCache: Record<string, any> | null = null;
 let allUsersSearchPoolCache: { data: User[]; timestamp: number } | null = null;
 let inFlightAllUsersSearchPromise: Promise<User[]> | null = null;
+let suggestedPoolCache: { data: User[]; timestamp: number } | null = null;
+let inFlightSuggestedPoolPromise: Promise<User[]> | null = null;
+const SUGGESTED_POOL_TTL_MS = 5 * 60 * 1000;
+
+function shuffleUsers<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 
 function sanitizeProfileForStorage(profile: User): User {
   const activeUid = auth.currentUser?.uid;
@@ -816,6 +828,152 @@ export const userService = {
       console.error('Failed to fetch all users:', err);
       return [];
     }
+  },
+
+  // Fetch lightweight pool of real users prioritizing verified/blue-tick accounts for Home suggestions
+  async getSuggestedCreatorsPool(forceRefresh = false): Promise<User[]> {
+    if (
+      !forceRefresh &&
+      suggestedPoolCache &&
+      Date.now() - suggestedPoolCache.timestamp < SUGGESTED_POOL_TTL_MS
+    ) {
+      return suggestedPoolCache.data;
+    }
+
+    if (!forceRefresh && inFlightSuggestedPoolPromise) {
+      return inFlightSuggestedPoolPromise;
+    }
+
+    const fetchPromise = (async () => {
+      try {
+        const [verifiedSnap, proSnap, generalSnap] = await Promise.allSettled([
+          getDocs(query(collection(db, 'users'), where('isVerified', '==', true), limit(30))),
+          getDocs(query(collection(db, 'users'), where('isPro', '==', true), limit(20))),
+          getDocs(query(collection(db, 'users'), limit(40))),
+        ]);
+
+        const byUid = new Map<string, User>();
+        const collectSnap = (result: PromiseSettledResult<any>) => {
+          if (result.status !== 'fulfilled') return;
+          result.value.docs.forEach((d: any) => {
+            const raw = d.data() as User;
+            const uid = raw.uid || d.id;
+            if (!uid) return;
+            const status = String(raw.status || '').toLowerCase();
+            if (status === 'banned' || status === 'suspended' || status === 'deleted') return;
+            if (!raw.username && !raw.displayName) return;
+            const normalized: User = { ...raw, uid };
+            byUid.set(uid, normalized);
+            saveToLocalUserCache(normalized, true);
+          });
+        };
+
+        collectSnap(verifiedSnap);
+        collectSnap(proSnap);
+        collectSnap(generalSnap);
+
+        const list = [...byUid.values()];
+        if (list.length > 0) {
+          suggestedPoolCache = { data: list, timestamp: Date.now() };
+          return list;
+        }
+      } catch (err) {
+        console.warn('Suggested creators fetch error:', err);
+      }
+
+      if (allUsersSearchPoolCache?.data?.length) {
+        return allUsersSearchPoolCache.data;
+      }
+
+      const dir = readUsersDirectory();
+      if (dir) {
+        return Object.entries<any>(dir)
+          .map(([uid, entry]) => ({
+            uid,
+            displayName: entry.displayName || entry.username || 'Creator',
+            username: entry.username || '',
+            photoURL: entry.photoURL || '',
+            followersCount: entry.followersCount || 0,
+            email: '',
+            followingCount: 0,
+            videosCount: 0,
+            role: 'user' as const,
+            status: 'active' as const,
+            points: 0,
+            walletBalance: 0,
+            country: entry.country || 'Not selected',
+            isVerified: Boolean(entry.isVerified),
+            createdAt: '',
+            updatedAt: '',
+          }))
+          .filter((u) => Boolean(u.username || u.displayName));
+      }
+
+      return [];
+    })().finally(() => {
+      inFlightSuggestedPoolPromise = null;
+    });
+
+    inFlightSuggestedPoolPromise = fetchPromise;
+    return fetchPromise;
+  },
+
+  // Pick 4-5 random creators from pool with strong Blue Tick majority
+  pickRandomSuggestedCreators(
+    pool: User[],
+    options?: {
+      currentUserUid?: string;
+      excludeUids?: Set<string> | string[];
+      count?: number;
+    }
+  ): User[] {
+    const count = Math.max(1, options?.count ?? 5);
+    const excludeSet = new Set<string>(
+      Array.isArray(options?.excludeUids)
+        ? options.excludeUids
+        : options?.excludeUids
+          ? Array.from(options.excludeUids)
+          : []
+    );
+    if (options?.currentUserUid) {
+      excludeSet.add(options.currentUserUid);
+    }
+
+    const eligible = pool.filter((u) => {
+      if (!u?.uid || excludeSet.has(u.uid)) return false;
+      const status = String(u.status || '').toLowerCase();
+      if (status === 'banned' || status === 'suspended' || status === 'deleted') return false;
+      return Boolean((u.displayName || u.username || '').trim());
+    });
+
+    if (eligible.length === 0) return [];
+
+    const verifiedList = shuffleUsers(eligible.filter((u) => isUserVerified(u)));
+    const regularList = shuffleUsers(eligible.filter((u) => !isUserVerified(u)));
+
+    // Keep most accounts Blue Tick (e.g. 4 verified + 1 regular when both exist, or up to all 5 verified)
+    let targetVerified = Math.min(verifiedList.length, count);
+    if (regularList.length > 0 && count >= 4 && verifiedList.length >= count - 1) {
+      targetVerified = count - 1; // 4 blue-tick + 1 regular out of 5 (80% verified)
+    }
+
+    const pickedVerified = verifiedList.slice(0, targetVerified);
+    const remainingNeeded = Math.max(0, count - pickedVerified.length);
+    const pickedRegular = regularList.slice(0, remainingNeeded);
+
+    const combined = [...pickedVerified, ...pickedRegular];
+    if (combined.length < count) {
+      const used = new Set(combined.map((u) => u.uid));
+      for (const extra of [...verifiedList, ...regularList]) {
+        if (combined.length >= count) break;
+        if (!used.has(extra.uid)) {
+          used.add(extra.uid);
+          combined.push(extra);
+        }
+      }
+    }
+
+    return shuffleUsers(combined).slice(0, count);
   },
 
   // Recover or create a profile for an authenticated Firebase user

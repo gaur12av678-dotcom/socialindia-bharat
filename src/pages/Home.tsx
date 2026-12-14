@@ -19,6 +19,7 @@ import { openShareModal } from '../components/ShareModal';
 import { MediaActionMenu } from '../components/MediaActionMenu';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { FirstVideoEncourageCard } from '../components/FirstVideoEncourageCard';
+import { SuggestedCreatorsStrip } from '../components/SuggestedCreatorsStrip';
 
 export const categoriesList = [
   'All', 'Music', 'Gaming', 'Technology', 'Education', 'News', 'Sports', 'Entertainment', 'Coding', 'Lifestyle', 'Science', 'Vlogs', 'Comedy',
@@ -148,7 +149,7 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
         animationDelay: `${(idx % 3) * 35}ms`,
         animationFillMode: 'both'
       }}
-      className={`si-card-animate w-full min-w-0 group relative select-none ${showMenu ? 'z-[60]' : 'z-0'}`}
+      className={`si-card-animate w-[42vw] min-w-[144px] max-w-[168px] shrink-0 snap-start md:w-full md:min-w-0 md:max-w-none md:shrink group relative select-none ${showMenu ? 'z-[60]' : 'z-0'}`}
     >
       <a
         href={clipUrl}
@@ -205,11 +206,14 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
         </div>
 
         {/* Duration Badge */}
-        {Number.isFinite(displayDuration) && displayDuration > 0 && (
-          <div className="duration-badge">
-            {`${Math.floor(displayDuration / 60)}:${(displayDuration % 60).toString().padStart(2, '0')}`}
-          </div>
-        )}
+        {Number.isFinite(displayDuration) && displayDuration > 0 && (() => {
+          const totalSecs = Math.floor(displayDuration);
+          return (
+            <div className="duration-badge">
+              {`${Math.floor(totalSecs / 60)}:${(totalSecs % 60).toString().padStart(2, '0')}`}
+            </div>
+          );
+        })()}
 
         {/* Active Offline Download Overlay */}
         {downloadState?.status === 'downloading' && (
@@ -244,10 +248,21 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
           <p className="text-xs font-bold text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug group-hover:text-[#065fd4] dark:group-hover:text-[#3b82f6] transition-colors">
             {short.title}
           </p>
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-            <span className="truncate max-w-[100px]">{short.creatorDisplayName || short.creatorUsername}</span>
-            <span>•</span>
-            <span className="shrink-0">
+          <div className="flex items-center gap-1 md:gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium min-w-0 overflow-hidden">
+            <span className="truncate min-w-0 md:max-w-[100px]">{short.creatorDisplayName || short.creatorUsername}</span>
+            <span className="shrink-0">•</span>
+            <span className="shrink-0 whitespace-nowrap md:hidden">
+              {(() => {
+                const count = Number(short.viewsCount);
+                if (!Number.isFinite(count) || count <= 0) {
+                  return isHindi ? '1.2k' : '1.2k';
+                }
+                if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+                if (count >= 1_000) return `${(count / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
+                return `${Math.round(count)}`;
+              })()}
+            </span>
+            <span className="hidden md:inline shrink-0">
               {short.viewsCount ? (isHindi ? `${(short.viewsCount / 1000).toFixed(1)}k व्यूज़` : `${short.viewsCount.toLocaleString()} views`) : (isHindi ? '1.2k व्यूज़' : '1.2k views')}
             </span>
           </div>
@@ -498,6 +513,7 @@ export const Home: React.FC = () => {
   const [activeAds, setActiveAds] = useState<AdCampaign[]>([]);
   const [adDismissed, setAdDismissed] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [suggestedRefreshVersion, setSuggestedRefreshVersion] = useState(0);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
 
   useEffect(() => {
@@ -972,6 +988,7 @@ export const Home: React.FC = () => {
     persistentHasMoreVideos = true;
     setHasMorePlatformVideos(true);
     try {
+      setSuggestedRefreshVersion((v) => v + 1);
       await fetchHomeVideos(true);
       await fetchHomeShorts(true);
     } finally {
@@ -1613,6 +1630,11 @@ export const Home: React.FC = () => {
           <FirstVideoEncourageCard variant="home" />
         )}
 
+        {/* 0. Suggested Accounts Strip (Instagram-style, 4-5 random users mostly Blue Tick) */}
+        {selectedCategory === 'All' && (
+          <SuggestedCreatorsStrip refreshVersion={suggestedRefreshVersion} />
+        )}
+
         {/* 1. Recommended Videos Section (Row 1) */}
         <div className="space-y-4">
         <div className="flex items-center justify-between">
@@ -1709,12 +1731,16 @@ export const Home: React.FC = () => {
           </div>
 
           {loadingShorts && shorts.length === 0 ? (
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 md:gap-4 py-1 px-0.5">
+            <div
+              data-no-scrollbar="true"
+              style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+              className="flex gap-3 overflow-x-hidden md:grid md:grid-cols-5 md:gap-4 py-1 px-0.5"
+            >
               {[...Array(5)].map((_, i) => (
                 <div 
                   key={i} 
                   style={{ animationDelay: `${i * 75}ms` }}
-                  className="w-full min-w-0 flex flex-col space-y-2 animate-pulse"
+                  className="w-[42vw] min-w-[144px] max-w-[168px] shrink-0 md:w-full md:min-w-0 md:max-w-none md:shrink flex flex-col space-y-2 animate-pulse"
                 >
                   <div className="aspect-[9/16] w-full rounded-2xl bg-[#dbe2ee] dark:bg-slate-800 relative overflow-hidden shadow-xs">
                     <div className="absolute bottom-2.5 right-2.5 h-4 w-8 bg-[#bcc8dc] dark:bg-slate-700 rounded-md" />
@@ -1727,7 +1753,11 @@ export const Home: React.FC = () => {
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 md:gap-4 py-1 px-0.5">
+            <div
+              data-no-scrollbar="true"
+              style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+              className="flex gap-3 overflow-x-auto snap-x snap-mandatory scrollbar-none no-scrollbar scroll-smooth md:grid md:grid-cols-5 md:gap-4 md:overflow-visible py-1 px-0.5"
+            >
               {shorts.map((short, idx) => (
                 <HomeClipCard
                   key={short.videoId}
