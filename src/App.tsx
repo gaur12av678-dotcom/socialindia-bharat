@@ -16,7 +16,9 @@ import {
 } from './utils/seo';
 import { stopAllMediaPlayback } from './utils/videoUtils';
 
-// Eager Home, Downloads, Chat, and AdInfoPage for 0ms boot & guaranteed offline rendering
+// Eager Welcome, SignIn, Home, Downloads, Chat, and AdInfoPage for 0ms boot & instant auth navigation
+import { WelcomePage } from './pages/Welcome';
+import { SignInPage } from './pages/SignIn';
 import { Home } from './pages/Home';
 import { Downloads } from './pages/Downloads';
 import { AdInfoPage } from './pages/AdInfo';
@@ -96,7 +98,6 @@ const AboutPage = lazyWithRetry(() => import('./pages/About').then(m => ({ defau
 const UploadPage = lazyWithRetry(() => import('./pages/Upload').then(m => ({ default: m.UploadPage })));
 const AdvertisingPage = lazyWithRetry(() => import('./pages/Advertising').then(m => ({ default: m.AdvertisingPage })));
 const GoProPage = lazyWithRetry(() => import('./pages/GoPro').then(m => ({ default: m.GoProPage })));
-const SignInPage = lazyWithRetry(() => import('./pages/SignIn').then(m => ({ default: m.SignInPage })));
 const NotificationsPage = lazyWithRetry(() => import('./pages/Notifications').then(m => ({ default: m.NotificationsPage })));
 const MobileMenu = lazyWithRetry(() => import('./pages/MobileMenu').then(m => ({ default: m.MobileMenu })));
 const CommunityPage = lazyWithRetry(() => import('./pages/Community').then(m => ({ default: m.CommunityPage })));
@@ -267,13 +268,25 @@ const RouteFallback: React.FC<{ path?: string }> = ({ path }) => {
   );
 };
 
+const POST_LOGIN_ROUTE_KEY = 'socialindia_post_login_route';
+
+function getStoredActiveUid(): string | null {
+  try {
+    const uid = localStorage.getItem('socialindia_active_uid');
+    return uid && uid.trim() ? uid.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 function MainAppContent() {
   const { route, navigate } = useRouter();
   const { currentUser, currentUserProfile, loading: appLoading } = useApp();
 
-  // YouTube-style offline launch: open Downloads directly when starting the app offline on Home
+  // YouTube-style offline launch: open Downloads directly only when signed in and starting offline on Home
   useEffect(() => {
-    if (typeof window !== 'undefined' && !navigator.onLine && route.path === 'home') {
+    const hasSignedInUser = Boolean(currentUser?.uid || getStoredActiveUid());
+    if (typeof window !== 'undefined' && !navigator.onLine && route.path === 'home' && hasSignedInUser) {
       try {
         window.history.replaceState(null, '', '/downloads');
         window.dispatchEvent(new Event('socialindia:routechange'));
@@ -391,7 +404,137 @@ function MainAppContent() {
     } catch {}
   }, [route.path, route.param]);
 
-  // Standalone Admin Panel Workspace with Back to Main Website Header
+  // Persist deep-link target when an unauthenticated user hits a gated route so they return after signing in
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (currentUser?.uid || appLoading) return;
+    const exemptPaths = new Set([
+      'home',
+      'welcome',
+      'login',
+      'signin',
+      'signup',
+      'register',
+      'create-account',
+      'forgot-password',
+      'reset-password',
+      'onboarding',
+      'about',
+      'privacy',
+      'terms',
+      'refund',
+      'faq',
+      'contact',
+      'grievance',
+      'developers',
+      'language',
+      'guidelines',
+      'help',
+      'adinfo',
+      'ad-info',
+      'ad',
+    ]);
+    if (!exemptPaths.has(route.path)) {
+      try {
+        sessionStorage.setItem(
+          POST_LOGIN_ROUTE_KEY,
+          JSON.stringify({
+            path: route.path,
+            param: route.param,
+            searchParams: route.searchParams,
+          })
+        );
+      } catch {}
+    }
+  }, [appLoading, currentUser?.uid, route.path, route.param, route.searchParams]);
+
+  // Auth routes (accessible both signed-out and when switching/adding accounts)
+  if (
+    route.path === 'login' || 
+    route.path === 'signin' || 
+    route.path === 'signup' || 
+    route.path === 'register' || 
+    route.path === 'create-account' ||
+    route.path === 'forgot-password' ||
+    route.path === 'reset-password'
+  ) {
+    let mode: 'login' | 'register' | 'forgot-password' = 'login';
+    if (route.path === 'signup' || route.path === 'register' || route.path === 'create-account') {
+      mode = 'register';
+    } else if (route.path === 'forgot-password' || route.path === 'reset-password') {
+      mode = 'forgot-password';
+    }
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <SignInPage initialMode={mode} />
+      </Suspense>
+    );
+  }
+
+  // Public legal, support, and policy pages (linked from Welcome & SignIn)
+  if (route.path === 'about') {
+    return <Suspense fallback={<RouteFallback />}><AboutPage /></Suspense>;
+  }
+  if (route.path === 'privacy') {
+    return <Suspense fallback={<RouteFallback />}><PrivacyPolicyPage /></Suspense>;
+  }
+  if (route.path === 'terms') {
+    return <Suspense fallback={<RouteFallback />}><TermsPage /></Suspense>;
+  }
+  if (route.path === 'refund') {
+    return <Suspense fallback={<RouteFallback />}><RefundPolicyPage /></Suspense>;
+  }
+  if (route.path === 'faq') {
+    return <Suspense fallback={<RouteFallback />}><FAQPage /></Suspense>;
+  }
+  if (route.path === 'contact') {
+    return <Suspense fallback={<RouteFallback />}><ContactUsPage /></Suspense>;
+  }
+  if (route.path === 'grievance') {
+    return <Suspense fallback={<RouteFallback />}><GrievancePage /></Suspense>;
+  }
+  if (route.path === 'developers') {
+    return <Suspense fallback={<RouteFallback />}><DevelopersPage /></Suspense>;
+  }
+  if (route.path === 'language') {
+    return <Suspense fallback={<RouteFallback />}><LanguageSettingsPage /></Suspense>;
+  }
+  if (route.path === 'guidelines') {
+    return <Suspense fallback={<RouteFallback />}><CommunityGuidelinesPage /></Suspense>;
+  }
+  if (route.path === 'help') {
+    return <Suspense fallback={<RouteFallback />}><HelpPage /></Suspense>;
+  }
+  if (route.path === 'adinfo' || route.path === 'ad-info' || route.path === 'ad') {
+    return <AdInfoPage />;
+  }
+
+  // Hard Auth Gate: No preview of feeds, videos, clips, search, or profiles until signed in
+  if (!currentUser?.uid) {
+    if (appLoading && Boolean(getStoredActiveUid()) && route.path !== 'welcome') {
+      return (
+        <div className="min-h-[100dvh] w-full bg-[#f7faff] dark:bg-[#090d16] flex flex-col items-center justify-center p-6">
+          <div className="animate-pulse flex flex-col items-center gap-4">
+            <SocialIndiaLogo size="lg" />
+          </div>
+        </div>
+      );
+    }
+    return <WelcomePage />;
+  }
+
+  // Signed-in users visiting /welcome go directly to Home
+  if (route.path === 'welcome') {
+    return (
+      <ErrorBoundary>
+        <AppShell>
+          <Home />
+        </AppShell>
+      </ErrorBoundary>
+    );
+  }
+
+  // Standalone Admin Panel Workspace with Back to Main Website Header (requires signed-in user)
   if (route.path === 'admin') {
     return (
       <div className="min-h-screen bg-[#f8fafc] dark:bg-[#0b0d11] text-slate-900 dark:text-slate-100 flex flex-col font-sans">
@@ -437,57 +580,6 @@ function MainAppContent() {
   }
 
   if (
-    route.path === 'login' || 
-    route.path === 'signin' || 
-    route.path === 'signup' || 
-    route.path === 'register' || 
-    route.path === 'create-account' ||
-    route.path === 'forgot-password' ||
-    route.path === 'reset-password'
-  ) {
-    let mode: 'login' | 'register' | 'forgot-password' = 'login';
-    if (route.path === 'signup' || route.path === 'register' || route.path === 'create-account') {
-      mode = 'register';
-    } else if (route.path === 'forgot-password' || route.path === 'reset-password') {
-      mode = 'forgot-password';
-    }
-    return (
-      <Suspense fallback={<RouteFallback />}>
-        <SignInPage initialMode={mode} />
-      </Suspense>
-    );
-  }
-  if (route.path === 'about') {
-    return <Suspense fallback={<RouteFallback />}><AboutPage /></Suspense>;
-  }
-  if (route.path === 'privacy') {
-    return <Suspense fallback={<RouteFallback />}><PrivacyPolicyPage /></Suspense>;
-  }
-  if (route.path === 'terms') {
-    return <Suspense fallback={<RouteFallback />}><TermsPage /></Suspense>;
-  }
-  if (route.path === 'refund') {
-    return <Suspense fallback={<RouteFallback />}><RefundPolicyPage /></Suspense>;
-  }
-  if (route.path === 'faq') {
-    return <Suspense fallback={<RouteFallback />}><FAQPage /></Suspense>;
-  }
-  if (route.path === 'contact') {
-    return <Suspense fallback={<RouteFallback />}><ContactUsPage /></Suspense>;
-  }
-  if (route.path === 'grievance') {
-    return <Suspense fallback={<RouteFallback />}><GrievancePage /></Suspense>;
-  }
-  if (route.path === 'developers') {
-    return <Suspense fallback={<RouteFallback />}><DevelopersPage /></Suspense>;
-  }
-  if (route.path === 'language') {
-    return <Suspense fallback={<RouteFallback />}><LanguageSettingsPage /></Suspense>;
-  }
-  if (route.path === 'guidelines') {
-    return <Suspense fallback={<RouteFallback />}><CommunityGuidelinesPage /></Suspense>;
-  }
-  if (
     route.path === 'onboarding' ||
     (
       !appLoading &&
@@ -501,13 +593,6 @@ function MainAppContent() {
       route.path !== 'downloads'
     )
   ) {
-    if (!currentUser?.uid && route.path === 'onboarding') {
-      return (
-        <Suspense fallback={<RouteFallback />}>
-          <SignInPage initialMode="register" />
-        </Suspense>
-      );
-    }
     return (
       <Suspense fallback={<RouteFallback />}>
         <OnboardingPage />

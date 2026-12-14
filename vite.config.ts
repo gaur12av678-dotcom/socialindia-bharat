@@ -17,7 +17,7 @@ function socialIndiaOfflinePrecachePlugin(): Plugin {
 
       const assetFiles = fs
         .readdirSync(assetsDir)
-        .filter((file) => /\.(js|mjs|css|woff2?|svg|png)$/i.test(file))
+        .filter((file) => /\.(js|mjs|css|woff2?|svg|png|jpe?g|webp)$/i.test(file))
         .map((file) => `/assets/${file}`);
 
       const swContent = fs.readFileSync(swPath, 'utf-8');

@@ -30,10 +30,34 @@ interface SignInPageProps {
   initialMode?: 'login' | 'register' | 'forgot-password';
 }
 
+const POST_LOGIN_ROUTE_KEY = 'socialindia_post_login_route';
+
 export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' }) => {
   const { navigate, route } = useRouter();
   const { addToast, refreshProfile, currentUser } = useApp();
   const { t, isHindi, language, setLanguage } = useTranslation();
+
+  const navigateAfterAuth = (fallbackPath: 'home' | 'onboarding' = 'home') => {
+    if (fallbackPath === 'onboarding') {
+      try {
+        sessionStorage.removeItem(POST_LOGIN_ROUTE_KEY);
+      } catch {}
+      navigate('onboarding');
+      return;
+    }
+    try {
+      const raw = sessionStorage.getItem(POST_LOGIN_ROUTE_KEY);
+      if (raw) {
+        sessionStorage.removeItem(POST_LOGIN_ROUTE_KEY);
+        const saved = JSON.parse(raw) as { path?: string; param?: string; searchParams?: Record<string, string> };
+        if (saved?.path) {
+          navigate(saved.path, saved.param, saved.searchParams);
+          return;
+        }
+      }
+    } catch {}
+    navigate('home');
+  };
 
   // Determine initial mode from prop or URL route
   const getInitialMode = (): 'login' | 'register' | 'forgot-password' => {
@@ -144,7 +168,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
         await accountService.snapshotAuthSession();
         void refreshProfile();
         addToast(`Welcome to SocialIndia, ${res.userProfile.displayName || res.userProfile.username}!`, 'success');
-        navigate('home');
+        navigateAfterAuth('home');
       }
     }).catch(console.warn);
   }, []);
@@ -271,7 +295,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
         accountService.saveAccount(userProfile, undefined, 'password');
         await accountService.snapshotAuthSession();
         addToast(isHindi ? 'सोशलइंडिया में पुनः स्वागत है!' : 'Welcome back to SocialIndia!', 'success');
-        navigate(needsUserOnboarding(userProfile) ? 'onboarding' : 'home');
+        navigateAfterAuth(needsUserOnboarding(userProfile) ? 'onboarding' : 'home');
         void refreshProfile();
       } catch (err: any) {
         if (err.code === 'auth/email-not-verified') {
@@ -375,7 +399,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
       accountService.saveAccount(userProfile, undefined, 'google');
       await accountService.snapshotAuthSession();
       addToast(`Welcome to SocialIndia, ${userProfile.displayName || userProfile.username}!`, 'success');
-      navigate(isNewUser || needsUserOnboarding(userProfile) ? 'onboarding' : 'home');
+      navigateAfterAuth(isNewUser || needsUserOnboarding(userProfile) ? 'onboarding' : 'home');
       void refreshProfile();
     } catch (err: any) {
       console.warn('Google sign-in error:', err);
@@ -416,7 +440,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
       const res = await accountService.switchToAccount(acc);
       if (res.success) {
         addToast(isHindi ? `स्वागत है, ${acc.displayName}!` : `Welcome back, ${acc.displayName}!`, 'success');
-        navigate('home');
+        navigateAfterAuth('home');
         void refreshProfile();
       } else if (res.requiresPassword) {
         // Pre-fill username/email and switch to password form
@@ -455,7 +479,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
         accountService.saveAccount(userProfile, undefined, 'password');
         await accountService.snapshotAuthSession();
         addToast(isHindi ? 'ईमेल सफलतापूर्वक सत्यापित हुआ! सोशलइंडिया में आपका स्वागत है।' : 'Email verified successfully! Welcome to SocialIndia.', 'success');
-        navigate(needsUserOnboarding(userProfile) ? 'onboarding' : 'home');
+        navigateAfterAuth(needsUserOnboarding(userProfile) ? 'onboarding' : 'home');
         void refreshProfile();
       } else {
         // Switch to login form with pre-filled identifier so user can enter password and sign in
@@ -552,7 +576,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
       setInstantSuccess(true);
       addToast(isHindi ? `@${res.userProfile.username} के लिए नया पासवर्ड सेट हो गया!` : `Password updated successfully for @${res.userProfile.username}!`, 'success');
       setTimeout(() => {
-        navigate('home');
+        navigateAfterAuth('home');
       }, 1500);
     } catch (err: any) {
       setResetError(err.message || 'Failed to reset password. Please check your username/email.');
@@ -574,15 +598,19 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
             <div className="flex items-center justify-between mb-4">
               <SocialIndiaLogo 
                 size="md" 
-                onClick={() => navigate('home')} 
+                onClick={() => navigate(currentUser?.uid ? 'home' : 'welcome')} 
               />
               <button
                 type="button"
-                onClick={() => navigate('home')}
-                className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-[#0b57d0] dark:text-[#a8c7fa] hover:bg-[#0b57d0]/10 dark:hover:bg-[#a8c7fa]/10 px-3 py-1.5 rounded-full transition-colors cursor-pointer"
+                onClick={() => navigate(currentUser?.uid ? 'home' : 'welcome')}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0b57d0] dark:text-[#a8c7fa] hover:bg-[#0b57d0]/10 dark:hover:bg-[#a8c7fa]/10 px-3 py-1.5 rounded-full transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>{isHindi ? 'होम' : 'Home'}</span>
+                <span>
+                  {currentUser?.uid
+                    ? (isHindi ? 'होम' : 'Home')
+                    : (isHindi ? 'वापस' : 'Back')}
+                </span>
               </button>
             </div>
 

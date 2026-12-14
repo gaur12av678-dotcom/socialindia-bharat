@@ -521,6 +521,33 @@ button.si-upload-select-btn :is(span, svg, i) {
   visibility: visible !important;
 }
 
+/* ============================================================
+   WELCOME PAGE: Get Started Pill CTA (WebView + Light/Dark Safe)
+   ============================================================ */
+button.si-welcome-cta-btn,
+html.light button.si-welcome-cta-btn,
+html.dark button.si-welcome-cta-btn,
+html:not(.dark) button.si-welcome-cta-btn {
+  background-color: #0b57d0 !important;
+  background-image: linear-gradient(90deg, #1368e8 0%, #0b57d0 55%, #0847b2 100%) !important;
+  border: none !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
+button.si-welcome-cta-btn:hover,
+button.si-welcome-cta-btn:focus-visible {
+  background-color: #0847b2 !important;
+  background-image: linear-gradient(90deg, #0b57d0 0%, #0847b2 55%, #063992 100%) !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
+button.si-welcome-cta-btn :is(span, svg, i) {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
 /* Custom sticker "+ Create" button: guaranteed visible solid surface & white icon/label on Web */
 button.si-create-sticker-btn,
 html.light button.si-create-sticker-btn,
