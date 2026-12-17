@@ -21,7 +21,13 @@ import {
   getOptimizedVideoStreamUrl,
   markCloudinaryTransformFailed,
   STOP_ALL_MEDIA_EVENT,
+  StopAllMediaDetail,
   stopAllMediaPlayback,
+  claimMediaPlaybackSession,
+  releaseMediaPlaybackSession,
+  isMediaPlaybackOwner,
+  ensureYouTubeIframeApi,
+  areMediaUrlsEquivalent,
 } from '../utils/videoUtils';
 import { isUserVerified } from '../utils/userUtils';
 import { UserAvatar } from '../components/UserAvatar';
@@ -83,8 +89,6 @@ declare global {
     onYouTubeIframeAPIReady: () => void;
   }
 }
-
-let activeClipInstanceToken: symbol | null = null;
 
 const isDocumentBackgrounded = (): boolean => {
   if (typeof document === 'undefined') return false;
@@ -175,6 +179,8 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   const resolvedSoundAudioUrlRef = useRef<string | null>(null);
   const ytWatchdogRef = useRef<number | null>(null);
   const playSessionIdRef = useRef(0);
+  const videoPlayInFlightRef = useRef<Promise<void> | null>(null);
+  const audioPlayInFlightRef = useRef<Promise<void> | null>(null);
   const onMediaReadyRef = useRef(onMediaReady);
   const onPlaybackStateChangeRef = useRef(onPlaybackStateChange);
   const onAutoMuteFallbackRef = useRef(onAutoMuteFallback);
@@ -190,13 +196,12 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     if (isDocumentBackgrounded() || !isMountedRef.current || !isPlayingRef.current) {
       return false;
     }
-    activeClipInstanceToken = instanceTokenRef.current;
-    pauseForeignMediaElements(
-      videoRef.current,
-      soundAudioRef.current,
-      ytHostRef.current,
-      driveIframeRef.current
-    );
+    claimMediaPlaybackSession(instanceTokenRef.current, {
+      video: videoRef.current,
+      audio: soundAudioRef.current,
+      ytHost: ytHostRef.current,
+      driveIframe: driveIframeRef.current,
+    });
     return true;
   }, []);
 
@@ -206,7 +211,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
       isPlayingRef.current &&
       !isDocumentBackgrounded() &&
       !mediaErrorRef.current &&
-      activeClipInstanceToken === instanceTokenRef.current
+      isMediaPlaybackOwner(instanceTokenRef.current)
     );
   }, []);
 
@@ -288,9 +293,9 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
 
   const stopShortMedia = useCallback((unloadSrc: boolean) => {
     playSessionIdRef.current += 1;
-    if (activeClipInstanceToken === instanceTokenRef.current) {
-      activeClipInstanceToken = null;
-    }
+    videoPlayInFlightRef.current = null;
+    audioPlayInFlightRef.current = null;
+    releaseMediaPlaybackSession(instanceTokenRef.current);
     clearYtWatchdog();
     mountedMediaElsRef.current.forEach((el) => {
       teardownShortMediaElement(el, unloadSrc);
@@ -335,17 +340,21 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
 
   useEffect(() => {
     isMountedRef.current = true;
-    const handleGlobalStop = () => {
-      stopShortMedia(false);
+    const onStopEvent = (e: Event) => {
+      const unload = (e as CustomEvent<StopAllMediaDetail>).detail?.unload !== false;
+      stopShortMedia(unload);
     };
-    window.addEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
-    window.addEventListener('pagehide', handleGlobalStop);
-    document.addEventListener('freeze', handleGlobalStop);
+    const onUnloadStop = () => {
+      stopShortMedia(true);
+    };
+    window.addEventListener(STOP_ALL_MEDIA_EVENT, onStopEvent);
+    window.addEventListener('pagehide', onUnloadStop);
+    document.addEventListener('freeze', onUnloadStop);
     return () => {
       isMountedRef.current = false;
-      window.removeEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
-      window.removeEventListener('pagehide', handleGlobalStop);
-      document.removeEventListener('freeze', handleGlobalStop);
+      window.removeEventListener(STOP_ALL_MEDIA_EVENT, onStopEvent);
+      window.removeEventListener('pagehide', onUnloadStop);
+      document.removeEventListener('freeze', onUnloadStop);
       stopShortMedia(true);
     };
   }, [stopShortMedia]);
@@ -479,20 +488,24 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
 
   // A custom soundtrack is only used when the short explicitly references a distinct audio track.
   const resolvedSoundAudioUrl = useMemo(() => {
-    // If sound belongs to this video itself or matches videoUrl, the sound is already inside the video!
+    // If sound belongs to this video itself or matches videoUrl/fallbackVideoUrl, the sound is already inside the video!
     if (!short.soundId || short.soundId === `orig_sound_${short.videoId}`) {
       return null;
     }
-    if (short.soundAudioUrl && short.soundAudioUrl === short.videoUrl) {
+    const url = short.soundAudioUrl;
+    if (!url) return null;
+    if (
+      areMediaUrlsEquivalent(url, short.videoUrl) ||
+      areMediaUrlsEquivalent(url, short.fallbackVideoUrl)
+    ) {
       return null;
     }
 
-    const url = short.soundAudioUrl;
-    if (url && !url.includes('pixabay.com') && !url.includes('soundhelix.com') && !url.includes('youtube.com') && !url.includes('youtu.be')) {
+    if (!url.includes('pixabay.com') && !url.includes('soundhelix.com') && !url.includes('youtube.com') && !url.includes('youtu.be')) {
       return url;
     }
     return null;
-  }, [short.soundAudioUrl, short.soundId, short.videoId, short.videoUrl]);
+  }, [short.soundAudioUrl, short.soundId, short.videoId, short.videoUrl, short.fallbackVideoUrl]);
 
   resolvedSoundAudioUrlRef.current = resolvedSoundAudioUrl;
 
@@ -502,8 +515,12 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     let vTime = 0;
     let rate = 1;
     if (parsedMedia.type === 'direct' && videoRef.current) {
-      vTime = videoRef.current.currentTime || 0;
-      rate = videoRef.current.playbackRate || 1;
+      const vid = videoRef.current;
+      if (!forceSnap && (vid.paused || vid.seeking || vid.readyState < 2)) {
+        return;
+      }
+      vTime = vid.currentTime || 0;
+      rate = vid.playbackRate || 1;
     } else if (parsedMedia.type === 'youtube' && playerRef.current) {
       try {
         vTime = Number(playerRef.current.getCurrentTime?.() || 0);
@@ -517,32 +534,46 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     }
     const audDur = Number.isFinite(aud.duration) && aud.duration > 0 ? aud.duration : 0;
     const targetTime = audDur > 0 ? (vTime % audDur) : Math.max(0, vTime);
-    const threshold = forceSnap ? 0.04 : 0.09;
-    if (Number.isFinite(targetTime) && Math.abs(aud.currentTime - targetTime) > threshold) {
+    const threshold = forceSnap ? 0.08 : (parsedMedia.type === 'youtube' ? 0.35 : 0.28);
+    if (aud.readyState >= 1 && Number.isFinite(targetTime) && Math.abs(aud.currentTime - targetTime) > threshold) {
       try {
         aud.currentTime = targetTime;
       } catch (_) {}
     }
   }, [parsedMedia.type, resolvedSoundAudioUrl]);
 
-  const playSoundtrackSafely = useCallback(() => {
+  const playSoundtrackSafely = useCallback((forceSnap = false) => {
     const aud = soundAudioRef.current;
     if (!aud || !resolvedSoundAudioUrlRef.current || !canContinueClipPlayback() || isMutedRef.current) {
       return;
     }
-    const session = playSessionIdRef.current;
     const effVol = Math.max(0.05, volumeRef.current > 0 ? volumeRef.current : 1);
     aud.muted = false;
     aud.defaultMuted = false;
     aud.volume = effVol;
+
+    if (!aud.paused) {
+      if (forceSnap) syncSoundToVideo(true);
+      return;
+    }
+    if (audioPlayInFlightRef.current) return;
+
+    const session = playSessionIdRef.current;
     syncSoundToVideo(true);
     const p = aud.play();
     if (p !== undefined) {
+      audioPlayInFlightRef.current = p;
       p.then(() => {
+        if (audioPlayInFlightRef.current === p) {
+          audioPlayInFlightRef.current = null;
+        }
         if (session !== playSessionIdRef.current || !canContinueClipPlayback() || isMutedRef.current) {
           aud.pause();
         }
       }).catch((err) => {
+        if (audioPlayInFlightRef.current === p) {
+          audioPlayInFlightRef.current = null;
+        }
         if (session !== playSessionIdRef.current || !canContinueClipPlayback()) return;
         const errName = err instanceof DOMException ? err.name : '';
         if (errName === 'NotAllowedError') {
@@ -552,6 +583,74 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     }
   }, [syncSoundToVideo, canContinueClipPlayback]);
 
+  const attemptDirectVideoPlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video || parsedMedia.type !== 'direct') return;
+    if (!isMountedRef.current || !isPlayingRef.current || isDocumentBackgrounded() || mediaErrorRef.current) {
+      video.pause();
+      return;
+    }
+    if (!claimClipPlaybackLock()) {
+      video.pause();
+      return;
+    }
+    syncMediaAudioProps();
+    if (!video.paused || videoPlayInFlightRef.current) return;
+
+    const session = playSessionIdRef.current;
+    const playPromise = video.play();
+    if (playPromise !== undefined) {
+      videoPlayInFlightRef.current = playPromise;
+      playPromise
+        .then(() => {
+          if (videoPlayInFlightRef.current === playPromise) {
+            videoPlayInFlightRef.current = null;
+          }
+          if (session !== playSessionIdRef.current || !canContinueClipPlayback()) {
+            video.pause();
+            return;
+          }
+          syncMediaAudioProps();
+          markFrameReady();
+        })
+        .catch((err) => {
+          if (videoPlayInFlightRef.current === playPromise) {
+            videoPlayInFlightRef.current = null;
+          }
+          if (session !== playSessionIdRef.current || !canContinueClipPlayback()) return;
+          const errName = err instanceof DOMException ? err.name : '';
+          if (errName !== 'NotAllowedError') return;
+          console.warn('Playback with audio restricted by browser policy, falling back to muted playback:', err);
+          video.muted = true;
+          video.defaultMuted = true;
+          video.volume = 0;
+          onAutoMuteFallbackRef.current?.();
+          if (videoPlayInFlightRef.current) return;
+          const mutedPromise = video.play();
+          if (mutedPromise !== undefined) {
+            videoPlayInFlightRef.current = mutedPromise;
+            mutedPromise
+              .then(() => {
+                if (videoPlayInFlightRef.current === mutedPromise) {
+                  videoPlayInFlightRef.current = null;
+                }
+                if (session !== playSessionIdRef.current || !canContinueClipPlayback()) {
+                  video.pause();
+                  return;
+                }
+                markFrameReady();
+              })
+              .catch(e => {
+                if (videoPlayInFlightRef.current === mutedPromise) {
+                  videoPlayInFlightRef.current = null;
+                }
+                console.error('Muted playback retry failed:', e);
+              });
+          }
+        });
+    }
+  }, [parsedMedia.type, claimClipPlaybackLock, syncMediaAudioProps, canContinueClipPlayback, markFrameReady]);
+
   React.useImperativeHandle(ref, () => ({
     stopImmediate: () => {
       stopShortMedia(true);
@@ -559,20 +658,29 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
     unlockAudio: () => {
       syncMediaAudioProps(true);
       if (!claimClipPlaybackLock()) return;
-      if (resolvedSoundAudioUrlRef.current && soundAudioRef.current) {
-        const aud = soundAudioRef.current;
-        aud.muted = false;
-        aud.defaultMuted = false;
-        aud.volume = Math.max(0.05, volumeRef.current > 0 ? volumeRef.current : 1);
-        syncSoundToVideo(true);
-        aud.play().catch(() => {});
+      if (resolvedSoundAudioUrlRef.current) {
+        if (videoRef.current) {
+          videoRef.current.muted = true;
+          videoRef.current.defaultMuted = true;
+          videoRef.current.volume = 0;
+        }
+        if (soundAudioRef.current) {
+          const aud = soundAudioRef.current;
+          aud.muted = false;
+          aud.defaultMuted = false;
+          aud.volume = Math.max(0.05, volumeRef.current > 0 ? volumeRef.current : 1);
+          syncSoundToVideo(true);
+          if (aud.paused) {
+            aud.play().catch(() => {});
+          }
+        }
       } else if (parsedMedia.type === 'direct' && videoRef.current) {
         const v = videoRef.current;
         v.muted = false;
         v.defaultMuted = false;
         v.volume = Math.max(0.05, volumeRef.current > 0 ? volumeRef.current : 1);
         if (v.paused) {
-          v.play().catch(() => {});
+          attemptDirectVideoPlay();
         }
       } else if (parsedMedia.type === 'youtube' && playerRef.current) {
         try {
@@ -582,96 +690,38 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         } catch (_) {}
       }
     },
-  }), [parsedMedia.type, stopShortMedia, syncMediaAudioProps, syncSoundToVideo, claimClipPlaybackLock]);
+  }), [parsedMedia.type, stopShortMedia, syncMediaAudioProps, syncSoundToVideo, claimClipPlaybackLock, attemptDirectVideoPlay]);
 
   // Sync volume and mute for direct video across state, resume, and clip changes
   useEffect(() => {
     syncMediaAudioProps();
     const video = videoRef.current;
     if (video && !isMuted && isPlaying && !isDocumentBackgrounded() && video.paused && parsedMedia.type === 'direct') {
-      if (!claimClipPlaybackLock()) return;
-      const session = playSessionIdRef.current;
-      video.play().then(() => {
-        if (session !== playSessionIdRef.current || !canContinueClipPlayback()) {
-          video.pause();
-        }
-      }).catch((err) => {
-        if (session !== playSessionIdRef.current || !canContinueClipPlayback()) return;
-        const errName = err instanceof DOMException ? err.name : '';
-        if (errName === 'NotAllowedError' && !resolvedSoundAudioUrlRef.current) {
-          video.muted = true;
-          video.defaultMuted = true;
-          video.volume = 0;
-          onAutoMuteFallbackRef.current?.();
-          video.play().catch(() => {});
-        }
-      });
+      attemptDirectVideoPlay();
     }
-  }, [volume, isMuted, resolvedSoundAudioUrl, isPlaying, short.videoId, retryKey, parsedMedia.type, syncMediaAudioProps, claimClipPlaybackLock, canContinueClipPlayback]);
+  }, [volume, isMuted, resolvedSoundAudioUrl, isPlaying, short.videoId, retryKey, parsedMedia.type, syncMediaAudioProps, attemptDirectVideoPlay]);
 
-  // Sync play/pause for direct video with auto-mute fallback & async race protection
+  // Sync play/pause for direct video with coordinated single-play lock
   useEffect(() => {
     const video = videoRef.current;
     if (!video || parsedMedia.type !== 'direct') return;
 
-    let cancelled = false;
-    const session = playSessionIdRef.current;
     if (isPlaying && !isDocumentBackgrounded()) {
-      if (!claimClipPlaybackLock()) {
-        video.pause();
-        return;
-      }
-      syncMediaAudioProps();
-      const playPromise = video.play();
-      if (playPromise !== undefined) {
-        playPromise
-          .then(() => {
-            if (cancelled || session !== playSessionIdRef.current || !canContinueClipPlayback()) {
-              video.pause();
-              return;
-            }
-            syncMediaAudioProps();
-            markFrameReady();
-          })
-          .catch((err) => {
-            if (cancelled || session !== playSessionIdRef.current || !canContinueClipPlayback()) return;
-            const errName = err instanceof DOMException ? err.name : '';
-            if (errName !== 'NotAllowedError') return;
-            console.warn('Playback with audio restricted by browser policy, falling back to muted playback:', err);
-            video.muted = true;
-            video.defaultMuted = true;
-            video.volume = 0;
-            onAutoMuteFallbackRef.current?.();
-            video.play()
-              .then(() => {
-                if (cancelled || session !== playSessionIdRef.current || !canContinueClipPlayback()) {
-                  video.pause();
-                  return;
-                }
-                markFrameReady();
-              })
-              .catch(e => console.error('Muted playback retry failed:', e));
-          });
-      }
+      attemptDirectVideoPlay();
     } else {
       video.pause();
     }
-    return () => {
-      cancelled = true;
-    };
-  }, [isPlaying, short.videoId, retryKey, parsedMedia.type, markFrameReady, syncMediaAudioProps, claimClipPlaybackLock, canContinueClipPlayback]);
+  }, [isPlaying, short.videoId, retryKey, parsedMedia.type, attemptDirectVideoPlay]);
 
   // Sync volume and mute for attached sound track
   useEffect(() => {
     syncMediaAudioProps();
   }, [volume, isMuted, resolvedSoundAudioUrl, syncMediaAudioProps]);
 
-  // Sync play/pause for attached sound track with unmount/pause race protection
+  // Sync play/pause for attached sound track with coordinated lock
   useEffect(() => {
     const audio = soundAudioRef.current;
     if (!audio || !resolvedSoundAudioUrl) return;
-    let cancelled = false;
-    const session = playSessionIdRef.current;
     const directVideoReady = parsedMedia.type !== 'direct' || (
       Boolean(videoRef.current) &&
       !videoRef.current!.paused &&
@@ -683,26 +733,14 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         audio.pause();
         return;
       }
-      syncMediaAudioProps();
-      syncSoundToVideo(true);
-      audio.play().then(() => {
-        if (cancelled || session !== playSessionIdRef.current || !canContinueClipPlayback() || isMutedRef.current) {
-          audio.pause();
-        }
-      }).catch(e => {
-        const errName = e instanceof DOMException ? e.name : '';
-        if (errName === 'NotAllowedError' && !cancelled && session === playSessionIdRef.current && canContinueClipPlayback() && !isMutedRef.current) {
-          onAutoMuteFallbackRef.current?.();
-        }
-      });
+      playSoundtrackSafely(true);
     } else {
       audio.pause();
     }
     return () => {
-      cancelled = true;
       audio.pause();
     };
-  }, [isPlaying, isMuted, resolvedSoundAudioUrl, parsedMedia.type, syncSoundToVideo, syncMediaAudioProps, claimClipPlaybackLock, canContinueClipPlayback]);
+  }, [isPlaying, isMuted, resolvedSoundAudioUrl, parsedMedia.type, claimClipPlaybackLock, playSoundtrackSafely]);
 
   // Sync for embedded iframe player
   useEffect(() => {
@@ -913,6 +951,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
       }
     };
 
+    let unregisterYtApi: (() => void) | null = null;
     if (window.YT && window.YT.Player) {
       initShortPlayer();
     } else {
@@ -932,23 +971,18 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         clearInterval(pollInterval);
       }, 10000);
 
-      const existingCb = window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady = () => {
+      unregisterYtApi = ensureYouTubeIframeApi(() => {
         clearInterval(pollInterval);
         clearTimeout(pollTimeout);
-        if (typeof existingCb === 'function') existingCb();
-        if (isMounted) initShortPlayer();
-      };
-      if (!document.querySelector('script[src*="iframe_api"]')) {
-        const tag = document.createElement('script');
-        tag.src = 'https://www.youtube.com/iframe_api';
-        const firstScriptTag = document.getElementsByTagName('script')[0];
-        firstScriptTag?.parentNode?.insertBefore(tag, firstScriptTag);
-      }
+        if (isMounted && isMountedRef.current) {
+          initShortPlayer();
+        }
+      });
     }
 
     return () => {
       isMounted = false;
+      unregisterYtApi?.();
       clearYtWatchdog();
       if (pollInterval) clearInterval(pollInterval);
       if (pollTimeout) clearTimeout(pollTimeout);
@@ -983,45 +1017,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   const handleMediaReadyAndPlay = () => {
     markFrameReady();
     onMediaReadyRef.current();
-    const video = videoRef.current;
-    const session = playSessionIdRef.current;
-    if (video && isMountedRef.current && isPlayingRef.current && !isDocumentBackgrounded()) {
-      if (!claimClipPlaybackLock()) {
-        video.pause();
-        return;
-      }
-      syncMediaAudioProps();
-      if (video.paused) {
-        const playPromise = video.play();
-        if (playPromise !== undefined) {
-          playPromise
-            .then(() => {
-              if (session !== playSessionIdRef.current || !canContinueClipPlayback()) {
-                video.pause();
-                return;
-              }
-              syncMediaAudioProps();
-              markFrameReady();
-            })
-            .catch((err) => {
-              if (session !== playSessionIdRef.current || !canContinueClipPlayback()) return;
-              const errName = err instanceof DOMException ? err.name : '';
-              if (errName !== 'NotAllowedError') return;
-              video.muted = true;
-              video.defaultMuted = true;
-              video.volume = 0;
-              onAutoMuteFallbackRef.current?.();
-              video.play().then(() => {
-                if (session !== playSessionIdRef.current || !canContinueClipPlayback()) {
-                  video.pause();
-                  return;
-                }
-                markFrameReady();
-              }).catch(() => {});
-            });
-        }
-      }
-    }
+    attemptDirectVideoPlay();
   };
 
   return (
@@ -1141,7 +1137,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
             clearBufferingTimer();
             markBuffering(false);
             if (soundAudioRef.current && !isMutedRef.current && canContinueClipPlayback() && resolvedSoundAudioUrl) {
-              playSoundtrackSafely();
+              playSoundtrackSafely(true);
             }
           }}
           onCanPlay={() => {
@@ -1299,10 +1295,9 @@ export const Shorts: React.FC = () => {
   const optionsButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    stopAllMediaPlayback();
+    stopAllMediaPlayback({ unload: true });
     return () => {
-      activeClipInstanceToken = null;
-      stopAllMediaPlayback();
+      stopAllMediaPlayback({ unload: true });
       if (swipeAnimTimerRef.current) window.clearTimeout(swipeAnimTimerRef.current);
       if (mediaSettleTimerRef.current) window.clearTimeout(mediaSettleTimerRef.current);
       offlineBlobUrlsRef.current.forEach(url => {
@@ -1384,12 +1379,11 @@ export const Shorts: React.FC = () => {
   const handleAutoMuteFallback = useCallback(() => {
     setAutoMutedByPolicy(true);
   }, []);
-  const stopAllClipMediaImmediately = useCallback(() => {
-    activeClipInstanceToken = null;
+  const stopAllClipMediaImmediately = useCallback((unload = true) => {
     shortMediaRef.current?.stopImmediate();
     if (playerStageRef.current) {
       playerStageRef.current.querySelectorAll('video, audio').forEach((el) => {
-        teardownShortMediaElement(el as HTMLMediaElement, true);
+        teardownShortMediaElement(el as HTMLMediaElement, unload);
       });
     }
     pauseForeignMediaElements(null, null, null, null);
@@ -1800,35 +1794,40 @@ export const Shorts: React.FC = () => {
   }, [shorts.length, targetShortId, scopedCreatorId]);
 
   useEffect(() => {
-    const handleGlobalStop = () => {
-      stopAllClipMediaImmediately();
+    const onStopEvent = (e: Event) => {
+      const unload = (e as CustomEvent<StopAllMediaDetail>).detail?.unload !== false;
+      stopAllClipMediaImmediately(unload);
+      setIsPlaying(false);
+    };
+    const handleUnloadStop = () => {
+      stopAllClipMediaImmediately(true);
       setIsPlaying(false);
     };
     const handleVisibilityBackground = () => {
       if (isDocumentBackgrounded()) {
-        stopAllClipMediaImmediately();
+        stopAllClipMediaImmediately(false);
         setIsPlaying(false);
       }
     };
     const handleWindowBlur = () => {
       window.setTimeout(() => {
         if (isDocumentBackgrounded()) {
-          stopAllClipMediaImmediately();
+          stopAllClipMediaImmediately(false);
           setIsPlaying(false);
         }
       }, 0);
     };
-    window.addEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
-    window.addEventListener('pagehide', handleGlobalStop);
+    window.addEventListener(STOP_ALL_MEDIA_EVENT, onStopEvent);
+    window.addEventListener('pagehide', handleUnloadStop);
     window.addEventListener('blur', handleWindowBlur);
     document.addEventListener('visibilitychange', handleVisibilityBackground);
-    document.addEventListener('freeze', handleGlobalStop);
+    document.addEventListener('freeze', handleUnloadStop);
     return () => {
-      window.removeEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
-      window.removeEventListener('pagehide', handleGlobalStop);
+      window.removeEventListener(STOP_ALL_MEDIA_EVENT, onStopEvent);
+      window.removeEventListener('pagehide', handleUnloadStop);
       window.removeEventListener('blur', handleWindowBlur);
       document.removeEventListener('visibilitychange', handleVisibilityBackground);
-      document.removeEventListener('freeze', handleGlobalStop);
+      document.removeEventListener('freeze', handleUnloadStop);
     };
   }, [stopAllClipMediaImmediately]);
 
@@ -2909,7 +2908,11 @@ export const Shorts: React.FC = () => {
           {/* Top Mobile Overlay: Back to Home Button */}
           <div className="absolute top-3 left-3 md:hidden z-35 flex items-center gap-2">
             <button
-              onClick={() => navigate('home')}
+              onClick={() => {
+                stopAllClipMediaImmediately(true);
+                stopAllMediaPlayback({ unload: true });
+                navigate('home');
+              }}
               className="w-9 h-9 rounded-full bg-black/55 flex items-center justify-center text-white border border-white/15 hover:bg-black/75 transition-colors cursor-pointer shadow-lg active:scale-95"
               title={isHindi ? 'होम पर वापस जाएं' : 'Back to Home'}
             >
@@ -2959,6 +2962,7 @@ export const Shorts: React.FC = () => {
                     return () => teardownShortMediaElement(el, true);
                   }}
                   src={nextSrc}
+                  autoPlay={false}
                   preload="auto"
                   muted
                   playsInline

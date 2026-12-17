@@ -420,9 +420,9 @@ public class MainActivity extends AppCompatActivity {
                     return;
                 }
 
-                // 2. If web view can navigate back, stop any active media audio and go back
+                // 2. If web view can navigate back, unload active media audio and go back
                 if (webView.canGoBack()) {
-                    stopAllWebMedia();
+                    stopAllWebMedia(true);
                     webView.goBack();
                     return;
                 }
@@ -430,7 +430,7 @@ public class MainActivity extends AppCompatActivity {
                 // 3. Double-tap to exit app
                 long currentTime = System.currentTimeMillis();
                 if (currentTime - lastBackPressTime < 2000) {
-                    stopAllWebMedia();
+                    stopAllWebMedia(true);
                     if (webView != null) {
                         webView.onPause();
                         webView.pauseTimers();
@@ -961,14 +961,15 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void stopAllWebMedia() {
+    private void stopAllWebMedia(boolean unload) {
         if (webView == null) return;
+        final String unloadArg = unload ? "true" : "false";
         try {
             webView.evaluateJavascript(
-                    "try{if(window.__socialIndiaStopAllMedia){window.__socialIndiaStopAllMedia();}}catch(e){}"
-                            + "try{window.dispatchEvent(new CustomEvent('socialindia:stop-all-media'));}catch(e){}"
-                            + "document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();m.muted=true;m.defaultMuted=true;m.volume=0;}catch(e){}});"
-                            + "document.querySelectorAll('iframe').forEach(function(f){try{var s=f.getAttribute('src')||'';if(s.indexOf('youtube.com/embed')!==-1||s.indexOf('youtube-nocookie.com/embed')!==-1){f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"mute\",\"args\":[]}','*');f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"pauseVideo\",\"args\":[]}','*');f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"stopVideo\",\"args\":[]}','*');f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"mute\",\"args\":\"\"}','*');f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"pauseVideo\",\"args\":\"\"}','*');}}catch(e){}});"
+                    "try{if(window.__socialIndiaStopAllMedia){window.__socialIndiaStopAllMedia(" + unloadArg + ");}}catch(e){}"
+                            + "try{window.dispatchEvent(new CustomEvent('socialindia:stop-all-media',{detail:{unload:" + unloadArg + "}}));}catch(e){}"
+                            + "document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();m.muted=true;m.defaultMuted=true;m.volume=0;if(" + unloadArg + "){m.removeAttribute('src');m.load();}}catch(e){}});"
+                            + "document.querySelectorAll('iframe').forEach(function(f){try{var s=f.getAttribute('src')||'';if(s.indexOf('youtube.com/embed')!==-1||s.indexOf('youtube-nocookie.com/embed')!==-1){f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"mute\",\"args\":[]}','*');f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"pauseVideo\",\"args\":[]}','*');f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"stopVideo\",\"args\":[]}','*');f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"mute\",\"args\":\"\"}','*');f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"pauseVideo\",\"args\":\"\"}','*');if(" + unloadArg + "){f.setAttribute('src','about:blank');}}}catch(e){}});"
                             + "try{if(navigator.mediaSession){navigator.mediaSession.playbackState='none';}}catch(e){}",
                     null
             );
@@ -1690,7 +1691,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
-        stopAllWebMedia();
+        stopAllWebMedia(false);
         super.onPause();
         if (webView != null) {
             webView.onPause();
@@ -1701,7 +1702,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onStop() {
-        stopAllWebMedia();
+        stopAllWebMedia(false);
         if (webView != null) {
             webView.onPause();
             webView.pauseTimers();
@@ -1730,7 +1731,7 @@ public class MainActivity extends AppCompatActivity {
         if (customView != null) {
             hideCustomView();
         }
-        stopAllWebMedia();
+        stopAllWebMedia(true);
         if (launchSplashOverlay != null) {
             launchSplashOverlay.removeCallbacks(dismissLaunchOverlayFallback);
         }

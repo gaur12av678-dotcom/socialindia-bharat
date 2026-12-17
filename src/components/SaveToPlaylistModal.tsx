@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Playlist, Video } from '../types';
 import { playlistService } from '../services/playlistService';
@@ -6,7 +6,19 @@ import { savedVideoService } from '../services/savedVideoService';
 import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { useTranslation } from '../i18n';
-import { Plus, Lock, Globe, Check, X, Loader2, Bookmark, Clock } from 'lucide-react';
+import {
+  Plus,
+  Lock,
+  Globe,
+  Check,
+  X,
+  Loader2,
+  Bookmark,
+  Clock,
+  ListVideo,
+  Search,
+  Film,
+} from 'lucide-react';
 
 interface SaveToPlaylistModalProps {
   video: Video | null;
@@ -19,14 +31,16 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
   video,
   isOpen,
   onClose,
-  onSavedChange
+  onSavedChange,
 }) => {
   const { currentUser, currentUserProfile, addToast } = useApp();
   const { navigate } = useRouter();
   const { isHindi } = useTranslation();
+
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [loading, setLoading] = useState(true);
   const [isInWatchLater, setIsInWatchLater] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   // New playlist form states
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -34,9 +48,17 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
   const [isPrivate, setIsPrivate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [updatingPlaylistIds, setUpdatingPlaylistIds] = useState<Set<string>>(new Set());
+  const [thumbFailed, setThumbFailed] = useState(false);
+
+  const titleInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!isOpen || !video) return;
+
+    setThumbFailed(false);
+    setSearchQuery('');
+    setShowCreateForm(false);
+    setNewTitle('');
 
     if (!currentUser) {
       setLoading(false);
@@ -56,8 +78,30 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
     loadPlaylists();
   }, [isOpen, currentUser?.uid, video?.videoId]);
 
+  useEffect(() => {
+    if (showCreateForm) {
+      const id = window.setTimeout(() => titleInputRef.current?.focus(), 40);
+      return () => window.clearTimeout(id);
+    }
+  }, [showCreateForm]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (showCreateForm) {
+          setShowCreateForm(false);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, showCreateForm, onClose]);
+
   const computeAnySaved = (watchLater: boolean, list: Playlist[], videoId: string) => {
-    return watchLater || list.some(p => (p.videoIds || []).includes(videoId));
+    return watchLater || list.some((p) => (p.videoIds || []).includes(videoId));
   };
 
   const loadPlaylists = async () => {
@@ -87,15 +131,16 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
     const previousWatchLater = isInWatchLater;
     const nextSaved = !isInWatchLater;
 
-    // Optimistically sync both Watch Later and the default private "Saved Videos" playlist
-    const updatedPlaylists = playlists.map(p => {
+    const updatedPlaylists = playlists.map((p) => {
       if ((p.title || '').trim().toLowerCase() !== 'saved videos') return p;
       const existingIds = p.videoIds || [];
       return {
         ...p,
         videoIds: nextSaved
-          ? (existingIds.includes(video.videoId) ? existingIds : [...existingIds, video.videoId])
-          : existingIds.filter(id => id !== video.videoId)
+          ? existingIds.includes(video.videoId)
+            ? existingIds
+            : [...existingIds, video.videoId]
+          : existingIds.filter((id) => id !== video.videoId),
       };
     });
 
@@ -113,9 +158,9 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
             true,
             currentUserProfile?.username,
             currentUserProfile?.displayName
-          )
+          ),
         ]);
-        addToast(isHindi ? 'सहेजे गए वीडियो में जोड़ा गया' : 'Saved to Saved Videos', 'success');
+        addToast(isHindi ? 'सहेजे गए वीडियो में जोड़ा गया' : 'Saved to Watch Later', 'success');
       } else {
         await Promise.all([
           savedVideoService.unsaveVideo(currentUser.uid, video.videoId),
@@ -125,9 +170,9 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
             false,
             currentUserProfile?.username,
             currentUserProfile?.displayName
-          )
+          ),
         ]);
-        addToast(isHindi ? 'सहेजे गए वीडियो से हटाया गया' : 'Removed from Saved Videos', 'info');
+        addToast(isHindi ? 'सहेजे गए वीडियो से हटाया गया' : 'Removed from Watch Later', 'info');
       }
     } catch (err) {
       console.error(err);
@@ -142,25 +187,24 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
     const previousPlaylists = playlists;
     const previousWatchLater = isInWatchLater;
     const isChecked = (pl.videoIds || []).includes(video.videoId);
-    const updatedPlaylists = playlists.map(p => {
+    const updatedPlaylists = playlists.map((p) => {
       if (p.playlistId !== pl.playlistId) return p;
       return {
         ...p,
         videoIds: isChecked
-          ? (p.videoIds || []).filter(id => id !== video.videoId)
-          : [...(p.videoIds || []), video.videoId]
+          ? (p.videoIds || []).filter((id) => id !== video.videoId)
+          : [...(p.videoIds || []), video.videoId],
       };
     });
     setPlaylists(updatedPlaylists);
 
-    // Sync default "Saved Videos" playlist with savedVideoService as well
     const isSavedVideosPlaylist = pl.title.trim().toLowerCase() === 'saved videos';
     const nextWatchLater = isSavedVideosPlaylist ? !isChecked : isInWatchLater;
     if (isSavedVideosPlaylist) {
       setIsInWatchLater(nextWatchLater);
     }
     onSavedChange?.(computeAnySaved(nextWatchLater, updatedPlaylists, video.videoId));
-    setUpdatingPlaylistIds(prev => new Set(prev).add(pl.playlistId));
+    setUpdatingPlaylistIds((prev) => new Set(prev).add(pl.playlistId));
 
     try {
       if (isChecked) {
@@ -182,7 +226,7 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
       onSavedChange?.(computeAnySaved(previousWatchLater, previousPlaylists, video.videoId));
       addToast(isHindi ? 'प्लेलिस्ट अपडेट करने में विफल' : 'Failed to update playlist', 'error');
     } finally {
-      setUpdatingPlaylistIds(prev => {
+      setUpdatingPlaylistIds((prev) => {
         const next = new Set(prev);
         next.delete(pl.playlistId);
         return next;
@@ -204,7 +248,7 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
         creatorPhotoURL: currentUserProfile?.photoURL || currentUser.photoURL || '',
         isPrivate,
         initialVideoId: video.videoId,
-        thumbnailUrl: video.thumbnailUrl
+        thumbnailUrl: video.thumbnailUrl,
       });
 
       const nextPlaylists = [created, ...playlists];
@@ -212,6 +256,7 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
       onSavedChange?.(computeAnySaved(isInWatchLater, nextPlaylists, video.videoId));
       addToast(isHindi ? `प्लेलिस्ट "${created.title}" बनाई गई!` : `Playlist "${created.title}" created!`, 'success');
       setNewTitle('');
+      setIsPrivate(false);
       setShowCreateForm(false);
     } catch (err) {
       addToast(isHindi ? 'प्लेलिस्ट बनाने में विफल' : 'Failed to create playlist', 'error');
@@ -220,177 +265,412 @@ export const SaveToPlaylistModal: React.FC<SaveToPlaylistModalProps> = ({
     }
   };
 
+  const filteredPlaylists = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return playlists;
+    return playlists.filter((pl) => (pl.title || '').toLowerCase().includes(q));
+  }, [playlists, searchQuery]);
+
+  const savedCollectionsCount = useMemo(() => {
+    if (!video) return 0;
+    const inPlaylists = playlists.filter((p) => (p.videoIds || []).includes(video.videoId)).length;
+    const hasSavedPlaylistDoc = playlists.some(
+      (p) => (p.title || '').trim().toLowerCase() === 'saved videos' && (p.videoIds || []).includes(video.videoId)
+    );
+    return inPlaylists + (isInWatchLater && !hasSavedPlaylistDoc ? 1 : 0);
+  }, [playlists, isInWatchLater, video]);
+
   if (!isOpen || !video || typeof document === 'undefined') return null;
 
   return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+      role="presentation"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/65 backdrop-blur-sm wa-backdrop-fade"
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="save-playlist-dialog-title"
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#334155] rounded-3xl w-full max-w-md overflow-hidden shadow-2xl flex flex-col"
+        className="w-full sm:max-w-[440px] max-h-[88dvh] sm:max-h-[84vh] bg-white dark:bg-[#12141a] text-slate-900 dark:text-slate-100 rounded-t-2xl sm:rounded-2xl border-t sm:border border-slate-200/90 dark:border-white/10 shadow-[0_24px_60px_-15px_rgba(0,0,0,0.45)] flex flex-col overflow-hidden wa-tray-slide-up sm:wa-modal-pop"
       >
+        {/* Mobile bottom-sheet grab handle */}
+        <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0" aria-hidden="true">
+          <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-white/20" />
+        </div>
+
         {/* Header */}
-        <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Bookmark className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-            <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">
-              {isHindi ? 'वीडियो सहेजें' : 'Save Video'}
+        <div className="px-5 pt-3.5 pb-3 sm:pt-4 border-b border-slate-100 dark:border-white/[0.07] flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <h3
+              id="save-playlist-dialog-title"
+              className="text-base font-bold tracking-tight text-slate-900 dark:text-white leading-snug"
+            >
+              {isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to playlist'}
             </h3>
+            {currentUser && (
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                {savedCollectionsCount > 0 ? (
+                  isHindi ? (
+                    `${savedCollectionsCount} प्लेलिस्ट में सहेजा गया`
+                  ) : (
+                    `Saved in ${savedCollectionsCount} ${savedCollectionsCount === 1 ? 'list' : 'lists'}`
+                  )
+                ) : (
+                  isHindi ? 'अपनी प्लेलिस्ट चुनें या नई बनाएं' : 'Select playlists or create a new one'
+                )}
+              </p>
+            )}
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+            aria-label={isHindi ? 'बंद करें' : 'Close'}
+            className="w-10 h-10 -mr-1.5 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
+        {/* Video Context Strip */}
+        <div className="px-5 py-3 bg-slate-50/70 dark:bg-white/[0.025] border-b border-slate-100 dark:border-white/[0.07] flex items-center gap-3 shrink-0">
+          <div className="w-16 aspect-video rounded-md overflow-hidden bg-slate-900 border border-slate-200/80 dark:border-white/10 shrink-0 flex items-center justify-center">
+            {video.thumbnailUrl && !thumbFailed ? (
+              <img
+                src={video.thumbnailUrl}
+                alt={video.title}
+                referrerPolicy="no-referrer"
+                onError={() => setThumbFailed(true)}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Film className="w-4 h-4 text-slate-400" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-semibold text-slate-900 dark:text-slate-100 truncate leading-snug">
+              {video.title}
+            </p>
+            <p className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+              {video.creatorDisplayName || `@${video.creatorUsername || 'creator'}`}
+            </p>
+          </div>
+        </div>
+
         {/* Body */}
         {!currentUser ? (
           <div className="p-7 text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-xl bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto">
               <Bookmark className="w-6 h-6" />
             </div>
-            <div className="space-y-1">
-              <p className="text-sm font-extrabold text-slate-900 dark:text-white">
-                {isHindi ? 'वीडियो सहेजने के लिए साइन इन करें' : 'Sign in to save videos'}
+            <div className="space-y-1 max-w-xs mx-auto">
+              <p className="text-sm font-bold text-slate-900 dark:text-white">
+                {isHindi ? 'वीडियो सहेजने के लिए साइन इन करें' : 'Sign in to save this video'}
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isHindi ? 'बाद में देखने और प्लेलिस्ट बनाने के लिए साइन इन करें।' : 'Sign in to add videos to Watch Later or your playlists.'}
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                {isHindi
+                  ? 'बाद में देखने और अपनी कस्टम प्लेलिस्ट बनाने के लिए साइन इन करें।'
+                  : 'Organize videos into Watch Later and custom playlists across your devices.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                navigate('signin');
-              }}
-              className="px-6 py-2.5 bg-[#065fd4] hover:bg-[#054fb1] text-white text-xs font-extrabold rounded-full shadow-md cursor-pointer"
-            >
-              {isHindi ? 'साइन इन करें' : 'Sign In'}
-            </button>
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  navigate('signin');
+                }}
+                className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {isHindi ? 'साइन इन करें' : 'Sign in'}
+              </button>
+            </div>
           </div>
         ) : (
           <>
-            <div className="p-5 max-h-72 overflow-y-auto space-y-2.5">
-              {/* Quick Watch Later / Saved Videos toggle */}
-              <div
-                onClick={handleToggleWatchLater}
-                className={`p-3 rounded-2xl border flex items-center justify-between gap-3 cursor-pointer transition-all ${
-                  isInWatchLater
-                    ? 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-200 dark:border-blue-900/50 text-blue-900 dark:text-blue-300'
-                    : 'bg-slate-50 dark:bg-[#1E293B]/40 border-slate-200/80 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:border-blue-400'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-4 h-4 rounded border flex items-center justify-center shrink-0 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800">
-                    {isInWatchLater && <Check className="w-3.5 h-3.5 text-blue-600 stroke-[3]" />}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-black truncate flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                      <span>{isHindi ? 'सहेजे गए वीडियो (Watch Later)' : 'Watch Later (Saved Videos)'}</span>
-                    </p>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 font-bold mt-0.5">
-                      {isHindi ? 'आपकी सहेजी गई सूची में दिखता है' : 'Appears in your Saved Videos library'}
-                    </p>
-                  </div>
+            {/* Search bar when user has 4+ playlists */}
+            {!loading && playlists.length >= 4 && (
+              <div className="px-5 pt-3 pb-1.5 shrink-0">
+                <div className="relative flex items-center">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={isHindi ? 'प्लेलिस्ट खोजें...' : 'Search your playlists...'}
+                    className="w-full h-10 pl-9 pr-9 bg-slate-100/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/[0.08] rounded-xl text-[13px] font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 dark:focus:border-blue-400 transition-colors"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label={isHindi ? 'खोज साफ़ करें' : 'Clear search'}
+                      className="w-8 h-8 right-1 absolute flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
+            )}
 
+            {/* Scrollable Playlist Rows */}
+            <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.06]">
+              {/* Watch Later Quick Row */}
+              <button
+                type="button"
+                onClick={handleToggleWatchLater}
+                role="checkbox"
+                aria-checked={isInWatchLater}
+                className="w-full px-5 py-3.5 min-h-[60px] flex items-center justify-between gap-3.5 text-left hover:bg-slate-50 dark:hover:bg-white/[0.04] active:bg-slate-100/80 dark:active:bg-white/[0.07] transition-colors cursor-pointer focus-visible:outline-none focus-visible:bg-blue-50/70 dark:focus-visible:bg-blue-500/10"
+              >
+                <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                  <div
+                    className={`w-11 h-8 rounded-md flex items-center justify-center shrink-0 transition-colors ${
+                      isInWatchLater
+                        ? 'bg-blue-600/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                        : 'bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <Clock className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100 truncate leading-snug">
+                      {isHindi ? 'बाद में देखें (Saved Videos)' : 'Watch Later'}
+                    </p>
+                    <p className="text-[11.5px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
+                      <Lock className="w-3 h-3 shrink-0 text-slate-400" />
+                      <span>{isHindi ? 'निजी · सहेजे गए वीडियो' : 'Private · Saved Videos library'}</span>
+                    </p>
+                  </div>
+                </div>
+
+                <span
+                  aria-hidden="true"
+                  className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-all duration-150 ${
+                    isInWatchLater
+                      ? 'bg-blue-600 border-blue-600 text-white shadow-xs'
+                      : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent'
+                  }`}
+                >
+                  {isInWatchLater && <Check className="w-3.5 h-3.5 stroke-[2.75]" />}
+                </span>
+              </button>
+
+              {/* Playlists Section */}
               {loading ? (
-                <div className="py-5 text-center space-y-2">
-                  <Loader2 className="w-5 h-5 text-blue-600 animate-spin mx-auto" />
-                  <p className="text-xs font-bold text-slate-500">
-                    {isHindi ? 'प्लेलिस्ट लोड हो रही हैं...' : 'Loading playlists...'}
-                  </p>
+                <div className="px-5 py-3 space-y-3" aria-busy="true">
+                  {[0, 1, 2].map((idx) => (
+                    <div key={idx} className="flex items-center justify-between gap-3.5 py-1.5 animate-pulse">
+                      <div className="flex items-center gap-3.5 flex-1 min-w-0">
+                        <div className="w-11 h-8 rounded-md bg-slate-100 dark:bg-white/[0.06] shrink-0" />
+                        <div className="space-y-1.5 flex-1">
+                          <div className="h-3.5 w-36 rounded bg-slate-100 dark:bg-white/[0.06]" />
+                          <div className="h-2.5 w-24 rounded bg-slate-100 dark:bg-white/[0.05]" />
+                        </div>
+                      </div>
+                      <div className="w-5 h-5 rounded-md bg-slate-100 dark:bg-white/[0.06] shrink-0" />
+                    </div>
+                  ))}
                 </div>
               ) : playlists.length === 0 ? (
-                <p className="text-center py-4 text-xs font-bold text-slate-400">
-                  {isHindi ? 'कोई कस्टम प्लेलिस्ट नहीं मिली। नीचे नई प्लेलिस्ट बनाएं!' : 'No custom playlists yet. Create one below!'}
-                </p>
+                <div className="px-5 py-7 text-center space-y-1.5">
+                  <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-white/[0.05] text-slate-400 flex items-center justify-center mx-auto">
+                    <ListVideo className="w-5 h-5" />
+                  </div>
+                  <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-300">
+                    {isHindi ? 'अभी कोई कस्टम प्लेलिस्ट नहीं है' : 'No custom playlists yet'}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {isHindi ? 'नीचे बटन से अपनी पहली प्लेलिस्ट बनाएं।' : 'Create a playlist below to organize videos your way.'}
+                  </p>
+                </div>
+              ) : filteredPlaylists.length === 0 ? (
+                <div className="px-5 py-6 text-center">
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    {isHindi ? `"${searchQuery}" से कोई प्लेलिस्ट नहीं मिली` : `No playlists match "${searchQuery}"`}
+                  </p>
+                </div>
               ) : (
-                playlists.map((pl) => {
+                filteredPlaylists.map((pl) => {
                   const isSaved = (pl.videoIds || []).includes(video.videoId);
+                  const isUpdating = updatingPlaylistIds.has(pl.playlistId);
+                  const itemCount = (pl.videoIds || []).length;
+
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={pl.playlistId}
                       onClick={() => handleTogglePlaylist(pl)}
-                      aria-disabled={updatingPlaylistIds.has(pl.playlistId)}
-                      className={`p-3 rounded-2xl border flex items-center justify-between gap-3 cursor-pointer transition-all ${
+                      disabled={isUpdating}
+                      role="checkbox"
+                      aria-checked={isSaved}
+                      className={`w-full px-5 py-3 min-h-[58px] flex items-center justify-between gap-3.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:bg-blue-50/70 dark:focus-visible:bg-blue-500/10 ${
                         isSaved
-                          ? 'bg-blue-50/80 dark:bg-blue-950/40 border-blue-200 dark:border-blue-900/50 text-blue-900 dark:text-blue-300'
-                          : 'bg-slate-50 dark:bg-[#1E293B]/40 border-slate-200/80 dark:border-slate-800 text-slate-800 dark:text-slate-200 hover:border-blue-400'
-                      } ${updatingPlaylistIds.has(pl.playlistId) ? 'opacity-60 pointer-events-none' : ''}`}
+                          ? 'bg-blue-50/40 dark:bg-blue-500/[0.06] hover:bg-blue-50/80 dark:hover:bg-blue-500/[0.1]'
+                          : 'hover:bg-slate-50 dark:hover:bg-white/[0.04] active:bg-slate-100/80 dark:active:bg-white/[0.07]'
+                      } ${isUpdating ? 'opacity-65 cursor-wait' : ''}`}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-4 h-4 rounded border flex items-center justify-center shrink-0 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800">
-                          {isSaved && <Check className="w-3.5 h-3.5 text-blue-600 stroke-[3]" />}
+                      <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                        <div className="w-11 h-8 rounded-md overflow-hidden bg-slate-100 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-center shrink-0">
+                          {pl.thumbnailUrl ? (
+                            <img
+                              src={pl.thumbnailUrl}
+                              alt={pl.title}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <ListVideo className="w-4 h-4 text-slate-400" />
+                          )}
                         </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-black truncate">{pl.title}</p>
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 font-bold flex items-center gap-1 mt-0.5">
-                            {pl.isPrivate ? <Lock className="w-3 h-3 text-amber-500" /> : <Globe className="w-3 h-3 text-emerald-500" />}
-                            <span>{(pl.videoIds || []).length} {isHindi ? 'वीडियो' : 'videos'}</span>
+
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100 truncate leading-snug">
+                            {pl.title}
+                          </p>
+                          <p className="text-[11.5px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5 tabular-nums">
+                            {pl.isPrivate ? (
+                              <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                            ) : (
+                              <Globe className="w-3 h-3 text-slate-400 shrink-0" />
+                            )}
+                            <span>{pl.isPrivate ? (isHindi ? 'निजी' : 'Private') : (isHindi ? 'सार्वजनिक' : 'Public')}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {itemCount} {isHindi ? 'वीडियो' : itemCount === 1 ? 'video' : 'videos'}
+                            </span>
                           </p>
                         </div>
                       </div>
-                    </div>
+
+                      <span
+                        aria-hidden="true"
+                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-all duration-150 ${
+                          isUpdating
+                            ? 'border-blue-500/40 bg-transparent text-blue-600'
+                            : isSaved
+                            ? 'bg-blue-600 border-blue-600 text-white shadow-xs'
+                            : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-transparent'
+                        }`}
+                      >
+                        {isUpdating ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : isSaved ? (
+                          <Check className="w-3.5 h-3.5 stroke-[2.75]" />
+                        ) : null}
+                      </span>
+                    </button>
                   );
                 })
               )}
             </div>
 
-            {/* Footer: Create New Playlist Form */}
-            <div className="p-5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-[#161616]/40">
+            {/* Footer: Create New Playlist / Done */}
+            <div className="px-5 py-4 pb-safe border-t border-slate-100 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.02] shrink-0">
               {!showCreateForm ? (
-                <button
-                  onClick={() => setShowCreateForm(true)}
-                  className="w-full py-3 bg-[#065fd4] hover:bg-[#054fb1] text-white text-xs font-black rounded-2xl flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
-                >
-                  <Plus className="w-4 h-4 stroke-[3]" />
-                  <span>{isHindi ? 'नई प्लेलिस्ट बनाएं' : 'Create New Playlist'}</span>
-                </button>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateForm(true)}
+                    className="flex-1 h-11 px-4 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white text-xs sm:text-[13px] font-semibold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs whitespace-nowrap"
+                  >
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    <span>{isHindi ? 'नई प्लेलिस्ट बनाएं' : 'New playlist'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="h-11 px-5 bg-white dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.1] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs sm:text-[13px] font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {isHindi ? 'हो गया' : 'Done'}
+                  </button>
+                </div>
               ) : (
-                <form onSubmit={handleCreatePlaylist} className="space-y-3 animate-in fade-in duration-200">
-                  <input
-                    type="text"
-                    required
-                    value={newTitle}
-                    onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder={isHindi ? 'प्लेलिस्ट का शीर्षक दर्ज करें...' : 'Enter playlist title...'}
-                    className="w-full px-4 py-2.5 bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-[#334155] rounded-xl text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-                  />
-
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={isPrivate}
-                        onChange={(e) => setIsPrivate(e.target.checked)}
-                        className="rounded text-blue-600 w-4 h-4 cursor-pointer"
-                      />
-                      <span>{isHindi ? 'निजी प्लेलिस्ट (केवल आपको दिखाई देगी)' : 'Private Playlist (Only visible to you)'}</span>
-                    </label>
+                <form onSubmit={handleCreatePlaylist} className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <label
+                        htmlFor="new-playlist-title-input"
+                        className="font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        {isHindi ? 'प्लेलिस्ट का नाम' : 'Playlist name'}
+                      </label>
+                      <span className="text-[11px] text-slate-400 tabular-nums">
+                        {newTitle.length}/80
+                      </span>
+                    </div>
+                    <input
+                      id="new-playlist-title-input"
+                      ref={titleInputRef}
+                      type="text"
+                      required
+                      maxLength={80}
+                      value={newTitle}
+                      onChange={(e) => setNewTitle(e.target.value)}
+                      placeholder={isHindi ? 'जैसे: पसंदीदा गाने, टेक गाइड्स...' : 'e.g. Weekend Watchlist, Tutorials...'}
+                      className="w-full h-11 px-3.5 bg-white dark:bg-[#1a1d26] border border-slate-200 dark:border-white/15 rounded-xl text-[13px] font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 transition-colors"
+                    />
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-1">
+                  {/* Visibility Segmented Control */}
+                  <div className="space-y-1.5">
+                    <span className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      {isHindi ? 'गोपनीयता' : 'Visibility'}
+                    </span>
+                    <div
+                      role="group"
+                      aria-label={isHindi ? 'प्लेलिस्ट गोपनीयता' : 'Playlist visibility'}
+                      className="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/70 dark:bg-white/[0.06] rounded-xl"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={!isPrivate}
+                        onClick={() => setIsPrivate(false)}
+                        className={`h-9 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                          !isPrivate
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <Globe className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'सार्वजनिक' : 'Public'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={isPrivate}
+                        onClick={() => setIsPrivate(true)}
+                        className={`h-9 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                          isPrivate
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'निजी' : 'Private'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-0.5">
                     <button
                       type="button"
-                      onClick={() => setShowCreateForm(false)}
-                      className="px-3.5 py-2 text-xs font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
+                      onClick={() => {
+                        setShowCreateForm(false);
+                        setNewTitle('');
+                      }}
+                      className="h-10 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/[0.08] rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                     >
                       {isHindi ? 'रद्द करें' : 'Cancel'}
                     </button>
                     <button
                       type="submit"
                       disabled={creating || !newTitle.trim()}
-                      className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-black rounded-xl shadow-md cursor-pointer flex items-center gap-1.5"
+                      className="h-10 px-5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap"
                     >
-                      {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                      {creating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                       <span>{isHindi ? 'बनाएं और सहेजें' : 'Create & Save'}</span>
                     </button>
                   </div>

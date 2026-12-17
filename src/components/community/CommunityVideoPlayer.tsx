@@ -2,10 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Play, Volume2, VolumeX } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import {
+  claimMediaPlaybackSession,
   getOptimizedVideoStreamUrl,
   markCloudinaryTransformFailed,
   parseVideoUrl,
-  STOP_ALL_MEDIA_EVENT
+  releaseMediaPlaybackSession,
+  STOP_ALL_MEDIA_EVENT,
+  StopAllMediaDetail,
 } from '../../utils/videoUtils';
 
 interface CommunityVideoPlayerProps {
@@ -104,8 +107,10 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
   const visibilityRatioRef = useRef(0);
   const userPausedRef = useRef(false);
   const autoplayFallbackMutedRef = useRef(false);
+  const stoppedGloballyRef = useRef(false);
   const isMountedRef = useRef(true);
   const playerIdRef = useRef(Symbol('community-video-player'));
+  const playbackOwnerRef = useRef(Symbol('community-global-media-owner'));
 
   const parts = useMemo(() => {
     const split = (src || '')
@@ -153,6 +158,7 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
 
   const pausePlayback = () => {
     autoplayFallbackMutedRef.current = false;
+    releaseMediaPlaybackSession(playbackOwnerRef.current);
     if (mediaTypeRef.current === 'youtube') {
       sendYouTubeCommand('pauseVideo');
       setPlaying(false);
@@ -166,7 +172,14 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
   };
 
   const startPlayback = async () => {
-    if (!isMountedRef.current) return;
+    if (!isMountedRef.current || (typeof document !== 'undefined' && document.hidden)) return;
+    stoppedGloballyRef.current = false;
+    claimMediaPlaybackSession(playbackOwnerRef.current, {
+      video: videoRef.current,
+      driveIframe: driveIframeRef.current,
+      extraElements: [],
+    });
+
     if (mediaTypeRef.current === 'youtube') {
       sendYouTubeCommand(globalExploreMuted ? 'mute' : 'unMute');
       sendYouTubeCommand('playVideo');
@@ -186,13 +199,13 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
 
     try {
       await video.play();
-      if (!isMountedRef.current || activeExplorePlayerId !== playerIdRef.current && explorePlayers.has(playerIdRef.current) && activeExplorePlayerId !== null) {
+      if (!isMountedRef.current || stoppedGloballyRef.current || (activeExplorePlayerId !== playerIdRef.current && explorePlayers.has(playerIdRef.current) && activeExplorePlayerId !== null)) {
         video.pause();
         return;
       }
       setPlaying(true);
     } catch (error) {
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || stoppedGloballyRef.current) return;
       const errName = error instanceof DOMException ? error.name : '';
       if (!globalExploreMuted && errName === 'NotAllowedError') {
         try {
@@ -200,7 +213,7 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
           video.muted = true;
           setMuted(true);
           await video.play();
-          if (!isMountedRef.current) {
+          if (!isMountedRef.current || stoppedGloballyRef.current) {
             video.pause();
             video.muted = true;
             return;
@@ -302,7 +315,9 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
   useEffect(() => {
     isMountedRef.current = true;
     const containerEl = playerRef.current;
-    const stopAll = () => {
+    const stopAll = (unload = false) => {
+      stoppedGloballyRef.current = true;
+      userPausedRef.current = true;
       pausePlaybackRef.current();
       if (activeExplorePlayerId === playerIdRef.current) {
         activeExplorePlayerId = null;
@@ -312,22 +327,32 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
         try {
           ytIframe.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'mute', args: [] }), '*');
           ytIframe.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*');
+          ytIframe.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'stopVideo', args: [] }), '*');
+          if (unload) {
+            ytIframe.src = 'about:blank';
+          }
         } catch {}
       }
-      if (driveIframeRef.current) {
+      if (driveIframeRef.current && unload) {
         try {
           driveIframeRef.current.src = 'about:blank';
         } catch {}
       }
     };
 
-    window.addEventListener(STOP_ALL_MEDIA_EVENT, stopAll);
-    window.addEventListener('pagehide', stopAll);
+    const onStopEvent = (e: Event) => {
+      const unload = (e as CustomEvent<StopAllMediaDetail>).detail?.unload !== false;
+      stopAll(unload);
+    };
+    const onPageHide = () => stopAll(true);
+
+    window.addEventListener(STOP_ALL_MEDIA_EVENT, onStopEvent);
+    window.addEventListener('pagehide', onPageHide);
     return () => {
       isMountedRef.current = false;
-      window.removeEventListener(STOP_ALL_MEDIA_EVENT, stopAll);
-      window.removeEventListener('pagehide', stopAll);
-      stopAll();
+      window.removeEventListener(STOP_ALL_MEDIA_EVENT, onStopEvent);
+      window.removeEventListener('pagehide', onPageHide);
+      stopAll(true);
       if (containerEl) {
         containerEl.querySelectorAll('video').forEach((v) => {
           try {
@@ -463,13 +488,14 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
             title={isHindi ? 'एक्सप्लोर वीडियो' : 'Explore video'}
             allow="autoplay; encrypted-media; picture-in-picture"
             onLoad={() => {
-              if (!isMountedRef.current) return;
+              if (!isMountedRef.current || stoppedGloballyRef.current || document.hidden) return;
               sendYouTubeCommand(globalExploreMuted ? 'mute' : 'unMute');
               if (
                 visibilityRatioRef.current >= 0.55 &&
                 !userPausedRef.current &&
                 (activeExplorePlayerId === null || activeExplorePlayerId === playerIdRef.current)
               ) {
+                claimMediaPlaybackSession(playbackOwnerRef.current);
                 pauseAllExplorePlayersExcept(playerIdRef.current);
                 sendYouTubeCommand('playVideo');
                 setPlaying(true);

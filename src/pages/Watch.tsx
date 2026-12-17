@@ -28,7 +28,7 @@ import { CustomVideoPlayer } from '../components/CustomVideoPlayer';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { MediaActionMenu } from '../components/MediaActionMenu';
 import { UserAvatar } from '../components/UserAvatar';
-import { parseVideoUrl, formatViews, formatTimeAgo, formatDuration, formatSubscribers, getInitials, prewarmVideoPlayback } from '../utils/videoUtils';
+import { parseVideoUrl, formatViews, formatTimeAgo, formatDuration, formatSubscribers, getInitials, prewarmVideoPlayback, stopAllMediaPlayback, areMediaUrlsEquivalent } from '../utils/videoUtils';
 import { liveBroadcastService } from '../services/liveBroadcastService';
 import { isUserVerified } from '../utils/userUtils';
 import { isAndroidApkWebView } from '../utils/mediaDownloadShare';
@@ -262,15 +262,23 @@ export const Watch: React.FC = () => {
   const [isTheaterMode, setIsTheaterMode] = useState(false);
   const [isPlayerFullscreen, setIsPlayerFullscreen] = useState(false);
   const isPlaylistPlayback = Boolean(route.searchParams?.list);
-  const [seekToTime, setSeekToTime] = useState<number | undefined>(() => {
-    if (isPlaylistPlayback || cachedInitialVid?.isLive) return undefined;
+  const [seekState, setSeekState] = useState<{ videoId?: string; time?: number; trigger: number }>(() => {
+    if (isPlaylistPlayback || cachedInitialVid?.isLive) return { videoId, time: undefined, trigger: 0 };
     const explicitT = Number(route.searchParams?.t || 0);
-    return Number.isFinite(explicitT) && explicitT > 0 ? Math.floor(explicitT) : undefined;
+    return {
+      videoId,
+      time: Number.isFinite(explicitT) && explicitT > 0 ? Math.floor(explicitT) : undefined,
+      trigger: 0,
+    };
   });
-  const [seekTrigger, setSeekTrigger] = useState(0);
+  const seekToTime = seekState.videoId === videoId ? seekState.time : undefined;
+  const seekTrigger = seekState.videoId === videoId ? seekState.trigger : 0;
   const handleTimestampSeek = (seconds: number) => {
-    setSeekToTime(seconds);
-    setSeekTrigger(prev => prev + 1);
+    setSeekState((prev) => ({
+      videoId,
+      time: seconds,
+      trigger: (prev.videoId === videoId ? prev.trigger : 0) + 1,
+    }));
   };
 
   // Paid Video Unlock & Paywall states
@@ -654,6 +662,7 @@ export const Watch: React.FC = () => {
 
   const handlePlayNextInPlaylist = () => {
     if (nextPlaylistVideo) {
+      stopAllMediaPlayback({ unload: true });
       navigate('watch', nextPlaylistVideo.videoId, playlistNavParams);
     }
   };
@@ -664,6 +673,7 @@ export const Watch: React.FC = () => {
 
   const handlePlayPreviousInPlaylist = () => {
     if (previousPlaylistVideo) {
+      stopAllMediaPlayback({ unload: true });
       navigate('watch', previousPlaylistVideo.videoId, playlistNavParams);
     }
   };
@@ -731,11 +741,13 @@ export const Watch: React.FC = () => {
     const loadVideoDetails = async () => {
       const cached = videoService.getCachedVideo(videoId);
       const syncExplicitT = Number(route.searchParams?.t || 0);
-      setSeekToTime(
-        !isPlaylistPlayback && !cached?.isLive && Number.isFinite(syncExplicitT) && syncExplicitT > 0
+      setSeekState({
+        videoId,
+        time: !isPlaylistPlayback && !cached?.isLive && Number.isFinite(syncExplicitT) && syncExplicitT > 0
           ? Math.floor(syncExplicitT)
-          : undefined
-      );
+          : undefined,
+        trigger: 0,
+      });
       setVisibleCommentsCount(COMMENTS_PAGE_SIZE);
       setCommentsCollapsed(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
       setIsDescriptionExpanded(false);
@@ -888,11 +900,13 @@ export const Watch: React.FC = () => {
 
         if (offlineResult?.fallback) {
           const explicitTimeParam = Number(route.searchParams?.t || 0);
-          if (Number.isFinite(explicitTimeParam) && explicitTimeParam > 0) {
-            setSeekToTime(Math.floor(explicitTimeParam));
-          } else {
-            setSeekToTime(undefined);
-          }
+          setSeekState((prev) => ({
+            videoId,
+            time: Number.isFinite(explicitTimeParam) && explicitTimeParam > 0
+              ? Math.floor(explicitTimeParam)
+              : undefined,
+            trigger: prev.videoId === videoId ? prev.trigger : 0,
+          }));
           setComments([]);
           setCommentsLoading(false);
           return;
@@ -949,8 +963,23 @@ export const Watch: React.FC = () => {
               }
             : vid;
 
-        // Set video object and close page loading IMMEDIATELY!
-        setVideo(mergedVideo);
+        // Set video object and close page loading IMMEDIATELY without restarting an already equivalent playable stream
+        setVideo((prev) => {
+          if (prev && prev.videoId === mergedVideo.videoId) {
+            const sameSingleUrl =
+              areMediaUrlsEquivalent(prev.videoUrl, mergedVideo.videoUrl) &&
+              (prev.videoParts?.length || 0) === (mergedVideo.videoParts?.length || 0);
+            if (sameSingleUrl) {
+              return {
+                ...mergedVideo,
+                videoUrl: prev.videoUrl,
+                videoParts: prev.videoParts,
+                videoPartDurations: prev.videoPartDurations,
+              };
+            }
+          }
+          return mergedVideo;
+        });
         setLoading(false);
         if (mergedVideo.commentsMode === 'disabled') {
           setComments([]);
@@ -1011,9 +1040,17 @@ export const Watch: React.FC = () => {
         const isLiveVideo = Boolean(mergedVideo.isLive);
         const explicitTimeParam = Number(route.searchParams?.t || 0);
         if (Number.isFinite(explicitTimeParam) && explicitTimeParam > 0 && !isLiveVideo) {
-          setSeekToTime(Math.floor(explicitTimeParam));
+          setSeekState((prev) => ({
+            videoId,
+            time: Math.floor(explicitTimeParam),
+            trigger: prev.videoId === videoId ? prev.trigger : 0,
+          }));
         } else {
-          setSeekToTime(undefined);
+          setSeekState((prev) => ({
+            videoId,
+            time: undefined,
+            trigger: prev.videoId === videoId ? prev.trigger : 0,
+          }));
           if (isLiveVideo) {
             playbackProgressService.clearProgress(videoId, currentUser?.uid);
           }
@@ -1173,7 +1210,8 @@ export const Watch: React.FC = () => {
     };
   }, [video, currentUser?.uid]);
 
-  if (loading) {
+  const isVideoSwitching = Boolean(videoId && video && video.videoId !== videoId);
+  if (loading || isVideoSwitching) {
     return (
       <div className="w-full max-w-[1750px] 2xl:max-w-[1800px] mx-auto p-0 sm:px-4 md:px-6 lg:px-8 pb-12">
         <div className="flex flex-col lg:flex-row gap-6 items-start justify-center">
@@ -1969,7 +2007,10 @@ export const Watch: React.FC = () => {
           handlePlayNextInPlaylist();
         } else if (recommendedSidebarVideos.length > 0) {
           const nextVid = recommendedSidebarVideos[0];
-          if (nextVid) navigate('watch', nextVid.videoId);
+          if (nextVid) {
+            stopAllMediaPlayback({ unload: true });
+            navigate('watch', nextVid.videoId);
+          }
         }
       }}
       onNextVideo={() => {
@@ -1977,7 +2018,10 @@ export const Watch: React.FC = () => {
           handlePlayNextInPlaylist();
         } else if (recommendedSidebarVideos.length > 0) {
           const nextVid = recommendedSidebarVideos[0];
-          if (nextVid) navigate('watch', nextVid.videoId);
+          if (nextVid) {
+            stopAllMediaPlayback({ unload: true });
+            navigate('watch', nextVid.videoId);
+          }
         }
       }}
       hasNextVideo={Boolean(nextPlaylistVideo || recommendedSidebarVideos.length > 0)}
