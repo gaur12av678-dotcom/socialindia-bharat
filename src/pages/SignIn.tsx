@@ -6,6 +6,7 @@ import { accountService, SavedAccount } from '../services/accountService';
 import { SocialIndiaLogo } from '../components/SocialIndiaLogo';
 import { useTranslation, LanguageCode } from '../i18n';
 import { needsUserOnboarding } from '../utils/creatorEncouragement';
+import { isEmbeddedIframe } from '../utils/safeStorage';
 import { 
   Loader2, 
   CheckCircle2, 
@@ -409,14 +410,18 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
       if (err.code === 'auth/unauthorized-domain') {
         setServerError(
           isHindi
-            ? 'यह डोमेन Firebase Authentication में अधिकृत (Authorized Domain) नहीं है।'
-            : 'This domain is not authorized in Firebase Console (Authentication > Settings > Authorized Domains).'
+            ? 'यह डोमेन Firebase Authentication में अधिकृत (Authorized Domain) नहीं है। आप ईमेल/यूज़रनेम से साइन इन कर सकते हैं।'
+            : 'This preview domain is not authorized in Firebase Console (Authentication > Settings > Authorized Domains). You can sign in using email or username.'
         );
       } else if (err.code === 'auth/popup-blocked') {
         setServerError(
-          isHindi
-            ? 'ब्राउज़र ने पॉपअप विंडो ब्लॉक कर दी। कृपया पॉपअप की अनुमति दें।'
-            : 'Popup was blocked by your browser. Please allow popups for this site and try again.'
+          isEmbeddedIframe()
+            ? (isHindi
+                ? 'प्रीव्यू फ़्रेम में पॉपअप ब्लॉक हो गया। कृपया पॉपअप की अनुमति दें या इसे नए टैब में खोलें, अथवा ईमेल/यूज़रनेम से साइन इन करें।'
+                : 'Popup was blocked in the embedded preview. Allow popups, open the app in a new tab, or sign in with email or username.')
+            : (isHindi
+                ? 'ब्राउज़र ने पॉपअप विंडो ब्लॉक कर दी। कृपया पॉपअप की अनुमति दें।'
+                : 'Popup was blocked by your browser. Please allow popups for this site and try again.')
         );
       } else if (err.code === 'auth/operation-not-allowed') {
         setServerError(

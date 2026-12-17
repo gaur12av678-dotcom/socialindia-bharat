@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Play, Pause, Mic, MicOff, AlertTriangle, Trash2, Send, Loader2 } from 'lucide-react';
 import { ChatMessage } from '../../types';
+import { STOP_ALL_MEDIA_EVENT } from '../../utils/videoUtils';
 
 // Keep only one voice note playing at a time across the chat
 let currentlyPlayingAudio: HTMLAudioElement | null = null;
@@ -50,12 +51,36 @@ export const VoiceMessageBubble: React.FC<VoiceMessageBubbleProps> = ({
         setIsPlaying(false);
       }
     };
+    const stopThisVoiceNote = () => {
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+      setIsPlaying(false);
+      if (currentlyPlayingAudio && currentlyPlayingAudio === audioRef.current) {
+        notifyPlayingAudio(null);
+      }
+    };
+    const handleVisibility = () => {
+      if (document.hidden || document.visibilityState === 'hidden') {
+        stopThisVoiceNote();
+      }
+    };
     playingListeners.add(onActiveChange);
+    window.addEventListener(STOP_ALL_MEDIA_EVENT, stopThisVoiceNote);
+    window.addEventListener('pagehide', stopThisVoiceNote);
+    document.addEventListener('visibilitychange', handleVisibility);
+    document.addEventListener('freeze', stopThisVoiceNote);
     return () => {
       playingListeners.delete(onActiveChange);
-      if (audioRef.current && currentlyPlayingAudio === audioRef.current) {
+      window.removeEventListener(STOP_ALL_MEDIA_EVENT, stopThisVoiceNote);
+      window.removeEventListener('pagehide', stopThisVoiceNote);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      document.removeEventListener('freeze', stopThisVoiceNote);
+      if (audioRef.current) {
         audioRef.current.pause();
-        notifyPlayingAudio(null);
+        if (currentlyPlayingAudio === audioRef.current) {
+          notifyPlayingAudio(null);
+        }
       }
     };
   }, []);

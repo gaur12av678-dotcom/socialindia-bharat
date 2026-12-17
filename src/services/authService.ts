@@ -16,6 +16,7 @@ import { auth } from '../firebase';
 import { userService } from './userService';
 import { User, PrivateUserInfo } from '../types';
 import { markOnboardingPending } from '../utils/creatorEncouragement';
+import { isEmbeddedIframe } from '../utils/safeStorage';
 
 // Map simple username to a system-safe email fallback
 export function usernameToEmail(username: string): string {
@@ -510,8 +511,8 @@ export const authService = {
       const result = await signInWithPopup(auth, provider);
       return await this.syncGoogleUserProfile(result.user);
     } catch (popupErr: any) {
-      // If browser blocked popup window, seamlessly fallback to redirect flow
-      if (popupErr.code === 'auth/popup-blocked') {
+      // If browser blocked popup window, fallback to redirect flow only when top-level (never inside an iframe)
+      if (popupErr?.code === 'auth/popup-blocked' && !isEmbeddedIframe()) {
         await signInWithRedirect(auth, provider);
         return new Promise(() => {});
       }

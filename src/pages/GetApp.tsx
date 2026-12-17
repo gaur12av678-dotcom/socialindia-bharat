@@ -26,6 +26,7 @@ import {
   triggerApkInstall,
 } from '../services/appUpdateService';
 import { SITE_URL } from '../utils/seo';
+import { userService } from '../services/userService';
 
 const SHARE_APP_DOWNLOAD_URL = `${SITE_URL}/download-app`;
 
@@ -123,6 +124,9 @@ export const GetAppPage: React.FC = () => {
         if (!active) return;
         startSameTabApkDownload(url, version);
         setDownloadPhase('started');
+        if (currentUser?.uid) {
+          userService.recordApkDownload(currentUser.uid).catch(() => {});
+        }
       });
     }
 
@@ -136,7 +140,7 @@ export const GetAppPage: React.FC = () => {
       active = false;
       window.removeEventListener(NATIVE_MANIFEST_UPDATED_EVENT, onNativeManifest);
     };
-  }, [installedAppInfo.isAndroidApk, resolveFastApkTarget]);
+  }, [installedAppInfo.isAndroidApk, resolveFastApkTarget, currentUser?.uid]);
 
   const latestVersionName = releaseInfo?.latestVersionName || '2.0.0';
   const latestVersionCode = releaseInfo?.latestVersionCode || 10;
@@ -146,6 +150,9 @@ export const GetAppPage: React.FC = () => {
     isUpdateAvailable(installedAppInfo.versionCode, releaseInfo, true);
 
   const handleManualDownload = () => {
+    if (currentUser?.uid) {
+      userService.recordApkDownload(currentUser.uid).catch(() => {});
+    }
     if (installedAppInfo.isAndroidApk) {
       triggerApkInstall(resolvedApkUrl, latestVersionName);
       return;

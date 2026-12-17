@@ -4,6 +4,7 @@ import { adminService } from '../../services/adminService';
 import { videoService } from '../../services/videoService';
 import { db } from '../../firebase';
 import { doc, getDoc, collection, getDocs } from 'firebase/firestore';
+import { safeCopyToClipboard } from '../../utils/safeStorage';
 import { 
   Database, 
   Search, 
@@ -248,7 +249,7 @@ export const FirebaseVideoEditor: React.FC<Props> = ({ addToast, onRefreshParent
   const totalShorts = useMemo(() => videos.filter(v => v.isShort).length, [videos]);
 
   const copyToClipboard = (text: string, label: string) => {
-    navigator.clipboard.writeText(text);
+    void safeCopyToClipboard(text);
     addToast(`${label} copied to clipboard!`, 'info');
   };
 

@@ -30,7 +30,10 @@ export interface User {
   paypalEmail?: string;
   upiId?: string;
   isMonetized?: boolean;
-  monetizationStatus?: 'not_eligible' | 'eligible' | 'requested' | 'approved';
+  monetizationStatus?: 'not_eligible' | 'eligible' | 'requested' | 'approved' | 'rejected';
+  monetizationRequestedAt?: string;
+  monetizationRequestId?: string;
+  monetizationRejectionReason?: string;
   verificationStatus?: 'none' | 'pending' | 'approved' | 'rejected';
   verificationRequestedAt?: string;
   verificationRequestId?: string;
@@ -39,6 +42,16 @@ export interface User {
   allowComments?: boolean;
   isOnline?: boolean;
   lastSeen?: string;
+  lastClientPlatform?: 'android_apk' | 'pwa' | 'web';
+  lastDeviceType?: 'android' | 'ios' | 'desktop';
+  hasInstalledApp?: boolean;
+  hasAndroidApk?: boolean;
+  hasPwaInstalled?: boolean;
+  appVersionName?: string;
+  appVersionCode?: number;
+  firstAppSeenAt?: string;
+  lastAppSeenAt?: string;
+  apkDownloadedAt?: string;
 
   socialLinks?: {
     instagram?: string;
@@ -76,6 +89,87 @@ export interface VerificationRequest {
   socialLinks?: string;
   reason: string;
   contactPhone?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  rejectionReason?: string;
+  adminNotes?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  submittedAt: string;
+  updatedAt: string;
+}
+
+export type MonetizationEligibilityPath = 'watch_hours_12m' | 'clips_views_90d';
+
+export interface WatchTelemetryEntry {
+  entryId: string;
+  dateKey: string;
+  creatorId: string;
+  videoId: string;
+  viewerKey: string;
+  viewerUid?: string;
+  isAuthenticated: boolean;
+  videoDuration: number;
+  rawSeconds: number;
+  validSeconds: number;
+  suspiciousSeconds: number;
+  heartbeatCount: number;
+  isSuspicious: boolean;
+  suspicionReasons: string[];
+  recordedAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface MonetizationEligibilitySummary {
+  followersCount: number;
+  followersMet: boolean;
+  validWatchSeconds12m: number;
+  validWatchHours12m: number;
+  watchHoursMet: boolean;
+  validClipsViews90d: number;
+  clipsViewsMet: boolean;
+  path1Met: boolean;
+  path2Met: boolean;
+  anyEligibilityPathMet: boolean;
+  qualifiedPath?: MonetizationEligibilityPath;
+  isAccountVerified: boolean;
+  hasSeriousViolations: boolean;
+  removedVideosCount: number;
+  hasSuspiciousManipulation: boolean;
+  commonCriteriaMet: boolean;
+  canApply: boolean;
+  adminAudit: {
+    rawWatchSeconds12m: number;
+    suspiciousWatchSeconds12m: number;
+    flaggedAccountsCount: number;
+    anomalyFlags: string[];
+    uniqueWatchersCount: number;
+    clips90dCount: number;
+  };
+}
+
+export interface MonetizationRequest {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  userPhotoURL?: string;
+  userEmail?: string;
+  selectedPath: MonetizationEligibilityPath;
+  followersSnapshot: number;
+  validWatchHoursSnapshot: number;
+  validClipsViewsSnapshot: number;
+  isAccountVerifiedSnapshot: boolean;
+  removedVideosSnapshot: number;
+  confirmedOriginalContent: boolean;
+  creatorNotes?: string;
+  auditSummary?: {
+    rawWatchSeconds12m: number;
+    suspiciousWatchSeconds12m: number;
+    flaggedAccountsCount: number;
+    anomalyFlags: string[];
+    uniqueWatchersCount: number;
+    clips90dCount: number;
+  };
   status: 'pending' | 'approved' | 'rejected';
   rejectionReason?: string;
   adminNotes?: string;

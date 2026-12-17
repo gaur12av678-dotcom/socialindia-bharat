@@ -3,7 +3,7 @@ import { SoundTrack } from '../types';
 import { soundService } from '../services/soundService';
 import { useTranslation } from '../i18n';
 import { Play, Pause, Music, Search, Check, X, Sparkles, Volume2, Flame } from 'lucide-react';
-import { STOP_ALL_MEDIA_EVENT } from '../utils/videoUtils';
+import { STOP_ALL_MEDIA_EVENT, registerManagedAudio, unregisterManagedAudio } from '../utils/videoUtils';
 
 interface SoundLibraryModalProps {
   isOpen: boolean;
@@ -52,35 +52,38 @@ export const SoundLibraryModal: React.FC<SoundLibraryModalProps> = ({
     }
   };
 
-  const handleTogglePreview = (sound: SoundTrack, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (playingSoundId === sound.soundId) {
-      if (audioRef.current) {
-        audioRef.current.pause();
-      }
-      setPlayingSoundId(null);
-    } else {
-      if (audioRef.current) {
-        audioRef.current.pause();
-      }
-      const newAudio = new Audio(sound.audioUrl);
-      audioRef.current = newAudio;
-      newAudio.play().catch(console.error);
-      newAudio.onended = () => setPlayingSoundId(null);
-      setPlayingSoundId(sound.soundId);
-    }
-  };
-
   const stopPreviewAudio = () => {
     if (audioRef.current) {
+      unregisterManagedAudio(audioRef.current);
       try {
         audioRef.current.pause();
+        audioRef.current.muted = true;
+        audioRef.current.volume = 0;
         audioRef.current.currentTime = 0;
         audioRef.current.removeAttribute('src');
+        audioRef.current.load();
       } catch {}
       audioRef.current = null;
     }
     setPlayingSoundId(null);
+  };
+
+  const handleTogglePreview = (sound: SoundTrack, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (playingSoundId === sound.soundId) {
+      stopPreviewAudio();
+    } else {
+      stopPreviewAudio();
+      const newAudio = new Audio(sound.audioUrl);
+      registerManagedAudio(newAudio);
+      audioRef.current = newAudio;
+      newAudio.play().catch(console.error);
+      newAudio.onended = () => {
+        unregisterManagedAudio(newAudio);
+        setPlayingSoundId(null);
+      };
+      setPlayingSoundId(sound.soundId);
+    }
   };
 
   useEffect(() => {
@@ -90,11 +93,20 @@ export const SoundLibraryModal: React.FC<SoundLibraryModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
+    const handleVisibility = () => {
+      if (document.hidden || document.visibilityState === 'hidden') {
+        stopPreviewAudio();
+      }
+    };
     window.addEventListener(STOP_ALL_MEDIA_EVENT, stopPreviewAudio);
     window.addEventListener('pagehide', stopPreviewAudio);
+    document.addEventListener('visibilitychange', handleVisibility);
+    document.addEventListener('freeze', stopPreviewAudio);
     return () => {
       window.removeEventListener(STOP_ALL_MEDIA_EVENT, stopPreviewAudio);
       window.removeEventListener('pagehide', stopPreviewAudio);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      document.removeEventListener('freeze', stopPreviewAudio);
       stopPreviewAudio();
     };
   }, []);
@@ -126,7 +138,7 @@ export const SoundLibraryModal: React.FC<SoundLibraryModalProps> = ({
 
           <button
             onClick={() => {
-              if (audioRef.current) audioRef.current.pause();
+              stopPreviewAudio();
               onClose();
             }}
             className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"

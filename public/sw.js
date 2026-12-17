@@ -151,6 +151,14 @@ self.addEventListener('fetch', (event) => {
     url.pathname === '/app-version.json' ||
     /^\/google[a-z0-9]+\.html$/i.test(url.pathname);
 
+  // Never intercept Vite dev/preview paths, source modules, or AI Studio iframe scripts
+  const isDevOrFrameworkInternal =
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/node_modules/') ||
+    url.pathname.startsWith('/_aistudio') ||
+    /\.(ts|tsx|jsx)$/i.test(url.pathname);
+
   // CRITICAL: Never cache requests whose URL contains '/users/' responses, firebase auth, or auth state
   const isProtectedPath =
     url.pathname.includes('/users/') ||
@@ -159,7 +167,7 @@ self.addEventListener('fetch', (event) => {
     url.origin.includes('firebaseio.com') ||
     url.pathname.includes('/api/auth');
 
-  if (!isSameOrigin || isCrawlerOrVerificationFile || isProtectedPath) {
+  if (!isSameOrigin || isCrawlerOrVerificationFile || isDevOrFrameworkInternal || isProtectedPath) {
     return;
   }
 

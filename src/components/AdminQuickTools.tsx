@@ -1,5 +1,11 @@
 import React from 'react';
 import { RefreshCw, Trash2 } from 'lucide-react';
+import {
+  safeLocalKeys,
+  safeLocalRemove,
+  safeSessionClear,
+  safeSessionRemove,
+} from '../utils/safeStorage';
 
 interface Props {
   addToast: (msg: string, type?: any) => void;
@@ -7,18 +13,18 @@ interface Props {
 
 export const AdminQuickTools: React.FC<Props> = ({ addToast }) => {
   const clearBrowserCache = () => {
-    const cacheKeys = Object.keys(localStorage).filter(key =>
+    const cacheKeys = safeLocalKeys().filter(key =>
       key.startsWith('socialindia_') &&
       !key.includes('watched_ids') &&
       !key.includes('recent_searches')
     );
-    cacheKeys.forEach(key => localStorage.removeItem(key));
-    sessionStorage.clear();
+    cacheKeys.forEach(key => safeLocalRemove(key));
+    safeSessionClear();
     addToast(`Browser cache cleared (${cacheKeys.length} keys).`, 'success');
   };
 
   const resetAdSession = () => {
-    sessionStorage.removeItem('socialindia_ad_session');
+    safeSessionRemove('socialindia_ad_session');
     addToast('Ad rotation reset for this browser session.', 'success');
   };
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, SkipForward } from 'lucide-react';
+import { PUBLIC_ADS_DISABLED } from '../../config/adsConfig';
 
 export const ADSTERRA_NATIVE_SCRIPT_SRC = 'https://bicea.org/21/54ca87428faf977517e752914b3108df';
 export const ADSTERRA_NATIVE_CONTAINER_ID = 'container-54ca87428faf977517e752914b3108df';
@@ -124,6 +125,10 @@ export const AdsterraNativePlayerOverlay: React.FC<AdsterraNativePlayerOverlayPr
   onUnavailableRef.current = onUnavailable;
 
   useEffect(() => {
+    if (PUBLIC_ADS_DISABLED) {
+      setAdStatus('unavailable');
+      return;
+    }
     if (!isVisible) {
       setAdStatus('loading');
       setElapsedSeconds(0);
@@ -279,7 +284,7 @@ export const AdsterraNativePlayerOverlay: React.FC<AdsterraNativePlayerOverlayPr
     };
   }, [isVisible, adStatus, totalDuration]);
 
-  if (!isVisible || adStatus === 'unavailable') {
+  if (PUBLIC_ADS_DISABLED || !isVisible || adStatus === 'unavailable') {
     return null;
   }
 

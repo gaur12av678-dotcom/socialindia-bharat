@@ -732,9 +732,17 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
         onPlaybackStateChangeRef.current?.(false);
       }
     };
+    const handleFreeze = () => {
+      stopShortMedia(true);
+      onPlaybackStateChangeRef.current?.(false);
+    };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('freeze', handleFreeze);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('freeze', handleFreeze);
+    };
   }, [stopShortMedia]);
 
   useEffect(() => {
@@ -881,7 +889,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
                 soundAudioRef.current.pause();
               }
             } else if (event.data === 0) { // Ended
-              if (isPlayingRef.current) {
+              if (canContinueClipPlayback()) {
                 event.target.playVideo(); // Loop
                 if (soundAudioRef.current && !isMutedRef.current) {
                   soundAudioRef.current.currentTime = 0;

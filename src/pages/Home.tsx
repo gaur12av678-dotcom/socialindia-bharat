@@ -7,10 +7,11 @@ import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { adService } from '../services/adService';
 import { AdCampaign } from '../types';
-import { Flame, Zap, ArrowRight, Play, RotateCw, ArrowDown, ChevronLeft, ChevronRight, MoreVertical, Share2, ArrowDownToLine, Bookmark, Clock, Ban, WifiOff } from 'lucide-react';
+import { Flame, ArrowRight, Play, RotateCw, ArrowDown, ChevronLeft, ChevronRight, MoreVertical, Share2, ArrowDownToLine, Bookmark, Clock, Ban, WifiOff } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { ShortsLogo } from '../components/ShortsLogo';
 import { Subscriptions } from './Subscriptions';
+import { Trending } from './Trending';
 import { prewarmVideoPlayback } from '../utils/videoUtils';
 import { ActiveDownloadItem, downloadService } from '../services/downloadService';
 import { savedVideoService } from '../services/savedVideoService';
@@ -20,6 +21,7 @@ import { MediaActionMenu } from '../components/MediaActionMenu';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { FirstVideoEncourageCard } from '../components/FirstVideoEncourageCard';
 import { AdSenseSlot } from '../components/ads/AdSenseSlot';
+import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
 
 export const categoriesList = [
   'All', 'Music', 'Gaming', 'Technology', 'Education', 'News', 'Sports', 'Entertainment', 'Coding', 'Lifestyle', 'Science', 'Vlogs', 'Comedy',
@@ -421,7 +423,8 @@ export const Home: React.FC = () => {
   const openHomeShort = React.useCallback((id: string) => navigate('shorts', id), [navigate]);
   const openSignInFromCard = React.useCallback(() => navigate('signin'), [navigate]);
   const [selectedCategory, setSelectedCategory] = useState(route.searchParams?.category || persistentHomeCategory || 'All');
-  const [mobileFeedTab, setMobileFeedTab] = useState<'all' | 'following'>('all');
+  const [mobileFeedTab, setMobileFeedTab] = useState<'all' | 'trending' | 'following'>('all');
+  const [trendingRefreshSignal, setTrendingRefreshSignal] = useState(0);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
@@ -522,7 +525,7 @@ export const Home: React.FC = () => {
         void fetchHomeVideos(true);
         void fetchHomeShorts(true);
       }
-      if (activeAds.length === 0) {
+      if (!PUBLIC_ADS_DISABLED && activeAds.length === 0) {
         adService.getActiveAds(5).then(setActiveAds).catch(() => {});
       }
     };
@@ -614,7 +617,7 @@ export const Home: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (PUBLIC_ADS_DISABLED || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
     adService.getActiveAds(5).then(setActiveAds).catch(console.warn);
   }, []);
 
@@ -987,8 +990,12 @@ export const Home: React.FC = () => {
     persistentHasMoreVideos = true;
     setHasMorePlatformVideos(true);
     try {
-      await fetchHomeVideos(true);
-      await fetchHomeShorts(true);
+      if (isMobileViewport && mobileFeedTab === 'trending') {
+        setTrendingRefreshSignal(prev => prev + 1);
+      } else {
+        await fetchHomeVideos(true);
+        await fetchHomeShorts(true);
+      }
     } finally {
       setIsRefreshing(false);
       pullDistanceRef.current = 0;
@@ -1003,7 +1010,7 @@ export const Home: React.FC = () => {
     };
     window.addEventListener('socialindia:refresh-home', onHomeRefreshEvent);
     return () => window.removeEventListener('socialindia:refresh-home', onHomeRefreshEvent);
-  }, [selectedCategory]);
+  }, [selectedCategory, isMobileViewport, mobileFeedTab]);
 
   // Sync 30-day Not Interested preferences from cloud when signed in & react immediately on click
   useEffect(() => {
@@ -1345,6 +1352,7 @@ export const Home: React.FC = () => {
   };
 
   const isFollowingFeed = isMobileViewport && mobileFeedTab === 'following';
+  const isTrendingFeed = isMobileViewport && mobileFeedTab === 'trending';
 
   // Stable YouTube-style feed layout:
   // For 'All': Top 3 videos in Row 1 above Shorts shelf, then More Videos below Shorts.
@@ -1367,13 +1375,13 @@ export const Home: React.FC = () => {
 
   // Base "More Videos For You" recommendation list from initial feed (stable while scrolling)
   const baseMoreVideos = React.useMemo(() => {
-    if (isFollowingFeed || selectedCategory !== 'All' || videos.length === 0) return [];
+    if (isFollowingFeed || isTrendingFeed || selectedCategory !== 'All' || videos.length === 0) return [];
     return recommendationService.getHomeMoreVideosRecommendations({
       allVideos: videos,
       firstRowIds: firstRowVideos.map(v => v.videoId),
       userUid: currentUser?.uid
     });
-  }, [isFollowingFeed, selectedCategory, firstRowIdsKey, currentUser?.uid, videos, notInterestedVersion]);
+  }, [isFollowingFeed, isTrendingFeed, selectedCategory, firstRowIdsKey, currentUser?.uid, videos, notInterestedVersion]);
 
   // Combine initial More Videos with cursor-paginated extra platform videos (without reordering already-seen items)
   const allMoreVideos = React.useMemo(() => {
@@ -1476,10 +1484,11 @@ export const Home: React.FC = () => {
       {/* Top Filter Bar: Mobile Instagram-style All/Following tabs | Desktop YouTube-style Category Chips */}
       <div className="si-filter-bar sticky top-0 z-20 bg-white/98 dark:bg-[#0f0f0f]/98 md:bg-white/95 md:dark:bg-[#0f0f0f] md:backdrop-blur-md border-b border-[#e5e5e5] dark:border-[#262626] transition-colors shadow-2xs">
         <div className="relative max-w-7xl mx-auto px-3 sm:px-6">
-          {/* Mobile Only: Instagram-style All & Following Tabs (replaces category filter chips on mobile) */}
+          {/* Mobile Only: Clean 3-Tab Filter Bar (All · Trending · Following) */}
           <div
-            aria-label="Home feed filter"
-            className="grid grid-cols-2 md:hidden w-full"
+            role="navigation"
+            aria-label={isHindi ? 'होम फ़ीड फ़िल्टर' : 'Home feed filter'}
+            className="grid grid-cols-3 md:hidden w-full"
           >
             <button
               type="button"
@@ -1491,15 +1500,34 @@ export const Home: React.FC = () => {
                 }
                 window.scrollTo({ top: 0, behavior: 'instant' });
               }}
-              className={`relative py-2.5 text-[13px] tracking-wide transition-colors cursor-pointer flex items-center justify-center ${
+              className={`relative h-10 text-[13.5px] transition-colors cursor-pointer flex items-center justify-center select-none ${
                 mobileFeedTab === 'all'
-                  ? 'font-extrabold text-slate-900 dark:text-white'
-                  : 'font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  ? 'font-bold text-slate-900 dark:text-white'
+                  : 'font-medium text-slate-500 dark:text-slate-400 active:text-slate-800 dark:active:text-slate-200'
               }`}
             >
               <span>{isHindi ? 'सभी' : 'All'}</span>
               {mobileFeedTab === 'all' && (
-                <span className="absolute bottom-0 left-1/4 right-1/4 h-[2.5px] rounded-full bg-slate-900 dark:bg-white" />
+                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-10 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              aria-current={mobileFeedTab === 'trending' ? 'true' : undefined}
+              onClick={() => {
+                setMobileFeedTab('trending');
+                window.scrollTo({ top: 0, behavior: 'instant' });
+              }}
+              className={`relative h-10 text-[13.5px] transition-colors cursor-pointer flex items-center justify-center select-none ${
+                mobileFeedTab === 'trending'
+                  ? 'font-bold text-slate-900 dark:text-white'
+                  : 'font-medium text-slate-500 dark:text-slate-400 active:text-slate-800 dark:active:text-slate-200'
+              }`}
+            >
+              <span>{isHindi ? 'ट्रेंडिंग' : 'Trending'}</span>
+              {mobileFeedTab === 'trending' && (
+                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-12 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
               )}
             </button>
 
@@ -1510,15 +1538,15 @@ export const Home: React.FC = () => {
                 setMobileFeedTab('following');
                 window.scrollTo({ top: 0, behavior: 'instant' });
               }}
-              className={`relative py-2.5 text-[13px] tracking-wide transition-colors cursor-pointer flex items-center justify-center ${
+              className={`relative h-10 text-[13.5px] transition-colors cursor-pointer flex items-center justify-center select-none ${
                 mobileFeedTab === 'following'
-                  ? 'font-extrabold text-slate-900 dark:text-white'
-                  : 'font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  ? 'font-bold text-slate-900 dark:text-white'
+                  : 'font-medium text-slate-500 dark:text-slate-400 active:text-slate-800 dark:active:text-slate-200'
               }`}
             >
               <span>{isHindi ? 'फ़ॉलोइंग' : 'Following'}</span>
               {mobileFeedTab === 'following' && (
-                <span className="absolute bottom-0 left-1/4 right-1/4 h-[2.5px] rounded-full bg-slate-900 dark:bg-white" />
+                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-12 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
               )}
             </button>
           </div>
@@ -1613,6 +1641,8 @@ export const Home: React.FC = () => {
             </button>
           </div>
         </div>
+      ) : isTrendingFeed ? (
+        <Trending embedded refreshSignal={trendingRefreshSignal} />
       ) : isFollowingFeed ? (
         <Subscriptions
           embedded
@@ -1647,7 +1677,12 @@ export const Home: React.FC = () => {
             onClick={(e) => {
               if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
                 e.preventDefault();
-                navigate('trending');
+                if (isMobileViewport) {
+                  setMobileFeedTab('trending');
+                  window.scrollTo({ top: 0, behavior: 'instant' });
+                } else {
+                  navigate('trending');
+                }
               }
             }}
             className="text-xs font-bold text-[#065fd4] dark:text-[#3b82f6] hover:underline flex items-center gap-1 cursor-pointer"
@@ -1663,7 +1698,7 @@ export const Home: React.FC = () => {
           skeletonCount={selectedCategory === 'All' ? 3 : 6}
           priorityCount={3}
           fullBleedMobile={true}
-          activeAds={adDismissed ? [] : activeAds}
+          activeAds={PUBLIC_ADS_DISABLED || adDismissed ? [] : activeAds}
           onDismissAd={() => setAdDismissed(true)}
           gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 sm:gap-6"
           emptyHeading={isHindi ? 'अभी कोई वीडियो उपलब्ध नहीं है' : 'No videos available yet'}
@@ -1772,19 +1807,19 @@ export const Home: React.FC = () => {
         </div>
       )}
 
-      {/* Google AdSense Home Display Ad (skipped for ad-free Pro members) */}
-      {selectedCategory === 'All' &&
+      {/* Google AdSense Home Display Ad (skipped for ad-free Pro members or when public ads are disabled) */}
+      {!PUBLIC_ADS_DISABLED &&
+        selectedCategory === 'All' &&
         isOnline &&
         !loading &&
         !currentUserProfile?.isPro &&
         (firstRowVideos.length > 0 || shorts.length > 0) && (
-          <div className="px-3.5 sm:px-0">
-            <AdSenseSlot
-              publisherId="ca-pub-8758374442417722"
-              slotId="3854157394"
-              format="auto"
-            />
-          </div>
+          <AdSenseSlot
+            publisherId="ca-pub-8758374442417722"
+            slotId="3854157394"
+            format="auto"
+            wrapperClassName="px-3.5 sm:px-0"
+          />
         )}
 
       {/* 3. More Videos Section (YouTube Algorithm Recommended Videos + Infinite Platform Scroll) */}

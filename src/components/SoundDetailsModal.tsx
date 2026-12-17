@@ -4,7 +4,7 @@ import { soundService } from '../services/soundService';
 import { useRouter } from '../hooks/useRouter';
 import { useTranslation } from '../i18n';
 import { Play, Pause, Music, X, Sparkles, Film, Eye, Flame } from 'lucide-react';
-import { formatViews, STOP_ALL_MEDIA_EVENT } from '../utils/videoUtils';
+import { formatViews, STOP_ALL_MEDIA_EVENT, registerManagedAudio, unregisterManagedAudio } from '../utils/videoUtils';
 
 interface SoundDetailsModalProps {
   soundId: string | null;
@@ -33,16 +33,26 @@ export const SoundDetailsModal: React.FC<SoundDetailsModalProps> = ({
 
   const stopAudio = () => {
     if (audioRef.current) {
+      unregisterManagedAudio(audioRef.current);
       try {
         audioRef.current.pause();
+        audioRef.current.muted = true;
+        audioRef.current.volume = 0;
         audioRef.current.currentTime = 0;
+        audioRef.current.removeAttribute('src');
+        audioRef.current.load();
       } catch {}
       audioRef.current = null;
     }
     if (previewVideoRef.current) {
+      unregisterManagedAudio(previewVideoRef.current);
       try {
         previewVideoRef.current.pause();
+        previewVideoRef.current.muted = true;
+        previewVideoRef.current.volume = 0;
         previewVideoRef.current.currentTime = 0;
+        previewVideoRef.current.removeAttribute('src');
+        previewVideoRef.current.load();
       } catch {}
       previewVideoRef.current = null;
     }
@@ -137,12 +147,14 @@ export const SoundDetailsModal: React.FC<SoundDetailsModalProps> = ({
       vid.src = url;
       vid.playsInline = true;
       vid.preload = 'auto';
+      registerManagedAudio(vid);
       previewVideoRef.current = vid;
       vid.onended = () => setIsPlaying(false);
       vid.onerror = () => setIsPlaying(false);
       vid.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
     } else {
       const newAudio = new Audio(url);
+      registerManagedAudio(newAudio);
       audioRef.current = newAudio;
       newAudio.onended = () => setIsPlaying(false);
       newAudio.onerror = () => setIsPlaying(false);

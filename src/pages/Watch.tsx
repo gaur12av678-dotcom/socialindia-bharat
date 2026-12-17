@@ -18,10 +18,12 @@ import { playlistService } from '../services/playlistService';
 import { recommendationService, NOT_INTERESTED_EVENT } from '../services/recommendationService';
 import { openShareModal } from '../components/ShareModal';
 import { playbackProgressService } from '../services/playbackProgressService';
+import { monetizationService } from '../services/monetizationService';
 import { Video, Comment, User, AdCampaign, Playlist, VideoAdsConfig } from '../types';
 import { SponsoredAdCard } from '../components/ads/SponsoredAdCard';
 import { AdSenseSlot } from '../components/ads/AdSenseSlot';
 import { ExternalBannerAd } from '../components/ads/ExternalBannerAd';
+import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
 import { CustomVideoPlayer } from '../components/CustomVideoPlayer';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { MediaActionMenu } from '../components/MediaActionMenu';
@@ -326,7 +328,9 @@ export const Watch: React.FC = () => {
     const handleOnline = () => {
       setIsOnline(true);
       setSelectedCategoryFilter('All');
-      adService.getActiveAds(5).then(setActiveAds).catch(() => {});
+      if (!PUBLIC_ADS_DISABLED) {
+        adService.getActiveAds(5).then(setActiveAds).catch(() => {});
+      }
       adminService.getVideoAdsConfig().then(setVideoAdsConfig).catch(() => {});
       videoService.getVideos({ isShort: false, limit: 120 }).then((pool) => {
         if (pool.length > 0) setCandidateVideoPool(pool);
@@ -342,7 +346,9 @@ export const Watch: React.FC = () => {
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     if (typeof navigator === 'undefined' || navigator.onLine) {
-      adService.getActiveAds(5).then(setActiveAds).catch(console.warn);
+      if (!PUBLIC_ADS_DISABLED) {
+        adService.getActiveAds(5).then(setActiveAds).catch(console.warn);
+      }
       adminService.getVideoAdsConfig().then(setVideoAdsConfig).catch(() => {});
     }
     return () => {
@@ -675,6 +681,19 @@ export const Watch: React.FC = () => {
 
   const commentDropdownRef = useRef<Record<string, boolean>>({});
   const lastSavedProgressRef = useRef<number>(0);
+  const watchTelemetryRef = useRef<{
+    videoId: string;
+    lastMediaSec: number | null;
+    lastWallMs: number | null;
+    bufferedSec: number;
+    isSuspiciousTick: boolean;
+  }>({
+    videoId: '',
+    lastMediaSec: null,
+    lastWallMs: null,
+    bufferedSec: 0,
+    isSuspiciousTick: false,
+  });
   const offlineBlobUrlsRef = useRef<string[]>([]);
   const [, forceUpdate] = useState({});
 
@@ -700,6 +719,13 @@ export const Watch: React.FC = () => {
 
     let isMounted = true;
     lastSavedProgressRef.current = 0;
+    watchTelemetryRef.current = {
+      videoId,
+      lastMediaSec: null,
+      lastWallMs: null,
+      bufferedSec: 0,
+      isSuspiciousTick: false,
+    };
     revokeOfflineBlobUrls();
 
     const loadVideoDetails = async () => {
@@ -1102,13 +1128,41 @@ export const Watch: React.FC = () => {
     };
   }, [videoId, activeUid, currentUser?.uid, video?.videoId, video?.creatorId, video?.creatorUsername]);
 
-  // Save playback progress on page exit, back button, or tab switch (YouTube Style)
+  // Save playback progress & flush valid watch telemetry on page exit, back button, or tab switch
   useEffect(() => {
+    const flushWatchTelemetry = () => {
+      const t = watchTelemetryRef.current;
+      if (
+        video &&
+        !video.isShort &&
+        !video.isLive &&
+        t.videoId === video.videoId &&
+        t.bufferedSec >= 3 &&
+        !(currentUser?.uid && currentUser.uid === video.creatorId)
+      ) {
+        const deltaSeconds = t.bufferedSec;
+        const suspicious = t.isSuspiciousTick;
+        t.bufferedSec = 0;
+        t.isSuspiciousTick = false;
+        void monetizationService.recordWatchHeartbeat({
+          videoId: video.videoId,
+          creatorId: video.creatorId,
+          viewerUid: currentUser?.uid,
+          deltaSeconds,
+          videoDuration: video.duration || 0,
+          isShort: video.isShort,
+          isLive: video.isLive,
+          isAnomalySuspected: suspicious,
+        });
+      }
+    };
+
     const handleSaveCurrentProgress = () => {
       const isLiveVideo = Boolean(video?.isLive);
       if (video && !isPlaylistPlayback && !isLiveVideo && lastSavedProgressRef.current > 0) {
         playbackProgressService.saveProgress(video.videoId, lastSavedProgressRef.current, video.duration || 0, currentUser?.uid);
       }
+      flushWatchTelemetry();
     };
     window.addEventListener('beforeunload', handleSaveCurrentProgress);
     document.addEventListener('visibilitychange', handleSaveCurrentProgress);
@@ -1903,7 +1957,7 @@ export const Watch: React.FC = () => {
       key={video.videoId}
       video={video} 
       viewerProfile={currentUserProfile}
-      activeAds={activeAds}
+      activeAds={PUBLIC_ADS_DISABLED ? [] : activeAds}
       videoAdsConfig={videoAdsConfig}
       isTheaterMode={isTheaterMode}
       onToggleTheaterMode={() => setIsTheaterMode(prev => !prev)}
@@ -1938,6 +1992,55 @@ export const Watch: React.FC = () => {
         if (video && !isPlaylistPlayback && !video.isLive) {
           lastSavedProgressRef.current = seconds;
           playbackProgressService.saveProgress(video.videoId, seconds, video.duration || 0, currentUser?.uid);
+        }
+
+        // Valid watch-time telemetry for standard videos (excludes creator self-watches, Shorts, Live, and seek jumps)
+        if (
+          video &&
+          !video.isShort &&
+          !video.isLive &&
+          !(currentUser?.uid && currentUser.uid === video.creatorId) &&
+          (typeof document === 'undefined' || !document.hidden)
+        ) {
+          const nowMs = Date.now();
+          const t = watchTelemetryRef.current;
+          if (t.videoId !== video.videoId || t.lastMediaSec === null || t.lastWallMs === null) {
+            t.videoId = video.videoId;
+            t.lastMediaSec = seconds;
+            t.lastWallMs = nowMs;
+          } else {
+            const mediaDelta = seconds - t.lastMediaSec;
+            const wallDeltaSec = (nowMs - t.lastWallMs) / 1000;
+            t.lastMediaSec = seconds;
+            t.lastWallMs = nowMs;
+
+            if (mediaDelta >= 0.4 && mediaDelta <= 12 && wallDeltaSec >= 0.35 && wallDeltaSec <= 15) {
+              if (mediaDelta > wallDeltaSec * 2.25 + 1.5) {
+                t.isSuspiciousTick = true;
+                t.bufferedSec += Math.min(mediaDelta, 10);
+              } else {
+                const credibleStep = Math.min(mediaDelta, wallDeltaSec * 1.5 + 0.5);
+                t.bufferedSec += credibleStep;
+              }
+
+              if (t.bufferedSec >= 20) {
+                const deltaToSend = t.bufferedSec;
+                const suspicious = t.isSuspiciousTick;
+                t.bufferedSec = 0;
+                t.isSuspiciousTick = false;
+                void monetizationService.recordWatchHeartbeat({
+                  videoId: video.videoId,
+                  creatorId: video.creatorId,
+                  viewerUid: currentUser?.uid,
+                  deltaSeconds: deltaToSend,
+                  videoDuration: video.duration || 0,
+                  isShort: video.isShort,
+                  isLive: video.isLive,
+                  isAnomalySuspected: suspicious,
+                });
+              }
+            }
+          }
         }
       }}
     />
@@ -3182,25 +3285,25 @@ export const Watch: React.FC = () => {
           </div>
         )}
         {/* Promoted / Sponsored User Ad */}
-        {isOnline && activeAds.length > 0 && (
+        {!PUBLIC_ADS_DISABLED && isOnline && activeAds.length > 0 && (
           <div className="px-3.5 sm:px-0">
             <SponsoredAdCard ad={activeAds[0]} layout="sidebar" />
           </div>
         )}
 
         {/* Google AdSense Watch Sidebar Banner (when Admin configured and viewer is not ad-free GoPro) */}
-        {isOnline &&
+        {!PUBLIC_ADS_DISABLED &&
+          isOnline &&
           videoAdsConfig?.enabled &&
           videoAdsConfig?.adsensePublisherId &&
           videoAdsConfig?.adsenseBannerSlotId &&
           !(videoAdsConfig?.skipForGoPro && currentUserProfile?.isPro) && (
-            <div className="px-3.5 sm:px-0">
-              <AdSenseSlot
-                publisherId={videoAdsConfig.adsensePublisherId}
-                slotId={videoAdsConfig.adsenseBannerSlotId}
-                className="rounded-2xl overflow-hidden bg-white dark:bg-[#111827] border border-slate-200/70 dark:border-[#334155] p-2"
-              />
-            </div>
+            <AdSenseSlot
+              publisherId={videoAdsConfig.adsensePublisherId}
+              slotId={videoAdsConfig.adsenseBannerSlotId}
+              wrapperClassName="px-3.5 sm:px-0"
+              className="rounded-2xl overflow-hidden bg-white dark:bg-[#111827] border border-slate-200/70 dark:border-[#334155] p-2"
+            />
           )}
 
         {/* Category Filter Pills (YouTube Style - online or when offline downloads exist) */}
@@ -3227,7 +3330,7 @@ export const Watch: React.FC = () => {
         )}
 
         {/* External Native / Iframe Ad Banner (300x250 above Suggested videos) */}
-        {isOnline && (
+        {!PUBLIC_ADS_DISABLED && isOnline && (
           <div className="px-3.5 sm:px-0">
             <ExternalBannerAd
               key={video.videoId}

@@ -28,6 +28,22 @@ match /adminSettings/{docId} {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
+    function isCreatorMonetized(uid) {
+      return isAdmin() || (
+        exists(/databases/$(database)/documents/users/$(uid)) && (
+          get(/databases/$(database)/documents/users/$(uid)).data.get('isMonetized', false) == true ||
+          get(/databases/$(database)/documents/users/$(uid)).data.get('monetizationStatus', 'not_eligible') == 'approved'
+        )
+      );
+    }
+
+    function isAccountVerifiedDoc(userData) {
+      return userData.get('isVerified', false) == true ||
+        userData.get('verified', false) == true ||
+        userData.get('verificationStatus', 'none') == 'approved' ||
+        userData.get('isPro', false) == true;
+    }
+
     // Let signed-in users restore their video-like history across devices.
     match /{path=**}/likes/{likeId} {
       allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
@@ -38,19 +54,52 @@ match /adminSettings/{docId} {
       // Public profile fields can be read by anyone
       allow read: if true;
       
-      // Initial registration profile write
+      // Initial registration profile write (block self-granted monetization/verification/admin flags)
       allow create: if isOwner(uid) && 
-        request.resource.data.role == 'user';
+        request.resource.data.role == 'user' &&
+        request.resource.data.get('isMonetized', false) == false &&
+        request.resource.data.get('isVerified', false) == false &&
+        request.resource.data.get('verified', false) == false &&
+        request.resource.data.get('monetizationStatus', 'not_eligible') == 'not_eligible';
 
-      // Update allowed by owner (protecting role and status), admin, or wallet/bonus balance/follower updates
-      allow update: if (isOwner(uid) && 
+      // Hardened updates:
+      // - Admins can manage any field
+      // - Owners cannot self-grant admin/moderator, status, isVerified, verified, or isMonetized/approved monetization
+      // - Cross-user updates strictly limited to +/-1 follower increments or paid-video wallet credits
+      allow update: if isAdmin() || (
+        isOwner(uid) &&
         !(request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'role', 'status'
-        ]))) || isAdmin() || (
-          isSignedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'walletBalance', 'mainBalance', 'bonusBalance', 'isMonetized', 'monetizationStatus', 'points', 'upiId', 'updatedAt', 'followersCount', 'followingCount'
-          ])
-        );
+          'status', 'isMonetized', 'isVerified', 'verified', 'monetizationRejectionReason'
+        ])) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']) ||
+          (resource.data.get('role', 'user') == 'user' && request.resource.data.role == 'creator')) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['monetizationStatus']) ||
+          (request.resource.data.monetizationStatus == 'requested' &&
+            resource.data.get('monetizationStatus', 'not_eligible') != 'approved' &&
+            isAccountVerifiedDoc(resource.data))) &&
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['verificationStatus']) ||
+          (request.resource.data.verificationStatus == 'pending' &&
+            resource.data.get('verificationStatus', 'none') != 'approved'))
+      ) || (
+        isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followersCount']) &&
+        request.resource.data.followersCount is int &&
+        request.resource.data.followersCount >= 0 &&
+        request.resource.data.followersCount <= resource.data.get('followersCount', 0) + 1 &&
+        request.resource.data.followersCount >= resource.data.get('followersCount', 0) - 1
+      ) || (
+        isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followersCount', 'updatedAt']) &&
+        request.resource.data.followersCount is int &&
+        request.resource.data.followersCount >= 0 &&
+        request.resource.data.followersCount <= resource.data.get('followersCount', 0) + 1 &&
+        request.resource.data.followersCount >= resource.data.get('followersCount', 0) - 1
+      ) || (
+        isSignedIn() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['walletBalance', 'updatedAt']) &&
+        request.resource.data.walletBalance is number &&
+        request.resource.data.walletBalance >= resource.data.get('walletBalance', 0)
+      );
 
       // Only admins can delete profiles
       allow delete: if isAdmin();
@@ -101,6 +150,66 @@ match /adminSettings/{docId} {
       allow update, delete: if isAdmin();
     }
 
+    // --- MONETIZATION REQUESTS COLLECTION (Platform Review Queue) ---
+    match /monetization_requests/{requestId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.confirmedOriginalContent == true &&
+        request.resource.data.isAccountVerifiedSnapshot == true &&
+        request.resource.data.followersSnapshot is number &&
+        request.resource.data.followersSnapshot >= 500 &&
+        (
+          (request.resource.data.validWatchHoursSnapshot is number &&
+            request.resource.data.validWatchHoursSnapshot >= 1000) ||
+          (request.resource.data.validClipsViewsSnapshot is number &&
+            request.resource.data.validClipsViewsSnapshot >= 1000000)
+        );
+      allow update, delete: if isAdmin();
+    }
+
+    // --- WATCH TELEMETRY COLLECTION (Anti-Fraud Watch Hours) ---
+    match /watch_telemetry/{entryId} {
+      allow read: if isAdmin() || (
+        isSignedIn() && (
+          resource.data.creatorId == request.auth.uid ||
+          resource.data.get('viewerUid', '') == request.auth.uid
+        )
+      );
+      allow create: if
+        (!isSignedIn() || request.resource.data.creatorId != request.auth.uid) &&
+        request.resource.data.creatorId is string &&
+        request.resource.data.videoId is string &&
+        request.resource.data.viewerKey is string &&
+        request.resource.data.dateKey is string &&
+        request.resource.data.validSeconds is number &&
+        request.resource.data.validSeconds >= 0 &&
+        request.resource.data.validSeconds <= 7200 &&
+        request.resource.data.rawSeconds is number &&
+        request.resource.data.rawSeconds >= 0 &&
+        request.resource.data.rawSeconds <= 86400 &&
+        request.resource.data.suspiciousSeconds is number &&
+        request.resource.data.suspiciousSeconds >= 0 &&
+        request.resource.data.suspiciousSeconds <= 86400;
+      allow update: if
+        (!isSignedIn() || request.resource.data.creatorId != request.auth.uid) &&
+        request.resource.data.creatorId == resource.data.creatorId &&
+        request.resource.data.videoId == resource.data.videoId &&
+        request.resource.data.viewerKey == resource.data.viewerKey &&
+        request.resource.data.dateKey == resource.data.dateKey &&
+        request.resource.data.validSeconds is number &&
+        request.resource.data.validSeconds >= 0 &&
+        request.resource.data.validSeconds <= 7200 &&
+        request.resource.data.rawSeconds is number &&
+        request.resource.data.rawSeconds >= resource.data.get('rawSeconds', 0) &&
+        request.resource.data.rawSeconds <= 86400 &&
+        request.resource.data.suspiciousSeconds is number &&
+        request.resource.data.suspiciousSeconds >= resource.data.get('suspiciousSeconds', 0) &&
+        request.resource.data.suspiciousSeconds <= 86400;
+      allow delete: if isAdmin();
+    }
+
     // --- VIDEOS COLLECTION ---
     match /videos/{videoId} {
       allow get: if resource.data.get('visibility', 'public') in ['public', 'unlisted'] ||
@@ -111,13 +220,15 @@ match /adminSettings/{docId} {
         isAdmin();
       
       allow create: if isSignedIn() && 
-        request.resource.data.creatorId == request.auth.uid;
+        request.resource.data.creatorId == request.auth.uid &&
+        (request.resource.data.get('isPaid', false) == false || isCreatorMonetized(request.auth.uid));
         
       allow update: if (isSignedIn() && (
-        resource.data.creatorId == request.auth.uid || 
+        (resource.data.creatorId == request.auth.uid &&
+          (request.resource.data.get('isPaid', false) == false || isCreatorMonetized(request.auth.uid))) || 
         isAdmin() ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'viewsCount', 'likesCount', 'commentsCount', 'sharesCount', 'paidSalesCount', 'paidEarnings'
+          'viewsCount', 'likesCount', 'commentsCount', 'sharesCount', 'paidSalesCount', 'paidEarnings', 'updatedAt'
         ])
       )) || (
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([

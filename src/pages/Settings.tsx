@@ -4,6 +4,7 @@ import { useRouter } from '../hooks/useRouter';
 import { userService } from '../services/userService';
 import { videoService } from '../services/videoService';
 import { UserAvatar } from '../components/UserAvatar';
+import { safeCopyToClipboard, safeLocalGet, safeMatchMedia } from '../utils/safeStorage';
 import { 
   ArrowLeft,
   Sun,
@@ -40,13 +41,21 @@ import {
   Subtitles
 } from 'lucide-react';
 import { payoutService } from '../services/payoutService';
-import { WithdrawalRequest, Video, VerificationRequest } from '../types';
+import {
+  WithdrawalRequest,
+  Video,
+  VerificationRequest,
+  MonetizationEligibilityPath,
+  MonetizationEligibilitySummary,
+  MonetizationRequest,
+} from '../types';
 import { compressAvatar, compressBanner } from '../utils/imageUtils';
 import { updateUserAvatarCache } from '../components/UserAvatar';
 import { useTranslation, LanguageCode } from '../i18n';
 import { adminConfigService } from '../services/adminConfigService';
 import { isUserVerified } from '../utils/userUtils';
 import { verificationService } from '../services/verificationService';
+import { monetizationService, MONETIZATION_THRESHOLDS } from '../services/monetizationService';
 import {
   AndroidAppUpdateConfig,
   CHECK_APP_UPDATE_EVENT,
@@ -84,6 +93,11 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
   const getDesiredTab = () => {
     if (initialTab === 'avatar_cover') return 'profile';
     if (initialTab) return initialTab;
+    const qpTab = (route.searchParams?.tab || '').toLowerCase();
+    if (qpTab === 'monetization') return 'monetization';
+    if (qpTab === 'verification') return 'verification';
+    if (route.param === 'monetization') return 'monetization';
+    if (route.param === 'verification') return 'verification';
     if (route.param === 'download' || route.param === 'app' || route.param === 'apk' || route.param === 'app_download') {
       return 'app_download';
     }
@@ -200,6 +214,12 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
   const [userTotalViews, setUserTotalViews] = useState(0);
   const [isRequestingMonetization, setIsRequestingMonetization] = useState(false);
   const [monetizationMsg, setMonetizationMsg] = useState('');
+  const [monetizationSummary, setMonetizationSummary] = useState<MonetizationEligibilitySummary | null>(null);
+  const [loadingMonetizationEval, setLoadingMonetizationEval] = useState(false);
+  const [latestMonetizationReq, setLatestMonetizationReq] = useState<MonetizationRequest | null>(null);
+  const [confirmedOriginalContent, setConfirmedOriginalContent] = useState(false);
+  const [monetizationCreatorNotes, setMonetizationCreatorNotes] = useState('');
+  const [selectedApplicationPath, setSelectedApplicationPath] = useState<MonetizationEligibilityPath | undefined>(undefined);
 
   // In-line Status Messages
   const [saveMsg, setSaveMsg] = useState('');
@@ -209,6 +229,11 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
 
   // User verification status & application states
   const isUserAlreadyVerified = isUserVerified(currentUserProfile);
+  const isChannelMonetized = Boolean(
+    currentUserProfile?.isMonetized ||
+    currentUserProfile?.monetizationStatus === 'approved' ||
+    currentUserProfile?.role === 'admin'
+  );
   const [userVerificationRequest, setUserVerificationRequest] = useState<VerificationRequest | null>(null);
   const [loadingVerification, setLoadingVerification] = useState(false);
   const [submittingVerification, setSubmittingVerification] = useState(false);
@@ -260,8 +285,14 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
     } else if (route.param === 'profile' || route.param === 'avatar_cover') {
       setActiveTab('profile');
       setMobileView('content');
+    } else if (route.param === 'monetization' || route.searchParams?.tab === 'monetization') {
+      setActiveTab('monetization');
+      setMobileView('content');
+    } else if (route.param === 'verification' || route.searchParams?.tab === 'verification') {
+      setActiveTab('verification');
+      setMobileView('content');
     }
-  }, [route.path, route.param]);
+  }, [route.path, route.param, route.searchParams?.tab]);
 
   // Real-time YouTube-style Handle (@username) availability check
   useEffect(() => {
@@ -309,7 +340,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
     };
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
 
-    if (window.matchMedia('(display-mode: standalone)').matches) {
+    if (safeMatchMedia('(display-mode: standalone)')?.matches) {
       setIsPwaInstalled(true);
     }
 
@@ -318,7 +349,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
       if (cfg && cfg.customApkUrl) {
         setCustomApkUrl(cfg.customApkUrl);
       } else {
-        const local = localStorage.getItem('socialindia_custom_apk_url');
+        const local = safeLocalGet('socialindia_custom_apk_url');
         if (local) setCustomApkUrl(local);
       }
     }).catch(console.warn);
@@ -348,7 +379,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
 
   const handleCopyApkLink = () => {
     const url = customApkUrl.trim() || DEFAULT_RELEASE_APK_URL;
-    navigator.clipboard.writeText(url);
+    void safeCopyToClipboard(url);
     setCopiedLink(true);
     addToast(isHindi ? 'डाउनलोड लिंक क्लिपबोर्ड में कॉपी हो गया!' : 'APK Download link copied to clipboard!', 'success');
     setTimeout(() => setCopiedLink(false), 2500);
@@ -464,7 +495,38 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           setLoadingVerification(false);
         });
     }
+    return () => {};
   }, [currentUser?.uid, isUserAlreadyVerified, currentUserProfile?.displayName, currentUserProfile?.username]);
+
+  // Evaluate Monetization Eligibility (valid watch hours excluding single-account/bot inflation + 90-day Clips views)
+  useEffect(() => {
+    if (!currentUser?.uid || !currentUserProfile) return;
+    if (activeTab !== 'monetization' && !isChannelMonetized) return;
+
+    let cancelled = false;
+    setLoadingMonetizationEval(true);
+
+    Promise.all([
+      monetizationService.evaluateCreatorEligibility(currentUserProfile, creatorVideos),
+      monetizationService.getUserLatestMonetizationRequest(currentUser.uid),
+    ])
+      .then(([summary, latestReq]) => {
+        if (cancelled) return;
+        setMonetizationSummary(summary);
+        setLatestMonetizationReq(latestReq);
+        if (summary.qualifiedPath && !selectedApplicationPath) {
+          setSelectedApplicationPath(summary.qualifiedPath);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingMonetizationEval(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, currentUser?.uid, currentUserProfile, creatorVideos]);
 
   // Save changes handler (General Account Info)
   const handleSaveGeneral = async (e?: React.FormEvent) => {
@@ -776,59 +838,74 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
     }
   };
 
-  // Monetization calculations (500 Subscribers & 1,000 Views on single highest video rule)
-  const publishedVideos = (creatorVideos || []).filter(v => 
-    v.status !== 'removed' && v.status !== 'hidden'
+  // Monetization Program Eligibility & Platform Review Request
+  const currentFollowers = monetizationSummary?.followersCount ?? (currentUserProfile?.followersCount ?? 0);
+  const validWatchHours12m = monetizationSummary?.validWatchHours12m ?? 0;
+  const validClipsViews90d = monetizationSummary?.validClipsViews90d ?? 0;
+  const followersRequirementMet = currentFollowers >= MONETIZATION_THRESHOLDS.MIN_FOLLOWERS;
+  const watchHoursRequirementMet = Boolean(monetizationSummary?.watchHoursMet);
+  const clipsViewsRequirementMet = Boolean(monetizationSummary?.clipsViewsMet);
+  const path1Met = Boolean(monetizationSummary?.path1Met);
+  const path2Met = Boolean(monetizationSummary?.path2Met);
+  const isMetricPathMet = path1Met || path2Met;
+
+  const isMonetizationUnderReview =
+    !isChannelMonetized &&
+    (currentUserProfile?.monetizationStatus === 'requested' || latestMonetizationReq?.status === 'pending');
+
+  const isMonetizationRejected =
+    !isChannelMonetized &&
+    !isMonetizationUnderReview &&
+    (currentUserProfile?.monetizationStatus === 'rejected' || latestMonetizationReq?.status === 'rejected');
+
+  const monetizationRejectionText =
+    latestMonetizationReq?.rejectionReason ||
+    currentUserProfile?.monetizationRejectionReason ||
+    '';
+
+  const canSubmitMonetizationRequest = Boolean(
+    monetizationSummary?.canApply && !isChannelMonetized && !isMonetizationUnderReview
   );
 
-  const highestViewedVideo = publishedVideos.length > 0
-    ? publishedVideos.reduce((highest, current) => {
-        const currentViews = Number(current.viewsCount ?? (current as any).views ?? 0);
-        const highestViews = Number(highest.viewsCount ?? (highest as any).views ?? 0);
-        return currentViews > highestViews ? current : highest;
-      })
-    : null;
-
-  const highestVideoViews = highestViewedVideo 
-    ? Number(highestViewedVideo.viewsCount ?? (highestViewedVideo as any).views ?? 0)
-    : 0;
-
-  const currentSubscribers = currentUserProfile?.followersCount ?? 0;
-  const subscriberRequirementMet = currentSubscribers >= 500;
-  const videoRequirementMet = highestVideoViews >= 1000;
-  const isEligibleForMonetization = subscriberRequirementMet && videoRequirementMet;
-
-  const monetizationStatusType: 'In Progress' | 'Almost There' | 'Eligible' = isEligibleForMonetization
-    ? 'Eligible'
-    : (subscriberRequirementMet || videoRequirementMet)
-    ? 'Almost There'
-    : 'In Progress';
-
-  // Request Monetization
+  // Submit Monetization Application for Admin Platform Review (never self-approves)
   const handleRequestMonetization = async () => {
-    if (!currentUser) return;
-    setIsRequestingMonetization(true);
+    if (!currentUser || !currentUserProfile) return;
     setMonetizationMsg('');
 
-    const subs = currentUserProfile?.followersCount || 0;
-    if (subs < 500 || highestVideoViews < 1000) {
-      setMonetizationMsg('Criteria not met: 500 Followers and 1,000 Views on at least one video required.');
-      setIsRequestingMonetization(false);
+    if (!confirmedOriginalContent) {
+      const msg = isHindi
+        ? 'कृपया पुष्टि करें कि आपका चैनल केवल मूल (Original) सामग्री प्रकाशित करता है।'
+        : 'Please confirm that your channel publishes original content only.';
+      setMonetizationMsg(msg);
+      addToast(msg, 'error');
       return;
     }
 
+    setIsRequestingMonetization(true);
     try {
-      await userService.updateProfile(currentUser.uid, {
-        isMonetized: true,
-        monetizationStatus: 'approved',
-        role: currentUserProfile?.role === 'user' ? 'creator' : (currentUserProfile?.role || 'creator')
+      const req = await monetizationService.submitMonetizationRequest({
+        user: currentUserProfile,
+        creatorVideos,
+        selectedPath: selectedApplicationPath,
+        confirmedOriginalContent,
+        creatorNotes: monetizationCreatorNotes,
+      });
+      setLatestMonetizationReq(req);
+      updateUserProfileState({
+        monetizationStatus: 'requested',
+        monetizationRequestId: req.id,
+        monetizationRequestedAt: req.submittedAt,
       });
       await refreshProfile();
-      setMonetizationMsg('Monetization enabled successfully.');
-      addToast('Channel Monetization Enabled! Welcome to the SocialIndia Partner Program.', 'success');
+      const okMsg = isHindi
+        ? 'आपका मोनेटाइजेशन आवेदन प्लेटफ़ॉर्म समीक्षा (Admin Review) के लिए भेज दिया गया है।'
+        : 'Your monetization application has been submitted for platform review.';
+      setMonetizationMsg(okMsg);
+      addToast(okMsg, 'success');
     } catch (err: any) {
-      setMonetizationMsg(err.message || 'Failed to activate monetization.');
-      addToast('Failed to activate monetization.', 'error');
+      const msg = err?.message || (isHindi ? 'आवेदन भेजने में विफल।' : 'Failed to submit monetization application.');
+      setMonetizationMsg(msg);
+      addToast(msg, 'error');
     } finally {
       setIsRequestingMonetization(false);
     }
@@ -978,11 +1055,6 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
   };
 
   const displayWallet = Number(currentUserProfile?.walletBalance ?? currentUserProfile?.mainBalance ?? 972.01);
-  const isChannelMonetized = Boolean(
-    currentUserProfile?.isMonetized || 
-    currentUserProfile?.monetizationStatus === 'approved' || 
-    currentUserProfile?.role === 'admin'
-  );
 
   interface SettingsItem {
     id: any;
@@ -2323,38 +2395,46 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           {/* TAB: MONETIZATION                                      */}
           {/* ====================================================== */}
           {activeTab === 'monetization' && (
-            <div className="space-y-6">
-              
-              {/* Section Header */}
-              <div className="pb-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-8">
+              {/* Clean Header */}
+              <div className="pb-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-                    {isHindi ? 'मोनेटाइजेशन' : 'Monetization'}
+                    {isHindi ? 'क्रिएटर मोनेटाइजेशन' : 'Creator Monetization'}
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {isHindi ? 'सोशलइंडिया पर अपनी पात्रता और क्रिएटर कमाई को ट्रैक करें।' : 'Track your Partner Program eligibility and monetization status.'}
+                    {isHindi
+                      ? 'आवेदन के लिए 500 फ़ॉलोअर्स और 1 लक्ष्य पूरा करें।'
+                      : 'Qualify with 500 followers and 1 content milestone.'}
                   </p>
                 </div>
 
-                {/* Semantic Status Label */}
-                <div className="shrink-0 self-start sm:self-auto">
+                <div className="flex items-center gap-3 shrink-0">
+                  {loadingMonetizationEval && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />
+                  )}
                   {isChannelMonetized ? (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                       <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>{isHindi ? 'सक्रिय' : 'Active'}</span>
+                      <span>{isHindi ? 'सक्रिय पार्टनर' : 'Approved'}</span>
                     </span>
-                  ) : monetizationStatusType === 'Eligible' ? (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70">
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>{isHindi ? 'पात्र' : 'Eligible'}</span>
-                    </span>
-                  ) : monetizationStatusType === 'Almost There' ? (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-50 dark:bg-blue-950/50 text-[#065fd4] dark:text-blue-300 border border-blue-200 dark:border-blue-800/70">
+                  ) : isMonetizationUnderReview ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
                       <Clock className="w-3.5 h-3.5 shrink-0" />
-                      <span>{isHindi ? 'लगभग पूर्ण' : 'Almost there'}</span>
+                      <span>{isHindi ? 'समीक्षाधीन' : 'Under review'}</span>
+                    </span>
+                  ) : canSubmitMonetizationRequest ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isHindi ? 'आवेदन के लिए तैयार' : 'Ready to apply'}</span>
+                    </span>
+                  ) : isMonetizationRejected ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{isHindi ? 'अस्वीकृत' : 'Not approved'}</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
                       <Clock className="w-3.5 h-3.5 shrink-0" />
                       <span>{isHindi ? 'प्रगति पर' : 'In progress'}</span>
                     </span>
@@ -2363,31 +2443,25 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
               </div>
 
               {isChannelMonetized ? (
-                /* MONETIZED CREATOR ACTIVE DASHBOARD */
+                /* MONETIZED ACTIVE STATE */
                 <div className="space-y-6">
-                  <div className="p-5 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-semibold text-xs">
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>{isHindi ? 'मोनेटाइजेशन सक्रिय है' : 'Partner Program active'}</span>
-                      </div>
-                      <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
-                        {isHindi 
-                          ? 'आपका चैनल मोनेटाइज है' 
-                          : 'Your channel is monetized'}
+                  <div className="p-5 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                        {isHindi ? 'पार्टनर प्रोग्राम सक्रिय है' : 'Partner Program active'}
                       </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                         {isHindi
-                          ? 'आपका चैनल सोशलइंडिया पार्टनर प्रोग्राम में सक्रिय है। आप क्रिएटर स्टूडियो से अपनी कमाई और पेड वीडियो को प्रबंधित कर सकते हैं।'
-                          : 'Ads are enabled on your content. Manage paid videos, revenue analytics, and payouts in Creator Studio.'}
+                          ? 'पेड वीडियो, पेड क्लिप और UPI निकासी चालू हैं।'
+                          : 'Paid Videos, Paid Clips, and UPI payouts are unlocked.'}
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
                       <button
                         type="button"
                         onClick={() => navigate('studio')}
-                        className="px-3.5 py-2 bg-[#065fd4] hover:bg-[#0552b5] text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                        className="px-4 py-2 bg-[#065fd4] hover:bg-[#0552b5] text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap"
                       >
                         <DollarSign className="w-3.5 h-3.5" />
                         <span>{isHindi ? 'क्रिएटर स्टूडियो' : 'Open Studio'}</span>
@@ -2395,173 +2469,370 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                       <button
                         type="button"
                         onClick={() => navigate('upload')}
-                        className="px-3.5 py-2 bg-white dark:bg-[#14161a] hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-lg cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                        className="px-4 py-2 bg-white dark:bg-[#14161a] hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-lg cursor-pointer transition-colors flex items-center gap-1.5 whitespace-nowrap"
                       >
                         <Upload className="w-3.5 h-3.5" />
-                        <span>{isHindi ? 'अपलोड' : 'Upload'}</span>
+                        <span>{isHindi ? 'पेड वीडियो अपलोड' : 'Upload Paid'}</span>
                       </button>
                     </div>
                   </div>
 
-                  {/* Active Partner Features */}
-                  <div className="space-y-3">
-                    <h3 className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                      {isHindi ? 'सक्रिय पार्टनर सुविधाएं' : 'Enabled monetization features'}
-                    </h3>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div className="bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-bold text-[#065fd4] dark:text-blue-400">₹</span>
-                          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                            {isHindi ? 'सक्रिय' : 'Active'}
-                          </span>
-                        </div>
-                        <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
-                          {isHindi ? 'वीडियो विज्ञापन राजस्व' : 'Video ad revenue'}
-                        </h4>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                          {isHindi 
-                            ? 'आपके प्रकाशित वीडियो पर विज्ञापनों से स्वतः राजस्व प्राप्त होता है।' 
-                            : 'Earn revenue share from in-stream ads on your videos.'}
-                        </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1115]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                          {isHindi ? 'पेड वीडियो व क्लिप' : 'Paid Videos & Clips'}
+                        </span>
+                        <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                          {isHindi ? 'सक्रिय' : 'On'}
+                        </span>
                       </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        {isHindi ? 'कंटेंट पर कस्टम ₹ कीमत सेट करें।' : 'Set custom ₹ pricing on uploads.'}
+                      </p>
+                    </div>
 
-                      <div className="bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <Film className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                            {isHindi ? 'सक्रिय' : 'Active'}
-                          </span>
-                        </div>
-                        <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
-                          {isHindi ? 'पेड व प्रीमियम वीडियो' : 'Paid & exclusive videos'}
-                        </h4>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                          {isHindi 
-                            ? 'विशेष कंटेंट के लिए प्रति-वीडियो शुल्क (Pay-per-view) सेट करें।' 
-                            : 'Set custom pay-per-view prices for exclusive content.'}
-                        </p>
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1115]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                          {isHindi ? 'विज्ञापन कमाई' : 'Ad Revenue'}
+                        </span>
+                        <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                          {isHindi ? 'सक्रिय' : 'On'}
+                        </span>
                       </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        {isHindi ? 'योग्य वीडियो व्यूज से आय पाएं।' : 'Earn share from eligible views.'}
+                      </p>
+                    </div>
 
-                      <div className="bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <Wallet className="w-4 h-4 text-slate-600 dark:text-slate-300" />
-                          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                            {isHindi ? 'सक्रिय' : 'Active'}
-                          </span>
-                        </div>
-                        <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
-                          {isHindi ? 'UPI व बैंक निकासी' : 'UPI & bank payouts'}
-                        </h4>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                          {isHindi 
-                            ? 'कमाई को सीधे अपने बैंक खाते या UPI आईडी में ट्रांसफर करें।' 
-                            : 'Withdraw verified earnings directly to your UPI ID.'}
-                        </p>
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1115]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                          {isHindi ? 'UPI निकासी' : 'UPI Payouts'}
+                        </span>
+                        <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                          {isHindi ? 'सक्रिय' : 'On'}
+                        </span>
                       </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        {isHindi ? 'सत्यापित UPI पर सीधी निकासी।' : 'Direct payouts to verified UPI.'}
+                      </p>
                     </div>
                   </div>
                 </div>
               ) : (
-                /* UNMONETIZED: ELIGIBILITY PROGRESS AND REQUIREMENTS */
-                <div className="space-y-5">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Subscribers Progress */}
-                    <div className="bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                          {isHindi ? 'फ़ॉलोअर्स' : 'Followers'}
-                        </span>
-                        <User className="w-4 h-4 text-slate-400" />
-                      </div>
-                      <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums tracking-tight">
-                        {currentSubscribers} <span className="text-sm font-medium text-slate-400">/ 500</span>
-                      </div>
-
-                      <progress
-                        value={Math.min(500, currentSubscribers)}
-                        max={500}
-                        aria-label={isHindi ? 'फ़ॉलोअर्स प्रगति' : 'Followers progress'}
-                        className="w-full h-2 rounded-full overflow-hidden block [&::-webkit-progress-bar]:bg-slate-200 dark:[&::-webkit-progress-bar]:bg-slate-800 [&::-webkit-progress-value]:bg-[#065fd4] [&::-moz-progress-bar]:bg-[#065fd4]"
-                      />
-
-                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        {subscriberRequirementMet ? (
-                          <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
-                            <CheckCircle2 className="w-3.5 h-3.5" /> {isHindi ? '500+ फ़ॉलोअर्स पूरे हुए' : '500+ followers reached'}
-                          </span>
-                        ) : (
-                          <span>{500 - currentSubscribers} {isHindi ? 'फ़ॉलोअर्स शेष' : 'more followers needed'}</span>
+                /* UNMONETIZED CLEAN VIEW */
+                <div className="space-y-7">
+                  {isMonetizationRejected && (
+                    <div className="p-4 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/70 flex items-start gap-2.5">
+                      <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 mt-0.5 shrink-0" />
+                      <div className="text-xs space-y-0.5">
+                        <p className="font-semibold text-rose-700 dark:text-rose-300">
+                          {isHindi ? 'पिछला आवेदन अस्वीकृत हुआ' : 'Previous application not approved'}
+                        </p>
+                        {monetizationRejectionText && (
+                          <p className="text-rose-700/90 dark:text-rose-200">{monetizationRejectionText}</p>
                         )}
                       </div>
                     </div>
+                  )}
 
-                    {/* Highest Video Views Progress */}
-                    <div className="bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                          {isHindi ? 'शीर्ष वीडियो व्यूज' : 'Highest video views'}
+                  {isMonetizationUnderReview && (
+                    <div className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-800/70 flex items-center justify-between gap-4 flex-wrap">
+                      <div className="flex items-start gap-2.5">
+                        <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+                        <div className="text-xs space-y-0.5">
+                          <p className="font-semibold text-slate-900 dark:text-white">
+                            {isHindi ? 'आवेदन समीक्षा में है' : 'Application under review'}
+                          </p>
+                          <p className="text-slate-600 dark:text-slate-300">
+                            {isHindi
+                              ? 'स्वीकृति के बाद पेड वीडियो व क्लिप अपने आप अनलॉक हो जाएंगे।'
+                              : 'Paid Video and Clip features unlock automatically upon approval.'}
+                          </p>
+                        </div>
+                      </div>
+                      {latestMonetizationReq?.submittedAt && (
+                        <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                          {new Date(latestMonetizationReq.submittedAt).toLocaleDateString()}
                         </span>
-                        <Film className="w-4 h-4 text-slate-400" />
-                      </div>
-                      <div className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums tracking-tight">
-                        {highestVideoViews} <span className="text-sm font-medium text-slate-400">/ 1,000</span>
-                      </div>
+                      )}
+                    </div>
+                  )}
 
+                  {/* 1. Eligibility Progress (Shared Followers + OR Milestone) */}
+                  <div className="space-y-4">
+                    <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                        {isHindi ? 'पात्रता' : 'Eligibility'}
+                      </h3>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        {isHindi ? '500 फ़ॉलोअर्स + दोनों में से 1 लक्ष्य' : '500 followers + either milestone'}
+                      </span>
+                    </div>
+
+                    {/* Shared Followers Bar */}
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1115] space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                          <span>{isHindi ? 'फ़ॉलोअर्स' : 'Followers'}</span>
+                          {followersRequirementMet && (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          )}
+                        </span>
+                        <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
+                          {currentFollowers.toLocaleString()} / {MONETIZATION_THRESHOLDS.MIN_FOLLOWERS.toLocaleString()}
+                        </span>
+                      </div>
                       <progress
-                        value={Math.min(1000, highestVideoViews)}
-                        max={1000}
-                        aria-label={isHindi ? 'वीडियो व्यूज प्रगति' : 'Video views progress'}
-                        className="w-full h-2 rounded-full overflow-hidden block [&::-webkit-progress-bar]:bg-slate-200 dark:[&::-webkit-progress-bar]:bg-slate-800 [&::-webkit-progress-value]:bg-[#065fd4] [&::-moz-progress-bar]:bg-[#065fd4]"
+                        value={Math.min(MONETIZATION_THRESHOLDS.MIN_FOLLOWERS, currentFollowers)}
+                        max={MONETIZATION_THRESHOLDS.MIN_FOLLOWERS}
+                        aria-label="Followers progress"
+                        className="w-full h-1.5 rounded-full overflow-hidden block [&::-webkit-progress-bar]:bg-slate-200 dark:[&::-webkit-progress-bar]:bg-slate-800 [&::-webkit-progress-value]:bg-[#065fd4] [&::-moz-progress-bar]:bg-[#065fd4]"
                       />
+                    </div>
 
-                      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        {videoRequirementMet ? (
-                          <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1.5">
-                            <CheckCircle2 className="w-3.5 h-3.5" /> {isHindi ? '1,000+ व्यूज पूरे हुए' : '1,000+ views reached'}
+                    {/* Either Watch Hours OR Clips Views */}
+                    <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-3 items-center">
+                      <div
+                        className={`p-4 rounded-xl border space-y-2 ${
+                          watchHoursRequirementMet
+                            ? 'bg-emerald-50/40 dark:bg-emerald-950/15 border-emerald-300 dark:border-emerald-800/70'
+                            : 'bg-white dark:bg-[#0f1115] border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                            <span>{isHindi ? 'वॉच घंटे · 12 माह' : 'Watch hours · 12m'}</span>
+                            {watchHoursRequirementMet && (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            )}
                           </span>
-                        ) : (
-                          <span>{1000 - highestVideoViews} {isHindi ? 'व्यूज शेष' : 'more views needed'}</span>
-                        )}
+                          <span className="font-semibold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                            {validWatchHours12m.toLocaleString(undefined, { maximumFractionDigits: 1 })} / 1,000
+                          </span>
+                        </div>
+                        <progress
+                          value={Math.min(MONETIZATION_THRESHOLDS.MIN_WATCH_HOURS_12M, validWatchHours12m)}
+                          max={MONETIZATION_THRESHOLDS.MIN_WATCH_HOURS_12M}
+                          aria-label="Valid watch hours progress"
+                          className="w-full h-1.5 rounded-full overflow-hidden block [&::-webkit-progress-bar]:bg-slate-200 dark:[&::-webkit-progress-bar]:bg-slate-800 [&::-webkit-progress-value]:bg-[#065fd4] [&::-moz-progress-bar]:bg-[#065fd4]"
+                        />
+                      </div>
+
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 text-center px-1">
+                        {isHindi ? 'या' : 'OR'}
+                      </span>
+
+                      <div
+                        className={`p-4 rounded-xl border space-y-2 ${
+                          clipsViewsRequirementMet
+                            ? 'bg-emerald-50/40 dark:bg-emerald-950/15 border-emerald-300 dark:border-emerald-800/70'
+                            : 'bg-white dark:bg-[#0f1115] border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                            <span>{isHindi ? 'क्लिप्स व्यूज · 90 दिन' : 'Clips views · 90d'}</span>
+                            {clipsViewsRequirementMet && (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            )}
+                          </span>
+                          <span className="font-semibold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                            {validClipsViews90d.toLocaleString()} / 1M
+                          </span>
+                        </div>
+                        <progress
+                          value={Math.min(MONETIZATION_THRESHOLDS.MIN_CLIPS_VIEWS_90D, validClipsViews90d)}
+                          max={MONETIZATION_THRESHOLDS.MIN_CLIPS_VIEWS_90D}
+                          aria-label="Valid Clips views progress"
+                          className="w-full h-1.5 rounded-full overflow-hidden block [&::-webkit-progress-bar]:bg-slate-200 dark:[&::-webkit-progress-bar]:bg-slate-800 [&::-webkit-progress-value]:bg-[#065fd4] [&::-moz-progress-bar]:bg-[#065fd4]"
+                        />
                       </div>
                     </div>
                   </div>
 
-                  {/* Action Banner for Eligible / Partial Progress */}
-                  {isEligibleForMonetization ? (
-                    <div className="p-4 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-1.5 text-sm font-semibold text-[#065fd4] dark:text-blue-400">
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>{isHindi ? 'आप सोशलइंडिया पार्टनर प्रोग्राम के लिए पात्र हैं' : "You're eligible for the Partner Program"}</span>
-                        </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-300">
-                          {isHindi ? 'दोनों आवश्यकताएं पूरी हो चुकी हैं। मोनेटाइजेशन चालू करने के लिए आवेदन करें।' : 'Both milestones are complete. Submit below to enable monetization.'}
-                        </p>
+                  {/* 2. Compact Checklist */}
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      {isHindi ? 'आवश्यक मानदंड' : 'Requirements'}
+                    </h3>
+
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f1115] divide-y divide-slate-100 dark:divide-slate-800/80 px-4">
+                      <div className="py-3 flex items-center justify-between gap-3 text-xs">
+                        <span className="text-slate-700 dark:text-slate-200 font-medium">
+                          {isHindi ? 'केवल मूल सामग्री (Original content)' : 'Original content only'}
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                          {isHindi ? 'अनिवार्य' : 'Required'}
+                        </span>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={handleRequestMonetization}
-                        disabled={isRequestingMonetization}
-                        className="px-4 py-2 bg-[#065fd4] hover:bg-[#0552b5] disabled:opacity-50 text-white font-semibold text-xs rounded-lg cursor-pointer flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap"
-                      >
-                        {isRequestingMonetization && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                        <span>{isHindi ? 'आवेदन करें' : 'Enable monetization'}</span>
-                      </button>
-                    </div>
-                  ) : (
-                    (subscriberRequirementMet || videoRequirementMet) && (
-                      <div className="p-3.5 rounded-xl bg-blue-50/60 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/50 flex items-center gap-2.5">
-                        <Clock className="w-4 h-4 text-[#065fd4] dark:text-blue-400 shrink-0" />
-                        <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                          {subscriberRequirementMet
-                            ? (isHindi ? "फ़ॉलोअर्स आवश्यकता पूरी हो चुकी है। एक वीडियो पर 1,000 व्यूज प्राप्त करें।" : "Follower requirement met. Reach 1,000 views on one video to become eligible.")
-                            : (isHindi ? "वीडियो व्यूज आवश्यकता पूरी हो चुकी है। 500 फ़ॉलोअर्स तक पहुंचें।" : "Video views requirement met. Reach 500 followers to become eligible.")}
-                        </p>
+                      <div className="py-3 flex items-center justify-between gap-3 text-xs">
+                        <span className="text-slate-700 dark:text-slate-200 font-medium">
+                          {isHindi ? 'कोई नकली व्यूज या बॉट नहीं' : 'No fake views or bot manipulation'}
+                        </span>
+                        <span
+                          className={`font-semibold shrink-0 ${
+                            monetizationSummary?.hasSuspiciousManipulation
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {monetizationSummary?.hasSuspiciousManipulation
+                            ? (isHindi ? 'अवरुद्ध' : 'Flagged')
+                            : (isHindi ? 'सत्यापित' : 'Clean')}
+                        </span>
                       </div>
-                    )
+
+                      <div className="py-3 flex items-center justify-between gap-3 text-xs">
+                        <span className="text-slate-700 dark:text-slate-200 font-medium">
+                          {isHindi ? 'कम्युनिटी दिशानिर्देश पालन' : 'Community Guidelines compliance'}
+                        </span>
+                        <span
+                          className={`font-semibold shrink-0 ${
+                            monetizationSummary?.hasSeriousViolations
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {monetizationSummary?.hasSeriousViolations
+                            ? (isHindi ? 'उल्लंघन' : 'Restricted')
+                            : (isHindi ? 'उत्तीर्ण' : 'Passed')}
+                        </span>
+                      </div>
+
+                      <div className="py-3 flex items-center justify-between gap-3 text-xs">
+                        <span className="text-slate-700 dark:text-slate-200 font-medium">
+                          {isHindi ? 'खाता सत्यापन (Verification)' : 'Account verification'}
+                        </span>
+                        {isUserAlreadyVerified ? (
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                            {isHindi ? 'सत्यापित' : 'Verified'}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('verification')}
+                            className="text-xs font-semibold text-[#065fd4] dark:text-blue-400 hover:underline cursor-pointer shrink-0"
+                          >
+                            {isHindi ? 'सत्यापित करें' : 'Verify now'}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="py-3 flex items-center justify-between gap-3 text-xs">
+                        <span className="text-slate-700 dark:text-slate-200 font-medium">
+                          {isHindi ? 'एडमिन समीक्षा के बाद स्वीकृति' : 'Approval after platform review'}
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                          {isMonetizationUnderReview
+                            ? (isHindi ? 'समीक्षाधीन' : 'In queue')
+                            : (isHindi ? 'आवेदन पर' : 'On apply')}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3. Clean Apply Action */}
+                  {!isMonetizationUnderReview && (
+                    <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-3">
+                      {canSubmitMonetizationRequest ? (
+                        <>
+                          {path1Met && path2Met && (
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedApplicationPath('watch_hours_12m')}
+                                className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                                  selectedApplicationPath !== 'clips_views_90d'
+                                    ? 'bg-[#065fd4] text-white border-[#065fd4]'
+                                    : 'bg-white dark:bg-[#0f1115] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                1,000 Watch Hours (12m)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedApplicationPath('clips_views_90d')}
+                                className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                                  selectedApplicationPath === 'clips_views_90d'
+                                    ? 'bg-[#065fd4] text-white border-[#065fd4]'
+                                    : 'bg-white dark:bg-[#0f1115] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                1M Clips Views (90d)
+                              </button>
+                            </div>
+                          )}
+
+                          <input
+                            type="text"
+                            maxLength={400}
+                            value={monetizationCreatorNotes}
+                            onChange={(e) => setMonetizationCreatorNotes(e.target.value)}
+                            placeholder={
+                              isHindi
+                                ? 'समीक्षा टीम के लिए संक्षिप्त नोट (वैकल्पिक)...'
+                                : 'Optional note for reviewers...'
+                            }
+                            className="w-full px-3 py-2 bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <label className="flex items-center gap-2 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={confirmedOriginalContent}
+                                onChange={(e) => setConfirmedOriginalContent(e.target.checked)}
+                                className="w-4 h-4 accent-[#065fd4] rounded cursor-pointer shrink-0"
+                              />
+                              <span className="text-xs text-slate-600 dark:text-slate-300">
+                                {isHindi
+                                  ? 'मैं पुष्टि करता हूँ कि मेरी सामग्री मूल है।'
+                                  : 'I confirm my content is original and organic.'}
+                              </span>
+                            </label>
+
+                            <button
+                              type="button"
+                              onClick={handleRequestMonetization}
+                              disabled={isRequestingMonetization || !confirmedOriginalContent}
+                              className="px-4 py-2 bg-[#065fd4] hover:bg-[#0552b5] disabled:opacity-50 text-white font-semibold text-xs rounded-lg cursor-pointer flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                            >
+                              {isRequestingMonetization && (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              )}
+                              <span>{isHindi ? 'आवेदन भेजें' : 'Apply for review'}</span>
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {!isMetricPathMet
+                              ? (isHindi
+                                  ? 'आवेदन करने के लिए पात्रता लक्ष्य पूरा करें।'
+                                  : 'Reach 500 followers and 1 milestone to apply.')
+                              : !isUserAlreadyVerified
+                                ? (isHindi
+                                    ? 'आवेदन के लिए पहले खाता सत्यापित करें।'
+                                    : 'Verify your account to apply.')
+                                : (isHindi
+                                    ? 'सभी मानदंड पूरे होने पर आवेदन खुलेगा।'
+                                    : 'Resolve the flagged requirement above to apply.')}
+                          </p>
+                          <button
+                            type="button"
+                            disabled
+                            className="px-4 py-2 bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-xs rounded-lg cursor-not-allowed whitespace-nowrap shrink-0 self-start sm:self-auto"
+                          >
+                            {isHindi ? 'आवेदन भेजें' : 'Apply for review'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   )}
 
                   {monetizationMsg && (
@@ -2569,22 +2840,8 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                       {monetizationMsg}
                     </div>
                   )}
-
-                  {/* How Eligibility Works */}
-                  <div className="p-4 border border-slate-200 dark:border-slate-800 rounded-xl space-y-2 text-xs text-slate-600 dark:text-slate-300">
-                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Info className="w-4 h-4 text-[#065fd4]" />
-                      <span>{isHindi ? 'पात्रता कैसे काम करती है' : 'How eligibility works'}</span>
-                    </h4>
-                    <p>
-                      {isHindi
-                        ? 'मोनेटाइजेशन के लिए 500 फ़ॉलोअर्स और कम से कम एक वीडियो पर 1,000 व्यूज आवश्यक हैं। व्यूज की गणना आपके सबसे अधिक देखे गए एक वीडियो के आधार पर होती है।'
-                        : 'Monetization requires 500 followers and 1,000 views on a single published video (based on your highest-viewed video, not cumulative channel views).'}
-                    </p>
-                  </div>
                 </div>
               )}
-
             </div>
           )}
 
@@ -3208,6 +3465,11 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                         download={`SocialIndia-v${latestVersionName}.apk`}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => {
+                          if (currentUser?.uid) {
+                            userService.recordApkDownload(currentUser.uid).catch(() => {});
+                          }
+                        }}
                         className="w-full py-3 px-5 bg-[#065fd4] hover:bg-[#0552b5] text-white font-semibold text-sm rounded-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
                       >
                         <Download className="w-4 h-4" />

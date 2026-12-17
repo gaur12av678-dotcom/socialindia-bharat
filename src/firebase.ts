@@ -4,6 +4,7 @@ import {
   initializeAuth,
   indexedDBLocalPersistence,
   browserLocalPersistence,
+  inMemoryPersistence,
   Auth,
 } from 'firebase/auth';
 import { getFirestore, initializeFirestore } from 'firebase/firestore';
@@ -37,7 +38,16 @@ try {
 }
 
 export const db = firestoreInstance;
-export const auth = getAuth(app);
+
+let primaryAuth: Auth;
+try {
+  primaryAuth = initializeAuth(app, {
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence],
+  });
+} catch {
+  primaryAuth = getAuth(app);
+}
+export const auth = primaryAuth;
 export const storage = getStorage(app);
 
 const vaultAuthCache = new Map<string, Auth>();
@@ -61,7 +71,7 @@ export function getVaultAuth(uid: string): Auth {
   let vaultAuth: Auth;
   try {
     vaultAuth = initializeAuth(vaultApp, {
-      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence],
     });
   } catch {
     vaultAuth = getAuth(vaultApp);

@@ -32,7 +32,7 @@ import {
   getAttachmentDownloadUrl,
   buildChatMediaFilename,
 } from '../../utils/mediaDownloadShare';
-import { formatDuration } from '../../utils/videoUtils';
+import { formatDuration, STOP_ALL_MEDIA_EVENT } from '../../utils/videoUtils';
 import {
   appendImageRetryParam,
   getOptimizedChatImageUrl,
@@ -96,6 +96,7 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
   // Video player state
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const isMountedRef = useRef(true);
   const hideTimerRef = useRef<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -213,6 +214,52 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
     seekFeedbackTimerRef.current = window.setTimeout(() => setSeekFeedback(null), 650);
   }, []);
 
+  const stopLightboxVideo = useCallback((unloadSrc = false) => {
+    const vid = videoRef.current;
+    if (vid) {
+      try {
+        vid.pause();
+        vid.muted = true;
+        vid.defaultMuted = true;
+        vid.volume = 0;
+        if (unloadSrc) {
+          vid.removeAttribute('src');
+          vid.load();
+        }
+      } catch {}
+    }
+    setIsPlaying(false);
+  }, []);
+
+  const handleClose = useCallback(() => {
+    stopLightboxVideo(true);
+    onClose();
+  }, [onClose, stopLightboxVideo]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const handleGlobalStop = () => {
+      stopLightboxVideo(false);
+    };
+    const handleVisibility = () => {
+      if (document.hidden || document.visibilityState === 'hidden') {
+        stopLightboxVideo(false);
+      }
+    };
+    window.addEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
+    window.addEventListener('pagehide', handleGlobalStop);
+    document.addEventListener('visibilitychange', handleVisibility);
+    document.addEventListener('freeze', handleGlobalStop);
+    return () => {
+      isMountedRef.current = false;
+      window.removeEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
+      window.removeEventListener('pagehide', handleGlobalStop);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      document.removeEventListener('freeze', handleGlobalStop);
+      stopLightboxVideo(true);
+    };
+  }, [stopLightboxVideo]);
+
   // Keyboard shortcuts
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -226,7 +273,7 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
           setPan({ x: 0, y: 0 });
           return;
         }
-        onClose();
+        handleClose();
       } else if (e.key === 'ArrowLeft') {
         if (e.shiftKey && activeItem?.mediaType === 'video') {
           seekBy(-10);
@@ -246,26 +293,56 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose, moreMenuOpen, zoom, goPrev, goNext, seekBy, togglePlay, activeItem?.mediaType]);
+  }, [handleClose, moreMenuOpen, zoom, goPrev, goNext, seekBy, togglePlay, activeItem?.mediaType]);
 
   // Autoplay video cleanly when opening or switching to a video
   useEffect(() => {
-    if (activeItem?.mediaType !== 'video') return;
+    if (activeItem?.mediaType !== 'video') {
+      stopLightboxVideo(true);
+      return;
+    }
     const vid = videoRef.current;
     if (!vid) return;
+    let active = true;
     vid.playbackRate = playbackRate;
     vid.loop = isLooping;
     vid.muted = isMuted;
-    vid.volume = volume;
-    const playPromise = vid.play();
-    if (playPromise && typeof playPromise.catch === 'function') {
-      playPromise.catch(() => {
-        // Wait for user tap if browser blocks unmuted autoplay
-        setIsPlaying(false);
-        setIsBuffering(false);
-      });
+    vid.defaultMuted = isMuted;
+    vid.volume = isMuted ? 0 : volume;
+
+    if (document.hidden || document.visibilityState === 'hidden') {
+      stopLightboxVideo(false);
+      return;
     }
-  }, [activeItem?.id, activeItem?.mediaType]);
+
+    const playPromise = vid.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise
+        .then(() => {
+          if (!active || !isMountedRef.current || document.hidden || videoRef.current !== vid) {
+            try {
+              vid.pause();
+              vid.muted = true;
+              vid.volume = 0;
+            } catch {}
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          // Wait for user tap if browser blocks unmuted autoplay
+          setIsPlaying(false);
+          setIsBuffering(false);
+        });
+    }
+    return () => {
+      active = false;
+      try {
+        vid.pause();
+        vid.muted = true;
+        vid.volume = 0;
+      } catch {}
+    };
+  }, [activeItem?.id, activeItem?.mediaType, stopLightboxVideo]);
 
   const handleVideoTimeUpdate = () => {
     const vid = videoRef.current;
@@ -543,7 +620,7 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-white/10 active:bg-white/20 transition-colors cursor-pointer shrink-0"
               aria-label={isHindi ? 'बंद करें' : 'Close'}
               title={isHindi ? 'बंद करें' : 'Close'}
@@ -657,7 +734,7 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
                     onClick={() => {
                       setMoreMenuOpen(false);
                       onReplyMessage(activeItem.id);
-                      onClose();
+                      handleClose();
                     }}
                     className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-white/10 text-left cursor-pointer"
                   >
@@ -881,7 +958,13 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
                 playsInline
                 preload="auto"
                 loop={isLooping}
-                onPlay={() => {
+                onPlay={(e) => {
+                  if (!isMountedRef.current || document.hidden) {
+                    e.currentTarget.pause();
+                    e.currentTarget.muted = true;
+                    e.currentTarget.volume = 0;
+                    return;
+                  }
                   setIsPlaying(true);
                   setIsBuffering(false);
                   scheduleAutoHide();

@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
+import { PUBLIC_ADS_DISABLED } from '../../config/adsConfig';
 
 interface ExternalBannerAdProps {
   adKey?: string;
@@ -23,9 +24,10 @@ export const ExternalBannerAd: React.FC<ExternalBannerAdProps> = ({
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
-  const [adStatus, setAdStatus] = useState<AdLoadStatus>('loading');
+  const [adStatus, setAdStatus] = useState<AdLoadStatus>(PUBLIC_ADS_DISABLED ? 'empty' : 'loading');
 
   useEffect(() => {
+    if (PUBLIC_ADS_DISABLED) return;
     const handleOnline = () => {
       setIsOnline(true);
       setAdStatus('loading');
@@ -43,7 +45,7 @@ export const ExternalBannerAd: React.FC<ExternalBannerAdProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!isOnline) {
+    if (PUBLIC_ADS_DISABLED || !isOnline) {
       setAdStatus('empty');
       return;
     }
@@ -210,7 +212,7 @@ export const ExternalBannerAd: React.FC<ExternalBannerAdProps> = ({
 </html>`;
   }, [adKey, scriptSrc, width, height, instanceId]);
 
-  if (!isOnline || adStatus === 'empty') {
+  if (PUBLIC_ADS_DISABLED || !isOnline || adStatus === 'empty') {
     return null;
   }
 

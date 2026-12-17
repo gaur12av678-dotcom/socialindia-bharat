@@ -515,23 +515,40 @@ export function getInitials(name: string): string {
 
 export const STOP_ALL_MEDIA_EVENT = 'socialindia:stop-all-media';
 
-export function stopAllMediaPlayback(): void {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+const managedAudioInstances = new Set<HTMLMediaElement>();
+let globalMediaLifecycleInstalled = false;
 
+export function registerManagedAudio<T extends HTMLMediaElement>(media: T | null | undefined): T | null | undefined {
+  if (!media) return media;
+  managedAudioInstances.add(media);
+  const cleanup = () => {
+    managedAudioInstances.delete(media);
+  };
+  media.addEventListener('ended', cleanup, { once: true });
+  return media;
+}
+
+export function unregisterManagedAudio(media: HTMLMediaElement | null | undefined): void {
+  if (!media) return;
+  managedAudioInstances.delete(media);
+}
+
+function silenceAndPauseMediaElement(media: HTMLMediaElement, unload = false): void {
   try {
-    window.dispatchEvent(new CustomEvent(STOP_ALL_MEDIA_EVENT));
+    media.pause();
+    media.muted = true;
+    media.defaultMuted = true;
+    media.volume = 0;
+    if (unload) {
+      media.currentTime = 0;
+      media.removeAttribute('src');
+      media.load();
+    }
   } catch {}
+}
 
-  try {
-    document.querySelectorAll('video, audio').forEach((el) => {
-      const media = el as HTMLMediaElement;
-      try {
-        media.pause();
-        media.muted = true;
-      } catch {}
-    });
-  } catch {}
-
+function stopEmbeddedPlayerIframes(): void {
+  if (typeof document === 'undefined') return;
   try {
     document.querySelectorAll('iframe').forEach((iframe) => {
       const src = iframe.getAttribute('src') || '';
@@ -549,9 +566,62 @@ export function stopAllMediaPlayback(): void {
             JSON.stringify({ event: 'command', func: 'stopVideo', args: [] }),
             '*'
           );
+          iframe.contentWindow?.postMessage('{"event":"command","func":"mute","args":""}', '*');
+          iframe.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
+          iframe.contentWindow?.postMessage('{"event":"command","func":"stopVideo","args":""}', '*');
         } catch {}
       }
     });
   } catch {}
 }
 
+export function stopAllMediaPlayback(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  try {
+    window.dispatchEvent(new CustomEvent(STOP_ALL_MEDIA_EVENT));
+  } catch {}
+
+  try {
+    document.querySelectorAll('video, audio').forEach((el) => {
+      silenceAndPauseMediaElement(el as HTMLMediaElement, false);
+    });
+  } catch {}
+
+  if (managedAudioInstances.size > 0) {
+    managedAudioInstances.forEach((media) => {
+      silenceAndPauseMediaElement(media, false);
+    });
+  }
+
+  stopEmbeddedPlayerIframes();
+
+  try {
+    if ('mediaSession' in navigator && navigator.mediaSession) {
+      navigator.mediaSession.playbackState = 'none';
+    }
+  } catch {}
+}
+
+export function installGlobalMediaLifecycleListeners(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || globalMediaLifecycleInstalled) {
+    return;
+  }
+  globalMediaLifecycleInstalled = true;
+
+  (window as any).__socialIndiaStopAllMedia = stopAllMediaPlayback;
+
+  const handleBackgroundStop = () => {
+    stopAllMediaPlayback();
+  };
+
+  const handleVisibilityChange = () => {
+    if (document.hidden || document.visibilityState === 'hidden') {
+      stopAllMediaPlayback();
+    }
+  };
+
+  window.addEventListener('pagehide', handleBackgroundStop);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  document.addEventListener('freeze', handleBackgroundStop);
+}

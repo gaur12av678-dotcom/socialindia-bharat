@@ -430,6 +430,11 @@ public class MainActivity extends AppCompatActivity {
                 // 3. Double-tap to exit app
                 long currentTime = System.currentTimeMillis();
                 if (currentTime - lastBackPressTime < 2000) {
+                    stopAllWebMedia();
+                    if (webView != null) {
+                        webView.onPause();
+                        webView.pauseTimers();
+                    }
                     setEnabled(false);
                     getOnBackPressedDispatcher().onBackPressed();
                 } else {
@@ -960,8 +965,11 @@ public class MainActivity extends AppCompatActivity {
         if (webView == null) return;
         try {
             webView.evaluateJavascript(
-                    "try{window.dispatchEvent(new CustomEvent('socialindia:stop-all-media'));}catch(e){}"
-                            + "document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();m.muted=true;}catch(e){}});",
+                    "try{if(window.__socialIndiaStopAllMedia){window.__socialIndiaStopAllMedia();}}catch(e){}"
+                            + "try{window.dispatchEvent(new CustomEvent('socialindia:stop-all-media'));}catch(e){}"
+                            + "document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();m.muted=true;m.defaultMuted=true;m.volume=0;}catch(e){}});"
+                            + "document.querySelectorAll('iframe').forEach(function(f){try{var s=f.getAttribute('src')||'';if(s.indexOf('youtube.com/embed')!==-1||s.indexOf('youtube-nocookie.com/embed')!==-1){f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"mute\",\"args\":[]}','*');f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"pauseVideo\",\"args\":[]}','*');f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"stopVideo\",\"args\":[]}','*');f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"mute\",\"args\":\"\"}','*');f.contentWindow&&f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"pauseVideo\",\"args\":\"\"}','*');}}catch(e){}});"
+                            + "try{if(navigator.mediaSession){navigator.mediaSession.playbackState='none';}}catch(e){}",
                     null
             );
         } catch (Exception ignored) {}
@@ -1686,6 +1694,7 @@ public class MainActivity extends AppCompatActivity {
         super.onPause();
         if (webView != null) {
             webView.onPause();
+            webView.pauseTimers();
         }
         CookieManager.getInstance().flush();
     }
@@ -1693,6 +1702,10 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         stopAllWebMedia();
+        if (webView != null) {
+            webView.onPause();
+            webView.pauseTimers();
+        }
         super.onStop();
     }
 
@@ -1701,6 +1714,7 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         if (webView != null) {
             webView.onResume();
+            webView.resumeTimers();
             updateWebViewCacheMode(isNetworkAvailable());
         }
         if (pendingInstallApkFile != null && pendingInstallApkFile.exists() && canRequestPackageInstallsCompat()) {
@@ -1713,6 +1727,10 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (customView != null) {
+            hideCustomView();
+        }
+        stopAllWebMedia();
         if (launchSplashOverlay != null) {
             launchSplashOverlay.removeCallbacks(dismissLaunchOverlayFallback);
         }
@@ -1727,6 +1745,12 @@ public class MainActivity extends AppCompatActivity {
             networkCallback = null;
         }
         if (webView != null) {
+            try {
+                webView.stopLoading();
+                webView.loadUrl("about:blank");
+                webView.onPause();
+                webView.removeAllViews();
+            } catch (Exception ignored) {}
             webView.destroy();
         }
         super.onDestroy();

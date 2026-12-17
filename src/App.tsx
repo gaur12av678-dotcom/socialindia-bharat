@@ -14,7 +14,7 @@ import {
   DEFAULT_DESCRIPTION,
   applySeoMetadata,
 } from './utils/seo';
-import { stopAllMediaPlayback } from './utils/videoUtils';
+import { installGlobalMediaLifecycleListeners, stopAllMediaPlayback } from './utils/videoUtils';
 
 // Eager Welcome, SignIn, Home, Downloads, Chat, and AdInfoPage for 0ms boot & instant auth navigation
 import { WelcomePage } from './pages/Welcome';
@@ -283,6 +283,10 @@ function getStoredActiveUid(): string | null {
 function MainAppContent() {
   const { route, navigate } = useRouter();
   const { currentUser, currentUserProfile, loading: appLoading } = useApp();
+
+  useEffect(() => {
+    installGlobalMediaLifecycleListeners();
+  }, []);
 
   // Notify native Android WebView wrapper as soon as the first ready screen (Welcome or authenticated view) is painted
   useEffect(() => {

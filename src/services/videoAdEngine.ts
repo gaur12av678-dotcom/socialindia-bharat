@@ -1,6 +1,7 @@
 import { AdCampaign, PlayableVideoAd, User, Video, VideoAdsConfig } from '../types';
 import { adService } from './adService';
 import { adminService } from './adminService';
+import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
 
 const VIDEO_AD_MEDIA_EXT_REGEX = /\.(mp4|webm|mov|m4v)(\?|#|$)/i;
 
@@ -155,7 +156,7 @@ export const videoAdEngine = {
     const config = await adminService.getVideoAdsConfig();
 
     const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
-    if (isOffline || !config.enabled || !config.preRollEnabled) {
+    if (PUBLIC_ADS_DISABLED || isOffline || !config.enabled || !config.preRollEnabled) {
       return { ad: null, config };
     }
     if (video.isLive) {
@@ -210,6 +211,9 @@ export const videoAdEngine = {
     viewerProfile?: User | null,
     existingCampaigns?: AdCampaign[]
   ): Promise<PlayableVideoAd | null> {
+    if (PUBLIC_ADS_DISABLED) {
+      return null;
+    }
     const config = await adminService.getVideoAdsConfig();
     if (
       (typeof navigator !== 'undefined' && !navigator.onLine) ||

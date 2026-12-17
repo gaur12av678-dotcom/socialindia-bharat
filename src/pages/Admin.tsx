@@ -10,8 +10,11 @@ import { userService } from '../services/userService';
 import { paidVideoService } from '../services/paidVideoService';
 import { payoutService } from '../services/payoutService';
 import { isUserVerified, isUserCurrentlyOnline, formatWhatsAppPresence } from '../utils/userUtils';
+import { getUserAppStatus } from '../utils/clientPlatform';
+import { safeCopyToClipboard } from '../utils/safeStorage';
 import { 
   Users, 
+  Download, 
   Wallet, 
   DollarSign,
   Gift,
@@ -90,7 +93,8 @@ import { AdminQuickTools } from '../components/AdminQuickTools';
 import { CaptionEditorModal } from '../components/CaptionEditorModal';
 import { FirebaseVideoEditor } from '../components/admin/FirebaseVideoEditor';
 import { verificationService } from '../services/verificationService';
-import { VerificationRequest, NewsletterCampaign } from '../types';
+import { monetizationService } from '../services/monetizationService';
+import { VerificationRequest, NewsletterCampaign, MonetizationRequest } from '../types';
 import { notificationService } from '../services/notificationService';
 import { videoService } from '../services/videoService';
 import { GrievanceManagement } from '../components/admin/GrievanceManagement';
@@ -105,6 +109,7 @@ type AdminSection =
   | 'firebase_edit'
   | 'paid_videos'
   | 'withdrawals'
+  | 'monetization_requests'
   | 'verification_requests'
   | 'newsletter'
   | 'reports' 
@@ -215,6 +220,7 @@ let persistentAdminSnapshot: {
   adCampaigns: any[];
   withdrawalRequests: WithdrawalRequest[];
   verificationRequests: VerificationRequest[];
+  monetizationRequests: MonetizationRequest[];
   cloudName: string;
   uploadPreset: string;
   storageUpdatedAt?: string;
@@ -248,6 +254,14 @@ export const AdminPanel: React.FC = () => {
   const [togglingBlueTickUid, setTogglingBlueTickUid] = useState<string | null>(null);
   const [rejectModalRequest, setRejectModalRequest] = useState<VerificationRequest | null>(null);
   const [rejectReasonInput, setRejectReasonInput] = useState('');
+
+  // Monetization Review Queue States
+  const [monetizationRequests, setMonetizationRequests] = useState<MonetizationRequest[]>(() => persistentAdminSnapshot?.monetizationRequests || []);
+  const [monetizationFilter, setMonetizationFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [monetizationSearch, setMonetizationSearch] = useState('');
+  const [isProcessingMonetizationId, setIsProcessingMonetizationId] = useState<string | null>(null);
+  const [rejectMonetizationRequest, setRejectMonetizationRequest] = useState<MonetizationRequest | null>(null);
+  const [rejectMonetizationReason, setRejectMonetizationReason] = useState('');
 
   const [searchTerm, setSearchTerm] = useState('');
   const [videoToDelete, setVideoToDelete] = useState<Video | null>(null);
@@ -346,6 +360,10 @@ export const AdminPanel: React.FC = () => {
   const [presenceFilter, setPresenceFilter] = useState<'all' | 'online' | 'offline'>('all');
   const [presenceSearch, setPresenceSearch] = useState('');
   const [presenceTick, setPresenceTick] = useState(0);
+
+  // Dashboard App Downloads & Platform Breakdown State
+  const [appUsersFilter, setAppUsersFilter] = useState<'app_installed' | 'android_apk' | 'pwa' | 'apk_downloaded' | 'web_only'>('app_installed');
+  const [appUsersSearch, setAppUsersSearch] = useState('');
 
   // Security Check: Only admins allowed
   useEffect(() => {
@@ -472,6 +490,12 @@ export const AdminPanel: React.FC = () => {
           verificationRequests,
           'verification requests'
         ),
+        loadResource<MonetizationRequest[]>(
+          monetizationService.getAllMonetizationRequests(),
+          value => setMonetizationRequests(value || []),
+          monetizationRequests,
+          'monetization requests'
+        ),
         loadResource<FeedbackEntry[]>(feedbackService.getAllFeedback(), setFeedback, feedback, 'feedback'),
         loadResource<{ cloudName: string; uploadPreset: string; updatedAt?: string }>(
           adminService.getStorageConfig(),
@@ -492,7 +516,7 @@ export const AdminPanel: React.FC = () => {
       setLoading(false);
 
       const [nextUsers, nextVideos, nextReports] = await coreDataPromise;
-      const [nextPayouts, nextVReqs, nextFeedback, nextStorage, nextTrash, nextSounds, nextAds] = await secondaryDataPromise;
+      const [nextPayouts, nextVReqs, nextMReqs, nextFeedback, nextStorage, nextTrash, nextSounds, nextAds] = await secondaryDataPromise;
 
       persistentAdminSnapshot = {
         users: nextUsers,
@@ -504,6 +528,7 @@ export const AdminPanel: React.FC = () => {
         adCampaigns: nextAds,
         withdrawalRequests: nextPayouts,
         verificationRequests: nextVReqs,
+        monetizationRequests: nextMReqs,
         cloudName: nextStorage.cloudName || '',
         uploadPreset: nextStorage.uploadPreset || '',
         storageUpdatedAt: nextStorage.updatedAt
@@ -583,6 +608,77 @@ export const AdminPanel: React.FC = () => {
     } catch (err) {
       console.error(err);
       addToast('Failed to revoke verification.', 'error');
+    }
+  };
+
+  // Approve Monetization Application
+  const handleApproveMonetization = async (req: MonetizationRequest) => {
+    setIsProcessingMonetizationId(req.id);
+    try {
+      await monetizationService.approveMonetizationRequest(req, currentUser?.uid);
+      addToast(`Approved monetization for @${req.username}. Paid Videos & Paid Clips are now unlocked.`, 'success');
+      const [updatedReqs, updatedUsers] = await Promise.all([
+        monetizationService.getAllMonetizationRequests(),
+        adminService.getAllUsers(),
+      ]);
+      setMonetizationRequests(updatedReqs);
+      setUsers(updatedUsers);
+    } catch (err) {
+      console.error(err);
+      addToast('Failed to approve monetization request.', 'error');
+    } finally {
+      setIsProcessingMonetizationId(null);
+    }
+  };
+
+  const handleOpenRejectMonetizationModal = (req: MonetizationRequest) => {
+    setRejectMonetizationRequest(req);
+    setRejectMonetizationReason('Channel does not meet valid watch-time or original content requirements.');
+  };
+
+  const handleConfirmRejectMonetization = async () => {
+    if (!rejectMonetizationRequest) return;
+    setIsProcessingMonetizationId(rejectMonetizationRequest.id);
+    try {
+      await monetizationService.rejectMonetizationRequest(
+        rejectMonetizationRequest,
+        rejectMonetizationReason || 'Application does not meet current monetization criteria.',
+        currentUser?.uid
+      );
+      addToast(`Monetization request rejected for @${rejectMonetizationRequest.username}.`, 'info');
+      setRejectMonetizationRequest(null);
+      const [updatedReqs, updatedUsers] = await Promise.all([
+        monetizationService.getAllMonetizationRequests(),
+        adminService.getAllUsers(),
+      ]);
+      setMonetizationRequests(updatedReqs);
+      setUsers(updatedUsers);
+    } catch (err) {
+      console.error(err);
+      addToast('Failed to reject monetization request.', 'error');
+    } finally {
+      setIsProcessingMonetizationId(null);
+    }
+  };
+
+  const handleRevokeMonetization = async (userId: string, requestId?: string) => {
+    try {
+      await monetizationService.revokeMonetization(
+        userId,
+        'Channel monetization paused following platform policy review.',
+        requestId,
+        currentUser?.uid
+      );
+      addToast('Channel monetization paused.', 'info');
+      const [updatedReqs, updatedUsers] = await Promise.all([
+        monetizationService.getAllMonetizationRequests(),
+        adminService.getAllUsers(),
+      ]);
+      setMonetizationRequests(updatedReqs);
+      setUsers(updatedUsers);
+    } catch (err) {
+      console.error(err);
+      addToast('Failed to pause monetization.', 'error');
     }
   };
 
@@ -1430,6 +1526,70 @@ export const AdminPanel: React.FC = () => {
     };
   }, [onlinePresenceUsers, offlinePresenceUsers, presenceFilter, presenceSearch]);
 
+  const platformBreakdown = React.useMemo(() => {
+    const appInstalled: User[] = [];
+    const androidApk: User[] = [];
+    const pwa: User[] = [];
+    const apkDownloadedOnly: User[] = [];
+    const webOnly: User[] = [];
+
+    users.forEach((u) => {
+      const status = getUserAppStatus(u);
+      if (status.hasInstalledApp) {
+        appInstalled.push(u);
+      }
+      if (status.hasAndroidApk) {
+        androidApk.push(u);
+      }
+      if (status.hasPwa) {
+        pwa.push(u);
+      }
+      if (!status.hasInstalledApp && status.hasApkDownloadClick) {
+        apkDownloadedOnly.push(u);
+      }
+      if (!status.hasInstalledApp && !status.hasApkDownloadClick) {
+        webOnly.push(u);
+      }
+    });
+
+    const sortByRecentAppActivity = (list: User[]) =>
+      [...list].sort((a, b) => {
+        const aAppMs = Math.max(parseDateMs(a.lastAppSeenAt), parseDateMs(a.apkDownloadedAt), parseDateMs(a.lastSeen), parseDateMs(a.updatedAt));
+        const bAppMs = Math.max(parseDateMs(b.lastAppSeenAt), parseDateMs(b.apkDownloadedAt), parseDateMs(b.lastSeen), parseDateMs(b.updatedAt));
+        if (aAppMs !== bAppMs) return bAppMs - aAppMs;
+        return (a.displayName || a.username || '').localeCompare(b.displayName || b.username || '');
+      });
+
+    return {
+      appInstalled: sortByRecentAppActivity(appInstalled),
+      androidApk: sortByRecentAppActivity(androidApk),
+      pwa: sortByRecentAppActivity(pwa),
+      apkDownloadedOnly: sortByRecentAppActivity(apkDownloadedOnly),
+      webOnly: sortByRecentAppActivity(webOnly),
+    };
+  }, [users]);
+
+  const filteredAppPlatformUsers = React.useMemo(() => {
+    const baseList =
+      appUsersFilter === 'android_apk'
+        ? platformBreakdown.androidApk
+        : appUsersFilter === 'pwa'
+          ? platformBreakdown.pwa
+          : appUsersFilter === 'apk_downloaded'
+            ? platformBreakdown.apkDownloadedOnly
+            : appUsersFilter === 'web_only'
+              ? platformBreakdown.webOnly
+              : platformBreakdown.appInstalled;
+
+    const q = appUsersSearch.trim().toLowerCase();
+    if (!q) return baseList;
+    return baseList.filter((u) =>
+      `${u.displayName || ''} ${u.username || ''} ${u.email || ''} ${u.appVersionName || ''} ${u.lastDeviceType || ''}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [platformBreakdown, appUsersFilter, appUsersSearch]);
+
   const sortedStandardVideos = React.useMemo(() => {
     return [...videos]
       .filter(v => !v.isShort)
@@ -1517,6 +1677,7 @@ export const AdminPanel: React.FC = () => {
   }
 
   const pendingWithdrawalsCount = withdrawalRequests.filter(r => r.status === 'pending').length;
+  const pendingMonetizationsCount = monetizationRequests.filter(r => r.status === 'pending').length;
   const pendingVerificationsCount = verificationRequests.filter(r => r.status === 'pending').length;
   const pendingHelpCount = feedback.filter(f => f.type === 'help' && f.status === 'pending').length;
   const pendingFeedbackCount = feedback.filter(f => f.type !== 'help' && f.status === 'pending').length;
@@ -1542,6 +1703,7 @@ export const AdminPanel: React.FC = () => {
     {
       heading: 'Monetization & Payouts',
       items: [
+        { id: 'monetization_requests', label: 'Monetization Queue', icon: ShieldCheck, badge: pendingMonetizationsCount, badgeTone: 'amber' },
         { id: 'withdrawals', label: 'Withdrawals (UPI)', icon: DollarSign, badge: pendingWithdrawalsCount, badgeTone: 'amber' },
         { id: 'paid_videos', label: 'Paid Videos & Earnings', icon: DollarSign },
         { id: 'payments_ads', label: 'Payments & Ads Setup', icon: Wallet },
@@ -1604,6 +1766,10 @@ export const AdminPanel: React.FC = () => {
     withdrawals: {
       title: 'Creator Withdrawals',
       subtitle: 'Review pending UPI withdrawal requests, settle payouts, or refund declined claims.',
+    },
+    monetization_requests: {
+      title: 'Monetization Review Queue',
+      subtitle: 'Audit creator eligibility (500 followers + 1,000 watch hours or 1M Clips views), watch authenticity, and approve Partner Program access.',
     },
     verification_requests: {
       title: 'Verification Requests',
@@ -1878,8 +2044,38 @@ export const AdminPanel: React.FC = () => {
             {activeSection === 'dashboard' && (
               <div className="space-y-6">
                 {/* Actionable Alert Strips */}
-                {(pendingWithdrawalsCount > 0 || pendingVerificationsCount > 0) && (
+                {(pendingWithdrawalsCount > 0 || pendingVerificationsCount > 0 || pendingMonetizationsCount > 0) && (
                   <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                    {pendingMonetizationsCount > 0 && (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-emerald-200 dark:border-emerald-900/50 bg-white dark:bg-[#111318] p-4">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                            <ShieldCheck className="w-4.5 h-4.5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                Monetization Review Queue
+                              </h4>
+                              <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                                {pendingMonetizationsCount} pending
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                              Creators awaiting Partner Program approval and Paid Video/Clip unlock.
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveSection('monetization_requests')}
+                          className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer transition-colors shrink-0"
+                        >
+                          Review monetization
+                        </button>
+                      </div>
+                    )}
+
                     {pendingWithdrawalsCount > 0 && (
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200 dark:border-amber-900/50 border-l-4 border-l-amber-500 bg-white dark:bg-[#111318] p-4">
                         <div className="flex items-start gap-3 min-w-0">
@@ -1943,8 +2139,9 @@ export const AdminPanel: React.FC = () => {
                 )}
 
                 {/* Stats Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
                   <StatCard icon={Users} label="Total Users" value={users.length} color="blue" />
+                  <StatCard icon={Smartphone} label="App Users" value={platformBreakdown.appInstalled.length} color="emerald" />
                   <StatCard icon={ShieldCheck} label="Pending Verifications" value={pendingVerificationsCount} color="indigo" />
                   <StatCard icon={VideoIcon} label="Total Videos" value={videos.length} color="indigo" />
                   <StatCard icon={DollarSign} label="Pending Payouts" value={pendingWithdrawalsCount} color="emerald" />
@@ -2012,6 +2209,8 @@ export const AdminPanel: React.FC = () => {
                       const presence = formatWhatsAppPresence(u.isOnline, u.lastSeen);
                       const lastSeenMs = parseDateMs(u.lastSeen);
                       const exactLastSeen = lastSeenMs ? new Date(lastSeenMs).toLocaleString() : 'Active now';
+                      const appStatus = getUserAppStatus(u);
+                      const isUsingAppNow = appStatus.currentPlatform === 'android_apk' || appStatus.currentPlatform === 'pwa';
                       return (
                         <div
                           key={u.uid}
@@ -2048,6 +2247,22 @@ export const AdminPanel: React.FC = () => {
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0" title={exactLastSeen}>
+                            {appStatus.currentPlatform && (
+                              <span
+                                className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                                  isUsingAppNow
+                                    ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200/70 dark:border-blue-800'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                {isUsingAppNow ? <Smartphone className="w-3 h-3" /> : <Globe className="w-3 h-3" />}
+                                {appStatus.currentPlatform === 'android_apk'
+                                  ? `APK${appStatus.appVersionName ? ` v${appStatus.appVersionName}` : ''}`
+                                  : appStatus.currentPlatform === 'pwa'
+                                    ? 'PWA App'
+                                    : 'Web'}
+                              </span>
+                            )}
                             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-100/80 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                               {presence.label}
@@ -2072,6 +2287,8 @@ export const AdminPanel: React.FC = () => {
                       const lastSeenMs = parseDateMs(u.lastSeen);
                       const exactLastSeen = lastSeenMs ? new Date(lastSeenMs).toLocaleString() : 'Last seen unavailable';
                       const relLastSeen = lastSeenMs ? formatTimeAgo(u.lastSeen) : '';
+                      const appStatus = getUserAppStatus(u);
+                      const hasApp = appStatus.hasInstalledApp;
                       return (
                         <div
                           key={u.uid}
@@ -2108,6 +2325,22 @@ export const AdminPanel: React.FC = () => {
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0 text-right" title={exactLastSeen}>
+                            {(hasApp || appStatus.currentPlatform) && (
+                              <span
+                                className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                                  hasApp
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-900/50'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                {hasApp ? <Smartphone className="w-3 h-3" /> : <Globe className="w-3 h-3" />}
+                                {appStatus.hasAndroidApk
+                                  ? `APK${appStatus.appVersionName ? ` v${appStatus.appVersionName}` : ''}`
+                                  : appStatus.hasPwa
+                                    ? 'PWA App'
+                                    : 'Web'}
+                              </span>
+                            )}
                             <div className="flex flex-col items-end">
                               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                                 <Clock className="w-3 h-3 text-slate-400 shrink-0" />
@@ -2132,6 +2365,178 @@ export const AdminPanel: React.FC = () => {
                           : presenceFilter === 'offline'
                             ? 'No offline users match your filter.'
                             : 'No users found.'}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* App Downloads & Installed Platform Users */}
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 overflow-hidden">
+                  <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800 mb-3">
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                          <Smartphone className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span>App Users &amp; Platform Breakdown</span>
+                        </h3>
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-900/50 tabular-nums">
+                          {platformBreakdown.appInstalled.length} installed
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums">
+                        <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200/70 dark:border-blue-900/50">
+                          {platformBreakdown.androidApk.length} Android APK
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-900/50">
+                          {platformBreakdown.pwa.length} PWA App
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-900/50">
+                          {platformBreakdown.apkDownloadedOnly.length} APK Downloaded
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                          {platformBreakdown.webOnly.length} Web Only
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={appUsersSearch}
+                          onChange={(e) => setAppUsersSearch(e.target.value)}
+                          placeholder="Search user or version..."
+                          className="pl-8 pr-3 py-1.5 text-xs rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 w-44 sm:w-52"
+                        />
+                      </div>
+
+                      <div className="inline-flex flex-wrap items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        {([
+                          { id: 'app_installed', label: 'App Installed' },
+                          { id: 'android_apk', label: 'Android APK' },
+                          { id: 'pwa', label: 'PWA' },
+                          { id: 'apk_downloaded', label: 'Downloaded APK' },
+                          { id: 'web_only', label: 'Web Only' },
+                        ] as const).map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setAppUsersFilter(tab.id)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                              appUsersFilter === tab.id
+                                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
+                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="max-h-[380px] overflow-y-auto pr-1 space-y-1.5">
+                    {filteredAppPlatformUsers.map((u) => {
+                      const status = getUserAppStatus(u);
+                      const isOnlineNow = isUserCurrentlyOnline(u.isOnline, u.lastSeen);
+                      const lastAppActivity = u.lastAppSeenAt || u.apkDownloadedAt || u.lastSeen;
+                      const relAppActivity = lastAppActivity ? formatTimeAgo(lastAppActivity) : '';
+                      const deviceLabel =
+                        status.deviceType === 'android'
+                          ? 'Android'
+                          : status.deviceType === 'ios'
+                            ? 'iOS'
+                            : status.deviceType === 'desktop'
+                              ? 'Desktop'
+                              : '';
+
+                      return (
+                        <div
+                          key={u.uid}
+                          onClick={() => navigate('creator', u.username)}
+                          className="py-2.5 px-3 flex items-center justify-between gap-3 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-900/60 border border-slate-100 dark:border-slate-800/80 transition-colors cursor-pointer group"
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div className="relative shrink-0">
+                              <div className="w-9 h-9 rounded-full bg-slate-800 dark:bg-slate-700 text-white flex items-center justify-center font-semibold text-xs overflow-hidden">
+                                {u.photoURL ? (
+                                  <img src={u.photoURL} alt={u.displayName || u.username} className="w-full h-full object-cover" />
+                                ) : (
+                                  getInitials(u.displayName || u.username || 'U')
+                                )}
+                              </div>
+                              <span
+                                title={isOnlineNow ? 'Online' : 'Offline'}
+                                className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-[#111318] ${
+                                  isOnlineNow ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600'
+                                }`}
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                  {u.displayName || u.username || 'Unnamed User'}
+                                </p>
+                                {isUserVerified(u) && (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                @{u.username}
+                                {deviceLabel ? ` · ${deviceLabel}` : ''}
+                                {status.currentPlatform === 'web' && status.hasInstalledApp ? ' · Currently on Web' : ''}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0 text-right">
+                            <div className="flex flex-col items-end gap-0.5">
+                              {status.hasAndroidApk ? (
+                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-900/50 tabular-nums">
+                                  <Smartphone className="w-3 h-3 shrink-0" />
+                                  Android APK{status.appVersionName ? ` v${status.appVersionName}` : ''}
+                                </span>
+                              ) : status.hasPwa ? (
+                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-900/50">
+                                  <Smartphone className="w-3 h-3 shrink-0" />
+                                  PWA App
+                                </span>
+                              ) : status.hasApkDownloadClick ? (
+                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-900/50">
+                                  <Download className="w-3 h-3 shrink-0" />
+                                  APK Downloaded
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                  <Globe className="w-3 h-3 shrink-0" />
+                                  Web Browser
+                                </span>
+                              )}
+
+                              {relAppActivity && (
+                                <span className="text-[10px] text-slate-400 dark:text-slate-500 pr-0.5 tabular-nums">
+                                  {status.hasInstalledApp ? `App active ${relAppActivity}` : status.hasApkDownloadClick ? `Downloaded ${relAppActivity}` : `Seen ${relAppActivity}`}
+                                </span>
+                              )}
+                            </div>
+                            <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-white" />
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {filteredAppPlatformUsers.length === 0 && (
+                      <div className="py-10 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
+                        {appUsersFilter === 'app_installed'
+                          ? 'No users detected on the installed Android APK or PWA yet. Users appear automatically as soon as they open the app.'
+                          : appUsersFilter === 'android_apk'
+                            ? 'No Android APK sessions recorded yet.'
+                            : appUsersFilter === 'pwa'
+                              ? 'No installed PWA sessions recorded yet.'
+                              : appUsersFilter === 'apk_downloaded'
+                                ? 'No pending APK download clicks.'
+                                : 'No web-only users match your filter.'}
                       </div>
                     )}
                   </div>
@@ -3034,7 +3439,7 @@ export const AdminPanel: React.FC = () => {
                                       </span>
                                       <button
                                         onClick={() => {
-                                          navigator.clipboard.writeText(req.upiId);
+                                          void safeCopyToClipboard(req.upiId);
                                           addToast(`Copied UPI ID: ${req.upiId}`, 'info');
                                         }}
                                         className="text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer p-0.5"
@@ -5300,6 +5705,345 @@ export const AdminPanel: React.FC = () => {
               </div>
             )}
 
+            {/* SECTION: MONETIZATION REVIEW QUEUE */}
+            {activeSection === 'monetization_requests' && (() => {
+              const pendingCount = monetizationRequests.filter(r => r.status === 'pending').length;
+              const approvedCount = monetizationRequests.filter(r => r.status === 'approved').length;
+              const rejectedCount = monetizationRequests.filter(r => r.status === 'rejected').length;
+
+              const filteredMonetization = monetizationRequests.filter((req) => {
+                if (monetizationFilter !== 'all' && req.status !== monetizationFilter) return false;
+                if (monetizationSearch.trim()) {
+                  const q = monetizationSearch.toLowerCase();
+                  return Boolean(
+                    req.displayName?.toLowerCase().includes(q) ||
+                    req.username?.toLowerCase().includes(q) ||
+                    req.userEmail?.toLowerCase().includes(q) ||
+                    req.selectedPath?.toLowerCase().includes(q)
+                  );
+                }
+                return true;
+              });
+
+              return (
+                <div className="space-y-6">
+                  {/* Stats Counter Bar */}
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-medium uppercase text-slate-400">Total Applications</p>
+                      <p className="text-2xl font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">
+                        {monetizationRequests.length}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">Submitted for review</p>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-medium uppercase text-amber-600 dark:text-amber-400">Pending Review</p>
+                      <p className="text-2xl font-semibold text-amber-600 dark:text-amber-400 mt-1 tabular-nums">
+                        {pendingCount}
+                      </p>
+                      <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">Awaiting Admin Approval</p>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-medium uppercase text-emerald-600 dark:text-emerald-400">Approved Partners</p>
+                      <p className="text-2xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
+                        {approvedCount}
+                      </p>
+                      <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-1">Paid Videos & Clips Unlocked</p>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
+                      <p className="text-[11px] font-medium uppercase text-rose-600 dark:text-rose-400">Rejected</p>
+                      <p className="text-2xl font-semibold text-rose-600 dark:text-rose-400 mt-1 tabular-nums">
+                        {rejectedCount}
+                      </p>
+                      <p className="text-xs text-rose-600 dark:text-rose-400 mt-1">Declined or Paused</p>
+                    </div>
+                  </div>
+
+                  {/* Filter & Search Bar */}
+                  <div className="p-3.5 bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col md:flex-row items-center justify-between gap-3">
+                    <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg overflow-x-auto w-full md:w-auto scrollbar-none">
+                      {(['all', 'pending', 'approved', 'rejected'] as const).map((filter) => {
+                        const count =
+                          filter === 'all'
+                            ? monetizationRequests.length
+                            : filter === 'pending'
+                            ? pendingCount
+                            : filter === 'approved'
+                            ? approvedCount
+                            : rejectedCount;
+                        return (
+                          <button
+                            key={filter}
+                            type="button"
+                            onClick={() => setMonetizationFilter(filter)}
+                            className={`px-3 py-1.5 rounded-md text-xs font-medium capitalize transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                              monetizationFilter === filter
+                                ? 'bg-white dark:bg-[#111318] text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            <span>{filter}</span>
+                            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                              {count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="relative w-full md:w-72">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={monetizationSearch}
+                        onChange={(e) => setMonetizationSearch(e.target.value)}
+                        placeholder="Search creator, handle, or email..."
+                        className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Requests List */}
+                  {filteredMonetization.length === 0 ? (
+                    <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-12 text-center space-y-2">
+                      <DollarSign className="w-10 h-10 text-slate-300 dark:text-slate-700 mx-auto" />
+                      <h4 className="text-sm font-semibold text-slate-700 dark:text-slate-300">No Monetization Requests Found</h4>
+                      <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                        {monetizationFilter === 'pending'
+                          ? 'No pending creator monetization requests in queue.'
+                          : 'No applications match your current search or filter query.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {filteredMonetization.map((req) => {
+                        const isProcessing = isProcessingMonetizationId === req.id;
+                        const targetUser = users.find((u) => u.uid === req.userId);
+                        const liveVerified = targetUser ? isUserVerified(targetUser) : req.isAccountVerifiedSnapshot;
+                        const creatorVideos = videos.filter((v) => v.creatorId === req.userId);
+                        const creatorVideoIds = new Set(creatorVideos.map((v) => v.videoId));
+                        const liveRemovedCount = creatorVideos.filter((v) => v.status === 'removed').length;
+                        const creatorReportsCount = reports.filter(
+                          (rep) =>
+                            rep.targetId === req.userId ||
+                            rep.targetCreatorId === req.userId ||
+                            (rep.targetType === 'video' && creatorVideoIds.has(rep.targetId))
+                        ).length;
+
+                        const audit = req.auditSummary;
+                        const suspiciousHrs = audit ? (audit.suspiciousWatchSeconds12m / 3600).toFixed(2) : '0.00';
+                        const hasFraudAlert = Boolean(
+                          audit &&
+                            (audit.suspiciousWatchSeconds12m > 0 ||
+                              audit.flaggedAccountsCount > 0 ||
+                              (audit.anomalyFlags && audit.anomalyFlags.length > 0))
+                        );
+
+                        return (
+                          <div
+                            key={req.id}
+                            className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors space-y-4"
+                          >
+                            {/* Card Header */}
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/70 dark:border-slate-800">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden">
+                                  {req.userPhotoURL ? (
+                                    <img src={req.userPhotoURL} alt={req.displayName} className="w-full h-full object-cover" />
+                                  ) : (
+                                    getInitials(req.displayName || req.username)
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                      {req.displayName || req.username}
+                                    </h4>
+                                    {liveVerified && (
+                                      <span title="Verified Account">
+                                        <CheckCircle2 className="w-4 h-4 text-sky-500 shrink-0" />
+                                      </span>
+                                    )}
+                                    <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold uppercase text-slate-600 dark:text-slate-400">
+                                      {req.selectedPath === 'clips_views_90d' ? 'Path 2: Clips (90d)' : 'Path 1: Watch Hours (12m)'}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-slate-500 flex items-center gap-2 mt-0.5 flex-wrap">
+                                    <span>@{req.username}</span>
+                                    <span>•</span>
+                                    <span>{req.userEmail || targetUser?.email || 'No email'}</span>
+                                    <span>•</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedStudioUserId(req.userId);
+                                        setActiveSection('user_studio');
+                                      }}
+                                      className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-medium"
+                                    >
+                                      Inspect Studio
+                                    </button>
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+                                {req.status === 'pending' ? (
+                                  <span className="px-2.5 py-1 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-amber-700 dark:text-amber-300 font-semibold text-[11px] flex items-center gap-1.5">
+                                    <Clock className="w-3.5 h-3.5" />
+                                    <span>Pending Review</span>
+                                  </span>
+                                ) : req.status === 'approved' ? (
+                                  <span className="px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300 font-semibold text-[11px] flex items-center gap-1.5">
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Approved Partner</span>
+                                  </span>
+                                ) : (
+                                  <span className="px-2.5 py-1 rounded-md bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-400 font-semibold text-[11px] flex items-center gap-1.5">
+                                    <XCircle className="w-3.5 h-3.5" />
+                                    <span>Rejected</span>
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Eligibility & Policy Audit Grid */}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-slate-50 dark:bg-slate-900/50 p-4 rounded-lg border border-slate-200/70 dark:border-slate-800">
+                              <div>
+                                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Followers (Min 500)</p>
+                                <p className="font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">
+                                  {(targetUser?.followersCount ?? req.followersSnapshot).toLocaleString()}
+                                </p>
+                              </div>
+
+                              <div>
+                                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Valid Watch Hours (12m)</p>
+                                <p className="font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">
+                                  {req.validWatchHoursSnapshot.toLocaleString(undefined, { maximumFractionDigits: 2 })} hrs
+                                </p>
+                              </div>
+
+                              <div>
+                                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Valid Clips Views (90d)</p>
+                                <p className="font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">
+                                  {req.validClipsViewsSnapshot.toLocaleString()}
+                                </p>
+                              </div>
+
+                              <div>
+                                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Policy & Verification</p>
+                                <p className="font-semibold mt-1 tabular-nums text-slate-800 dark:text-slate-200">
+                                  {liveVerified ? 'Verified' : 'Unverified'} · {liveRemovedCount} removed · {creatorReportsCount} reports
+                                </p>
+                              </div>
+                            </div>
+
+                            {/* Admin-Only Watch-Time Fraud Audit Box */}
+                            {hasFraudAlert && audit && (
+                              <div className="p-3.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs space-y-1">
+                                <div className="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
+                                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                                  <span>Admin Anti-Fraud Watch-Time Audit</span>
+                                </div>
+                                <p className="text-amber-800 dark:text-amber-200 tabular-nums">
+                                  Excluded suspicious watch time: <strong>{suspiciousHrs} hrs</strong> across{' '}
+                                  <strong>{audit.flaggedAccountsCount}</strong> flagged account(s) (hidden from creator progress).
+                                </p>
+                                {audit.anomalyFlags.length > 0 && (
+                                  <p className="text-[11px] font-mono text-amber-700 dark:text-amber-300">
+                                    Flags: {audit.anomalyFlags.join(', ')}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+
+                            {req.creatorNotes && (
+                              <div className="text-xs bg-white dark:bg-[#0f1115] p-3 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300">
+                                <span className="font-semibold text-slate-900 dark:text-white">Creator Note: </span>
+                                "{req.creatorNotes}"
+                              </div>
+                            )}
+
+                            {req.status === 'rejected' && req.rejectionReason && (
+                              <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-400 text-xs">
+                                <span className="font-semibold">Rejection Reason: </span>
+                                <span>"{req.rejectionReason}"</span>
+                              </div>
+                            )}
+
+                            {/* Footer & Actions */}
+                            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-1">
+                              <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+                                Submitted: {new Date(req.submittedAt).toLocaleString()}
+                                {req.reviewedAt && (
+                                  <span className="ml-2">• Reviewed: {new Date(req.reviewedAt).toLocaleDateString()}</span>
+                                )}
+                              </p>
+
+                              <div className="flex items-center gap-2 self-end sm:self-center">
+                                {req.status === 'pending' && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={isProcessing}
+                                      onClick={() => handleOpenRejectMonetizationModal(req)}
+                                      className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/30 dark:hover:bg-rose-950/60 dark:text-rose-400 font-medium text-xs rounded-lg border border-rose-200 dark:border-rose-900 flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                                    >
+                                      <XCircle className="w-3.5 h-3.5" />
+                                      <span>Reject</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      disabled={isProcessing}
+                                      onClick={() => handleApproveMonetization(req)}
+                                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                                    >
+                                      {isProcessing ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      ) : (
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                      )}
+                                      <span>Approve Monetization</span>
+                                    </button>
+                                  </>
+                                )}
+
+                                {req.status === 'approved' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRevokeMonetization(req.userId, req.id)}
+                                    className="px-3.5 py-2 bg-slate-100 hover:bg-rose-50 hover:text-rose-600 dark:bg-slate-800 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 text-slate-600 dark:text-slate-300 font-medium text-xs rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    Pause Monetization
+                                  </button>
+                                )}
+
+                                {req.status === 'rejected' && (
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing}
+                                    onClick={() => handleApproveMonetization(req)}
+                                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                                  >
+                                    {isProcessing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                    <span>Re-approve Monetization</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* SECTION: VERIFICATION REQUESTS */}
             {activeSection === 'verification_requests' && (() => {
               const pendingCount = verificationRequests.filter(r => r.status === 'pending').length;
@@ -6100,7 +6844,7 @@ export const AdminPanel: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        navigator.clipboard.writeText(payoutModalState.request!.upiId);
+                        void safeCopyToClipboard(payoutModalState.request!.upiId);
                         addToast(`Copied UPI ID: ${payoutModalState.request!.upiId}`, 'info');
                       }}
                       className="px-2.5 py-1.5 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-600 dark:text-blue-400 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
@@ -6261,6 +7005,99 @@ export const AdminPanel: React.FC = () => {
                   className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-medium text-xs rounded-lg cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isProcessingVerificationId === rejectModalRequest.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <XCircle className="w-3.5 h-3.5" />
+                  )}
+                  <span>Confirm Rejection</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* REJECT MONETIZATION MODAL */}
+        {rejectMonetizationRequest && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl max-w-lg w-full p-6 shadow-lg space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200/70 dark:border-rose-900 flex items-center justify-center">
+                    <XCircle className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Reject Monetization Application
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Explain what the creator needs to fix before re-applying.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRejectMonetizationRequest(null)}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-200 dark:border-slate-800 space-y-1 text-xs">
+                <p className="font-semibold text-slate-900 dark:text-white">
+                  Creator: {rejectMonetizationRequest.displayName} (@{rejectMonetizationRequest.username})
+                </p>
+                <p className="text-slate-500 tabular-nums">
+                  Followers: {rejectMonetizationRequest.followersSnapshot.toLocaleString()} · Watch Hours: {rejectMonetizationRequest.validWatchHoursSnapshot}h · Clips Views: {rejectMonetizationRequest.validClipsViewsSnapshot.toLocaleString()}
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Reason for Rejection *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={rejectMonetizationReason}
+                  onChange={(e) => setRejectMonetizationReason(e.target.value)}
+                  placeholder="Specify why the application was declined..."
+                  className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
+                />
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {[
+                    'Watch-time or view manipulation anomaly detected',
+                    'Reused or non-original content detected',
+                    'Insufficient valid watch hours or Clips views',
+                    'Active Community Guidelines policy issue',
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setRejectMonetizationReason(preset)}
+                      className="text-[11px] font-medium px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md text-slate-600 dark:text-slate-300 cursor-pointer"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setRejectMonetizationRequest(null)}
+                  className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-medium text-xs rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isProcessingMonetizationId === rejectMonetizationRequest.id || !rejectMonetizationReason.trim()}
+                  onClick={handleConfirmRejectMonetization}
+                  className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-medium text-xs rounded-lg cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                >
+                  {isProcessingMonetizationId === rejectMonetizationRequest.id ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <XCircle className="w-3.5 h-3.5" />

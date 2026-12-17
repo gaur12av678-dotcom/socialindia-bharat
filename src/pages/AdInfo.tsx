@@ -5,6 +5,7 @@ import { adService } from '../services/adService';
 import { videoService } from '../services/videoService';
 import { AdCampaign, Video } from '../types';
 import { SITE_URL, applySeoMetadata } from '../utils/seo';
+import { safeCopyToClipboard } from '../utils/safeStorage';
 import { 
   ArrowLeft, 
   ExternalLink, 
@@ -322,7 +323,7 @@ export const AdInfoPage: React.FC = () => {
             </span>
             <button
               onClick={() => {
-                navigator.clipboard.writeText(window.location.href);
+                void safeCopyToClipboard(window.location.href);
                 addToast('Campaign link copied to clipboard!', 'success');
               }}
               className="p-2.5 bg-white dark:bg-[#1A1F2C] hover:bg-slate-200 dark:hover:bg-[#252C3D] text-slate-600 dark:text-slate-300 rounded-2xl transition-all cursor-pointer border border-slate-200/80 dark:border-slate-800"

@@ -19,6 +19,7 @@ import { userService } from '../services/userService';
 import { UserAvatar } from './UserAvatar';
 import { isUserVerified } from '../utils/userUtils';
 import { getAndroidBridge, isAndroidApkWebView } from '../utils/mediaDownloadShare';
+import { safeCopyToClipboard } from '../utils/safeStorage';
 import { 
   Play, 
   PlayCircle,
@@ -89,6 +90,11 @@ declare global {
     onYouTubeIframeAPIReady: () => void;
   }
 }
+
+const isDocumentBackgrounded = (): boolean => {
+  if (typeof document === 'undefined') return false;
+  return Boolean(document.hidden || document.visibilityState === 'hidden');
+};
 
 const teardownMediaElement = (el: HTMLMediaElement | null, unloadSrc: boolean) => {
   if (!el) return;
@@ -575,38 +581,78 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   }, [clearYtAutoplayWatchdog]);
 
   useEffect(() => {
-    const handleGlobalStop = () => {
+    const handleGlobalStop = (unload = false) => {
       isUserPausedRef.current = true;
+      preRollPendingRef.current = false;
+      activeAdRef.current = null;
+      setIsPreRollPending(false);
+      setActivePlayerAd(null);
       setIsPlaying(false);
-      stopAllPlayerMedia(false);
+      setIsBuffering(false);
+      clearBufferingTimer();
+      if (autoRetryTimerRef.current) {
+        clearTimeout(autoRetryTimerRef.current);
+        autoRetryTimerRef.current = null;
+      }
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      if (singleClickTimeoutRef.current) {
+        clearTimeout(singleClickTimeoutRef.current);
+        singleClickTimeoutRef.current = null;
+      }
+      stopAllPlayerMedia(unload);
     };
+    const onStopEvent = () => handleGlobalStop(false);
+    const onPageHide = () => handleGlobalStop(true);
     const handleVisibilityChange = () => {
-      if (document.hidden) {
-        adVideoRef.current?.pause();
-        stopAllPlayerMedia(false);
+      if (isDocumentBackgrounded()) {
+        handleGlobalStop(false);
       }
     };
-    window.addEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
-    window.addEventListener('pagehide', handleGlobalStop);
+    window.addEventListener(STOP_ALL_MEDIA_EVENT, onStopEvent);
+    window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('freeze', onStopEvent);
     return () => {
-      window.removeEventListener(STOP_ALL_MEDIA_EVENT, handleGlobalStop);
-      window.removeEventListener('pagehide', handleGlobalStop);
+      window.removeEventListener(STOP_ALL_MEDIA_EVENT, onStopEvent);
+      window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('freeze', onStopEvent);
     };
-  }, [stopAllPlayerMedia]);
+  }, [stopAllPlayerMedia, clearBufferingTimer]);
 
   // Only tear down all player media on component unmount; individual <video> swaps are
   // cleaned up via attachVideoRef's per-element ref cleanup so a URL transition never wipes the new <video>.
   useEffect(() => {
     return () => {
+      isMountedRef.current = false;
+      clearBufferingTimer();
+      clearYtAutoplayWatchdog();
       if (autoRetryTimerRef.current) {
         clearTimeout(autoRetryTimerRef.current);
         autoRetryTimerRef.current = null;
       }
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      if (singleClickTimeoutRef.current) {
+        clearTimeout(singleClickTimeoutRef.current);
+        singleClickTimeoutRef.current = null;
+      }
+      if (doubleTapFeedbackTimeoutRef.current) {
+        clearTimeout(doubleTapFeedbackTimeoutRef.current);
+        doubleTapFeedbackTimeoutRef.current = null;
+      }
+      if (unlockPillTimerRef.current) {
+        clearTimeout(unlockPillTimerRef.current);
+        unlockPillTimerRef.current = null;
+      }
       stopAllPlayerMedia(true);
     };
-  }, [stopAllPlayerMedia]);
+  }, [stopAllPlayerMedia, clearBufferingTimer, clearYtAutoplayWatchdog]);
 
   // Dynamic Live Stream Status (auto-detects when stream ends on YouTube)
   const [isLiveStream, setIsLiveStream] = useState<boolean>(() =>
@@ -816,7 +862,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   }, [seekTrigger, seekToTime, seekToGlobalTime]);
 
   const startYouTubePlaybackWithFallback = React.useCallback((player: any, isRetryMuted = false) => {
-    if (!player || !isMountedRef.current || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
+    if (!player || !isMountedRef.current || isDocumentBackgrounded() || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
       return;
     }
     clearYtAutoplayWatchdog();
@@ -840,6 +886,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     ytAutoplayWatchdogRef.current = setTimeout(() => {
       if (
         !isMountedRef.current ||
+        isDocumentBackgrounded() ||
         isUserPausedRef.current ||
         activeAdRef.current ||
         preRollPendingRef.current ||
@@ -860,6 +907,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         ytAutoplayWatchdogRef.current = setTimeout(() => {
           if (
             !isMountedRef.current ||
+            isDocumentBackgrounded() ||
             isUserPausedRef.current ||
             activeAdRef.current ||
             preRollPendingRef.current ||
@@ -910,7 +958,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   // Direct HTML5 startup stall-recovery watchdog (prevents infinite spinning circle on slow/hanging streams)
   const attemptDirectPlay = React.useCallback(() => {
     const vid = videoRef.current;
-    if (!vid || !isMountedRef.current || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) return;
+    if (!vid || !isMountedRef.current || isDocumentBackgrounded() || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) return;
     const muted = isMutedRef.current;
     const vol = muted ? 0 : Math.max(0.05, volumeRef.current || 1);
     vid.muted = muted;
@@ -921,7 +969,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     if (playPromise !== undefined) {
       playPromise
         .then(() => {
-          if (!isMountedRef.current || isUserPausedRef.current || activeAdRef.current || videoRef.current !== vid) {
+          if (!isMountedRef.current || isDocumentBackgrounded() || isUserPausedRef.current || activeAdRef.current || videoRef.current !== vid) {
             teardownMediaElement(vid, videoRef.current !== vid);
             return;
           }
@@ -932,7 +980,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           setIsPlaying(true);
         })
         .catch(() => {
-          if (!isMountedRef.current || isUserPausedRef.current || activeAdRef.current || videoRef.current !== vid) {
+          if (!isMountedRef.current || isDocumentBackgrounded() || isUserPausedRef.current || activeAdRef.current || videoRef.current !== vid) {
             teardownMediaElement(vid, videoRef.current !== vid);
             return;
           }
@@ -944,7 +992,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           setAutoMutedByPolicy(true);
           vid.play()
             .then(() => {
-              if (!isMountedRef.current || isUserPausedRef.current || activeAdRef.current || videoRef.current !== vid) {
+              if (!isMountedRef.current || isDocumentBackgrounded() || isUserPausedRef.current || activeAdRef.current || videoRef.current !== vid) {
                 teardownMediaElement(vid, videoRef.current !== vid);
                 return;
               }
@@ -1104,7 +1152,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     const shareUrl = video.isShort
       ? `${window.location.origin}/#/clips/${video.videoId}`
       : window.location.href;
-    navigator.clipboard.writeText(shareUrl);
+    void safeCopyToClipboard(shareUrl);
     setLinkCopied(true);
     setTimeout(() => setLinkCopied(false), 2200);
   };
@@ -1350,13 +1398,16 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         preRollPendingRef.current = false;
         setIsPreRollPending(false);
         if (!ad) {
-          if (!isUserPausedRef.current && !activeAdRef.current) {
+          if (!isDocumentBackgrounded() && !isUserPausedRef.current && !activeAdRef.current) {
             if (parsedMedia.type === 'youtube' && ytPlayerRef.current) {
               startYouTubePlaybackWithFallback(ytPlayerRef.current);
             } else if (videoRef.current) {
               attemptDirectPlay();
             }
           }
+          return;
+        }
+        if (isDocumentBackgrounded() || isUserPausedRef.current) {
           return;
         }
         activeAdRef.current = ad;
@@ -1382,7 +1433,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         completed = true;
         preRollPendingRef.current = false;
         setIsPreRollPending(false);
-        if (!isUserPausedRef.current && !activeAdRef.current) {
+        if (!isDocumentBackgrounded() && !isUserPausedRef.current && !activeAdRef.current) {
           if (parsedMedia.type === 'youtube' && ytPlayerRef.current) {
             startYouTubePlaybackWithFallback(ytPlayerRef.current);
           } else if (videoRef.current) {
@@ -1486,7 +1537,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     setAdElapsedSeconds(0);
 
     // Resume main video playback cleanly after ad finishes or is skipped
-    if (!isUserPausedRef.current) {
+    if (isMountedRef.current && !isDocumentBackgrounded() && !isUserPausedRef.current) {
       if (parsedMedia.type === 'youtube' && ytPlayerRef.current) {
         startYouTubePlaybackWithFallback(ytPlayerRef.current);
       } else if (videoRef.current) {
@@ -1613,7 +1664,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
               } catch (_) {}
             }
 
-            if (isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
+            if (isDocumentBackgrounded() || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
               try {
                 event.target.pauseVideo();
                 ytAmbientPlayerRef.current?.pauseVideo();
@@ -1637,8 +1688,9 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             }
             if (event.data === 1) { // PLAYING
               clearYtAutoplayWatchdog();
-              if (isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
+              if (isDocumentBackgrounded() || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
                 try {
+                  event.target.mute?.();
                   event.target.pauseVideo();
                   ytAmbientPlayerRef.current?.pauseVideo();
                 } catch (_) {}
@@ -2677,14 +2729,20 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
               key={activePlayerAd.id}
               ref={attachAdVideoRef}
               src={activePlayerAd.mediaUrl}
-              autoPlay
+              autoPlay={!isDocumentBackgrounded()}
               muted={adMuted}
               playsInline
               onLoadedMetadata={(e) => {
                 const dur = e.currentTarget.duration;
                 if (Number.isFinite(dur) && dur > 0) setAdMediaDuration(dur);
               }}
-              onPlay={() => setAdMuted(Boolean(adVideoRef.current?.muted))}
+              onPlay={(e) => {
+                if (!isMountedRef.current || isDocumentBackgrounded() || isUserPausedRef.current) {
+                  teardownMediaElement(e.currentTarget, false);
+                  return;
+                }
+                setAdMuted(Boolean(adVideoRef.current?.muted));
+              }}
               onError={() => finishActiveAd()}
               onEnded={() => finishActiveAd()}
               className="w-full h-full object-contain bg-black"
@@ -2954,7 +3012,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 setIsMediaReady(true);
                 setIsBuffering(false);
                 setMediaError(null);
-                if (!hasStartedInitialAutoplayRef.current && !isUserPausedRef.current && !pendingPartSeekRef.current && !activeAdRef.current && !preRollPendingRef.current) {
+                if (!hasStartedInitialAutoplayRef.current && !isDocumentBackgrounded() && !isUserPausedRef.current && !pendingPartSeekRef.current && !activeAdRef.current && !preRollPendingRef.current) {
                   attemptDirectPlay();
                 }
               }}
@@ -3019,7 +3077,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 );
               }}
               onPlay={() => {
-                if (!isMountedRef.current || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
+                if (!isMountedRef.current || isDocumentBackgrounded() || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
                   videoRef.current?.pause();
                   ambientVideoRef.current?.pause();
                   return;
@@ -3039,7 +3097,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 ambientVideoRef.current?.pause();
               }}
               onPlaying={() => {
-                if (!isMountedRef.current || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
+                if (!isMountedRef.current || isDocumentBackgrounded() || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
                   videoRef.current?.pause();
                   ambientVideoRef.current?.pause();
                   return;
@@ -3112,7 +3170,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                     seekToGlobalTime(seekToTime, false);
                     setShowResumeBadge(true);
                   }
-                  if (!hasStartedInitialAutoplayRef.current && !isUserPausedRef.current && isMountedRef.current && !activeAdRef.current && !preRollPendingRef.current) {
+                  if (!hasStartedInitialAutoplayRef.current && !isDocumentBackgrounded() && !isUserPausedRef.current && isMountedRef.current && !activeAdRef.current && !preRollPendingRef.current) {
                     attemptDirectPlay();
                   }
                 }

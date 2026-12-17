@@ -5,6 +5,15 @@ import { compressAvatar, compressBanner } from '../utils/imageUtils';
 import { parseDateMs } from '../utils/videoUtils';
 import { isOfficialSocialIndiaAccount, isUserVerified } from '../utils/userUtils';
 import { sealLocalJson, unsealLocalJson } from '../utils/messageCrypto';
+import { detectClientPlatform } from '../utils/clientPlatform';
+import {
+  safeLocalGet,
+  safeLocalSet,
+  safeLocalRemove,
+  safeSessionGet,
+  safeSessionSet,
+  safeSessionRemove,
+} from '../utils/safeStorage';
 
 // Ultra-fast in-memory and session caches for YouTube-like instant profile & subscriber rendering
 const userProfileMemoryCache = new Map<string, { data: User; timestamp: number }>();
@@ -50,14 +59,12 @@ function sanitizeProfileForStorage(profile: User): User {
 function readUsersDirectory(): Record<string, any> | null {
   if (usersDirectoryMemoryCache) return usersDirectoryMemoryCache;
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const dirRaw = localStorage.getItem('si_users_directory');
-      if (dirRaw) {
-        const parsed = unsealLocalJson<Record<string, any>>('users_directory', dirRaw);
-        if (parsed && typeof parsed === 'object') {
-          usersDirectoryMemoryCache = parsed;
-          return usersDirectoryMemoryCache;
-        }
+    const dirRaw = safeLocalGet('si_users_directory');
+    if (dirRaw) {
+      const parsed = unsealLocalJson<Record<string, any>>('users_directory', dirRaw);
+      if (parsed && typeof parsed === 'object') {
+        usersDirectoryMemoryCache = parsed;
+        return usersDirectoryMemoryCache;
       }
     }
   } catch (_) {}
@@ -75,7 +82,7 @@ function scheduleDirectoryFlush() {
     if (!pendingDirectoryDirty || !usersDirectoryMemoryCache) return;
     pendingDirectoryDirty = false;
     try {
-      window.localStorage?.setItem('si_users_directory', sealLocalJson('users_directory', usersDirectoryMemoryCache));
+      safeLocalSet('si_users_directory', sealLocalJson('users_directory', usersDirectoryMemoryCache));
     } catch (_) {}
   }, 400);
 }
@@ -105,7 +112,10 @@ function saveToLocalUserCache(user: Partial<User> & { uid: string }, memoryOnly:
     nextFollowing === (existingMem.followingCount ?? 0) &&
     nextVideos === (existingMem.videosCount ?? 0) &&
     (user.role === undefined || user.role === existingMem.role) &&
-    (user.onboardingCompleted === undefined || user.onboardingCompleted === existingMem.onboardingCompleted)
+    (user.onboardingCompleted === undefined || user.onboardingCompleted === existingMem.onboardingCompleted) &&
+    (user.lastClientPlatform === undefined || user.lastClientPlatform === existingMem.lastClientPlatform) &&
+    (user.hasInstalledApp === undefined || user.hasInstalledApp === existingMem.hasInstalledApp) &&
+    (user.apkDownloadedAt === undefined || user.apkDownloadedAt === existingMem.apkDownloadedAt)
   ) {
     userProfileMemoryCache.set(user.uid, { data: existingMem, timestamp: Date.now() });
     return;
@@ -122,10 +132,8 @@ function saveToLocalUserCache(user: Partial<User> & { uid: string }, memoryOnly:
   if (existing?.username && existing.username.trim().toLowerCase() !== merged.username?.trim().toLowerCase()) {
     const oldUsername = existing.username.trim().toLowerCase();
     usernameToUidMap.delete(oldUsername);
-    try {
-      localStorage.removeItem(`si_un_${oldUsername}`);
-      sessionStorage.removeItem(`si_un_${oldUsername}`);
-    } catch {}
+    safeLocalRemove(`si_un_${oldUsername}`);
+    safeSessionRemove(`si_un_${oldUsername}`);
   }
 
   userProfileMemoryCache.set(user.uid, { data: merged, timestamp: Date.now() });
@@ -138,32 +146,28 @@ function saveToLocalUserCache(user: Partial<User> & { uid: string }, memoryOnly:
   try {
     const safeForStorage = sanitizeProfileForStorage(merged);
     const serialized = sealLocalJson(`user_profile_${user.uid}`, safeForStorage);
-    if (window.localStorage) {
-      localStorage.setItem(`si_u_${user.uid}`, serialized);
-      if (merged.username) {
-        localStorage.setItem(`si_un_${merged.username.trim().toLowerCase()}`, user.uid);
-      }
-      const dir = usersDirectoryMemoryCache || { ...(readUsersDirectory() || {}) };
-      dir[user.uid] = {
-        displayName: merged.displayName || merged.username || 'User',
-        username: merged.username || '',
-        photoURL: merged.photoURL || '',
-        followersCount: merged.followersCount || 0,
-        country: merged.country || 'Not selected',
-        isVerified: isUserVerified(merged)
-      };
-      const keys = Object.keys(dir);
-      if (keys.length > 250) {
-        delete dir[keys[0]];
-      }
-      usersDirectoryMemoryCache = dir;
-      scheduleDirectoryFlush();
-    } else if (window.sessionStorage) {
-      sessionStorage.setItem(`si_u_${user.uid}`, serialized);
-      if (merged.username) {
-        sessionStorage.setItem(`si_un_${merged.username.trim().toLowerCase()}`, user.uid);
-      }
+    safeLocalSet(`si_u_${user.uid}`, serialized);
+    safeSessionSet(`si_u_${user.uid}`, serialized);
+    if (merged.username) {
+      const lowerUser = merged.username.trim().toLowerCase();
+      safeLocalSet(`si_un_${lowerUser}`, user.uid);
+      safeSessionSet(`si_un_${lowerUser}`, user.uid);
     }
+    const dir = usersDirectoryMemoryCache || { ...(readUsersDirectory() || {}) };
+    dir[user.uid] = {
+      displayName: merged.displayName || merged.username || 'User',
+      username: merged.username || '',
+      photoURL: merged.photoURL || '',
+      followersCount: merged.followersCount || 0,
+      country: merged.country || 'Not selected',
+      isVerified: isUserVerified(merged)
+    };
+    const keys = Object.keys(dir);
+    if (keys.length > 250) {
+      delete dir[keys[0]];
+    }
+    usersDirectoryMemoryCache = dir;
+    scheduleDirectoryFlush();
   } catch (_) {}
 }
 
@@ -173,10 +177,7 @@ function getFromLocalUserCache(uid: string): User | null {
   if (mem) return mem.data;
   try {
     if (typeof window !== 'undefined') {
-      let raw = window.localStorage ? localStorage.getItem(`si_u_${uid}`) : null;
-      if (!raw && window.sessionStorage) {
-        raw = sessionStorage.getItem(`si_u_${uid}`);
-      }
+      const raw = safeLocalGet(`si_u_${uid}`) || safeSessionGet(`si_u_${uid}`);
       if (raw) {
         const parsed = unsealLocalJson<User>(`user_profile_${uid}`, raw);
         if (parsed && parsed.uid) {
@@ -219,12 +220,7 @@ function getFromLocalUsernameCache(username: string): User | null {
   const clean = username.replace(/^@/, '').trim().toLowerCase();
   let uid = usernameToUidMap.get(clean);
   if (!uid && typeof window !== 'undefined') {
-    if (window.localStorage) {
-      uid = localStorage.getItem(`si_un_${clean}`) || undefined;
-    }
-    if (!uid && window.sessionStorage) {
-      uid = sessionStorage.getItem(`si_un_${clean}`) || undefined;
-    }
+    uid = safeLocalGet(`si_un_${clean}`) || safeSessionGet(`si_un_${clean}`) || undefined;
   }
   if (uid) {
     return getFromLocalUserCache(uid);
@@ -499,15 +495,110 @@ export const userService = {
       return;
     }
     const now = new Date().toISOString();
+    const snap = detectClientPlatform();
+    const platformUpdates: Partial<User> = {
+      lastClientPlatform: snap.platform,
+      lastDeviceType: snap.deviceType,
+    };
+
+    if (snap.isApp) {
+      platformUpdates.hasInstalledApp = true;
+      platformUpdates.lastAppSeenAt = now;
+      if (!cached?.firstAppSeenAt) {
+        platformUpdates.firstAppSeenAt = now;
+      }
+      if (snap.isAndroidApk) {
+        platformUpdates.hasAndroidApk = true;
+        if (snap.appVersionName) platformUpdates.appVersionName = snap.appVersionName;
+        if (snap.appVersionCode) platformUpdates.appVersionCode = snap.appVersionCode;
+      }
+      if (snap.isPwa) {
+        platformUpdates.hasPwaInstalled = true;
+      }
+    }
+
     try {
       await updateDoc(doc(db, 'users', uid), {
         isOnline,
         lastSeen: now,
-        updatedAt: now
+        updatedAt: now,
+        ...platformUpdates,
       });
-      saveToLocalUserCache({ uid, isOnline, lastSeen: now });
+      saveToLocalUserCache({ uid, isOnline, lastSeen: now, ...platformUpdates });
     } catch (err) {
       console.warn('Presence update skipped:', err);
+    }
+  },
+
+  async syncClientPlatform(
+    uid: string,
+    existingProfile?: Partial<User> | null,
+    overridePlatform?: 'android_apk' | 'pwa'
+  ): Promise<void> {
+    if (!uid) return;
+    const snap = detectClientPlatform();
+    const effectivePlatform = overridePlatform || snap.platform;
+    const isApp = effectivePlatform === 'android_apk' || effectivePlatform === 'pwa';
+    const isAndroidApk = effectivePlatform === 'android_apk';
+    const isPwa = effectivePlatform === 'pwa';
+    const now = new Date().toISOString();
+
+    const updates: Partial<User> = {
+      lastClientPlatform: effectivePlatform,
+      lastDeviceType: snap.deviceType,
+    };
+
+    if (isApp) {
+      updates.hasInstalledApp = true;
+      updates.lastAppSeenAt = now;
+      if (!existingProfile?.firstAppSeenAt) {
+        updates.firstAppSeenAt = now;
+      }
+      if (isAndroidApk) {
+        updates.hasAndroidApk = true;
+        if (snap.appVersionName) updates.appVersionName = snap.appVersionName;
+        if (snap.appVersionCode) updates.appVersionCode = snap.appVersionCode;
+      }
+      if (isPwa) {
+        updates.hasPwaInstalled = true;
+      }
+    }
+
+    const needsWrite =
+      existingProfile?.lastClientPlatform !== updates.lastClientPlatform ||
+      existingProfile?.lastDeviceType !== updates.lastDeviceType ||
+      (isApp && (
+        !existingProfile?.hasInstalledApp ||
+        !existingProfile?.firstAppSeenAt ||
+        (isAndroidApk && (!existingProfile?.hasAndroidApk || existingProfile?.appVersionCode !== updates.appVersionCode)) ||
+        (isPwa && !existingProfile?.hasPwaInstalled)
+      ));
+
+    if (!needsWrite) return;
+
+    try {
+      await setDoc(doc(db, 'users', uid), updates, { merge: true });
+      saveToLocalUserCache({ uid, ...updates });
+    } catch (err) {
+      console.warn('Client platform sync skipped:', err);
+    }
+  },
+
+  async recordApkDownload(uid: string): Promise<void> {
+    if (!uid) return;
+    const now = new Date().toISOString();
+    try {
+      await setDoc(
+        doc(db, 'users', uid),
+        {
+          apkDownloadedAt: now,
+          lastDeviceType: detectClientPlatform().deviceType,
+        },
+        { merge: true }
+      );
+      saveToLocalUserCache({ uid, apkDownloadedAt: now });
+    } catch (err) {
+      console.warn('APK download record skipped:', err);
     }
   },
 
@@ -558,13 +649,9 @@ export const userService = {
     const localDailyKey = `si_daily_pts_${uid}_${today}`;
 
     // Fast local guard to prevent unnecessary network traffic if user hit 1000 today
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        const cachedDaily = Number(localStorage.getItem(localDailyKey) || 0);
-        if (cachedDaily >= 1000) {
-          return; // Silently cap without showing anything to user
-        }
-      } catch (_) {}
+    const cachedDaily = Number(safeLocalGet(localDailyKey) || 0);
+    if (cachedDaily >= 1000) {
+      return; // Silently cap without showing anything to user
     }
 
     const docRef = doc(db, 'users', uid);
@@ -578,11 +665,7 @@ export const userService = {
 
       // Silently enforce 1000 points daily limit
       if (currentEarnedToday >= 1000) {
-        if (typeof window !== 'undefined' && window.localStorage) {
-          try {
-            localStorage.setItem(localDailyKey, '1000');
-          } catch (_) {}
-        }
+        safeLocalSet(localDailyKey, '1000');
         return;
       }
 
@@ -599,11 +682,7 @@ export const userService = {
       }, { merge: true });
 
       // Update local storage tracking
-      if (typeof window !== 'undefined' && window.localStorage) {
-        try {
-          localStorage.setItem(localDailyKey, String(newEarnedToday));
-        } catch (_) {}
-      }
+      safeLocalSet(localDailyKey, String(newEarnedToday));
 
       // Update memory cache
       const cached = getFromLocalUserCache(uid);

@@ -16,6 +16,12 @@ import {
   isFirstVideoWelcomeNotification,
   verifyCreatorUploadStatus,
 } from '../utils/creatorEncouragement';
+import {
+  safeLocalGet,
+  safeLocalRemove,
+  safeLocalSet,
+  safeMatchMedia,
+} from '../utils/safeStorage';
 
 export interface Toast {
   id: string;
@@ -56,8 +62,8 @@ const getThemeCacheKey = (uid: string) => `socialindia_theme_${uid}`;
 const readCachedProfile = (uid: string | null): User | null => {
   if (!uid) return null;
   try {
-    const raw = localStorage.getItem(getProfileCacheKey(uid))
-      || localStorage.getItem('socialindia_cached_profile');
+    const raw = safeLocalGet(getProfileCacheKey(uid))
+      || safeLocalGet('socialindia_cached_profile');
     if (raw) {
       const parsed = JSON.parse(raw) as User;
       if (parsed?.uid === uid) {
@@ -102,38 +108,33 @@ const readCachedProfile = (uid: string | null): User | null => {
 };
 
 const readThemePreference = (uid: string | null): 'light' | 'dark' | 'system' => {
-  try {
-    const themeOwnerUid = localStorage.getItem('socialindia_theme_owner_uid');
-    const saved = uid
-      ? localStorage.getItem(getThemeCacheKey(uid))
-        || (themeOwnerUid === uid ? localStorage.getItem('socialindia_theme') : null)
-      : localStorage.getItem('socialindia_theme');
-    return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
-  } catch {
-    return 'system';
-  }
+  const themeOwnerUid = safeLocalGet('socialindia_theme_owner_uid');
+  const saved = uid
+    ? safeLocalGet(getThemeCacheKey(uid))
+      || (themeOwnerUid === uid ? safeLocalGet('socialindia_theme') : null)
+    : safeLocalGet('socialindia_theme');
+  return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
 };
 
 const cacheProfile = (profile: User) => {
-  localStorage.setItem(getProfileCacheKey(profile.uid), JSON.stringify(profile));
-  localStorage.setItem('socialindia_cached_profile', JSON.stringify(profile));
+  try {
+    const serialized = JSON.stringify(profile);
+    safeLocalSet(getProfileCacheKey(profile.uid), serialized);
+    safeLocalSet('socialindia_cached_profile', serialized);
+  } catch {}
 };
 
 const cacheThemePreference = (uid: string | null, value: 'light' | 'dark' | 'system') => {
   if (uid) {
-    localStorage.setItem(getThemeCacheKey(uid), value);
-    localStorage.setItem('socialindia_theme_owner_uid', uid);
+    safeLocalSet(getThemeCacheKey(uid), value);
+    safeLocalSet('socialindia_theme_owner_uid', uid);
   }
-  localStorage.setItem('socialindia_theme', value);
+  safeLocalSet('socialindia_theme', value);
 };
 
 const getStoredActiveUid = (): string | null => {
-  try {
-    const uid = localStorage.getItem('socialindia_active_uid');
-    return uid && uid.trim() ? uid.trim() : null;
-  } catch {
-    return null;
-  }
+  const uid = safeLocalGet('socialindia_active_uid');
+  return uid && uid.trim() ? uid.trim() : null;
 };
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
@@ -146,16 +147,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     readThemePreference(auth.currentUser?.uid || getStoredActiveUid())
   );
   const [language, setLanguageState] = useState<LanguageCode>(() => {
+    const saved = safeLocalGet('socialindia_language');
+    if (saved === 'hi' || saved === 'en') return saved;
     try {
-      const saved = localStorage.getItem('socialindia_language');
-      if (saved === 'hi' || saved === 'en') return saved;
       if (typeof navigator !== 'undefined' && navigator.language && navigator.language.startsWith('hi')) {
         return 'hi';
       }
-      return 'en';
-    } catch {
-      return 'en';
-    }
+    } catch {}
+    return 'en';
   });
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -230,19 +229,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Sync theme helper
   const applyTheme = useCallback((themeValue: 'light' | 'dark' | 'system') => {
-    const root = window.document.documentElement;
-    root.classList.remove('light', 'dark');
+    try {
+      const root = window.document.documentElement;
+      root.classList.remove('light', 'dark');
 
-    const effectiveTheme = themeValue === 'system'
-      ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-      : themeValue;
+      const prefersDark = Boolean(safeMatchMedia('(prefers-color-scheme: dark)')?.matches);
+      const effectiveTheme = themeValue === 'system'
+        ? (prefersDark ? 'dark' : 'light')
+        : themeValue;
 
-    root.classList.add(effectiveTheme);
-    if (effectiveTheme === 'dark') {
-      root.style.colorScheme = 'dark';
-    } else {
-      root.style.colorScheme = 'light';
-    }
+      root.classList.add(effectiveTheme);
+      root.style.colorScheme = effectiveTheme === 'dark' ? 'dark' : 'light';
+    } catch {}
   }, []);
 
   const setTheme = useCallback((newTheme: 'light' | 'dark' | 'system') => {
@@ -268,8 +266,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const setLanguage = useCallback((newLang: LanguageCode) => {
     setLanguageState(newLang);
+    safeLocalSet('socialindia_language', newLang);
     try {
-      localStorage.setItem('socialindia_language', newLang);
       document.documentElement.lang = newLang;
       window.dispatchEvent(new CustomEvent('socialindia_language_changed', { detail: { language: newLang } }));
     } catch {}
@@ -328,7 +326,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       }
     } else if (!authService.getCurrentUserUid()) {
       setCurrentUserProfile(null);
-      localStorage.removeItem('socialindia_cached_profile');
+      safeLocalRemove('socialindia_cached_profile');
     }
   }, []);
 
@@ -454,8 +452,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const activeUid = user?.uid || null;
       const preferredTheme = readThemePreference(activeUid);
       try {
-        if (activeUid) localStorage.setItem('socialindia_active_uid', activeUid);
-        else localStorage.removeItem('socialindia_active_uid');
+        if (activeUid) safeLocalSet('socialindia_active_uid', activeUid);
+        else safeLocalRemove('socialindia_active_uid');
       } catch {}
       setThemeState(preferredTheme);
       applyTheme(preferredTheme);
@@ -474,10 +472,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             if (!isCurrentRequest()) return;
             setCurrentUser(null);
             setCurrentUserProfile(null);
-            try {
-              localStorage.removeItem('socialindia_cached_profile');
-              localStorage.removeItem('socialindia_active_uid');
-            } catch {}
+            safeLocalRemove('socialindia_cached_profile');
+            safeLocalRemove('socialindia_active_uid');
             setLoading(false);
             return;
           }
@@ -516,11 +512,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
               accountService.syncCurrentProfile(enrichedProfile);
             } catch {}
             userService.ensureDefaultSubscription(user.uid).catch(() => {});
+            userService.syncClientPlatform(user.uid, enrichedProfile).catch(() => {});
             if ((enrichedProfile.videosCount ?? 0) === 0 && !hasCreatorUploadedLocally(user.uid)) {
-              let langIsHindi = false;
-              try {
-                langIsHindi = localStorage.getItem('socialindia_language') === 'hi';
-              } catch {}
+              const langIsHindi = safeLocalGet('socialindia_language') === 'hi';
               void verifyCreatorUploadStatus(user.uid, enrichedProfile.username, 0).then((status) => {
                 if (!isCurrentRequest()) return;
                 if (status.hasUploaded) {
@@ -559,8 +553,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           }
           if (pInfo?.language === 'hi' || pInfo?.language === 'en') {
             setLanguageState(pInfo.language);
-            localStorage.setItem('socialindia_language', pInfo.language);
-            document.documentElement.lang = pInfo.language;
+            safeLocalSet('socialindia_language', pInfo.language);
+            try {
+              document.documentElement.lang = pInfo.language;
+            } catch {}
           }
         } catch (err) {
           console.warn('Private info fetch warning:', err);
@@ -569,7 +565,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         // Seed known OS-notified IDs from localStorage so initial load doesn't re-alert old items
         notifSeededUidRef.current = null;
         try {
-          const storedIdsRaw = localStorage.getItem(`socialindia_os_notified_${user.uid}`);
+          const storedIdsRaw = safeLocalGet(`socialindia_os_notified_${user.uid}`);
           const parsedIds = storedIdsRaw ? JSON.parse(storedIdsRaw) : [];
           notifiedIdsRef.current = new Set(Array.isArray(parsedIds) ? parsedIds.slice(-150) : []);
         } catch {
@@ -669,7 +665,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
               list.forEach((item) => notifiedIdsRef.current.add(item.notificationId));
               try {
                 const recent = Array.from(notifiedIdsRef.current).slice(-150);
-                localStorage.setItem(`socialindia_os_notified_${user.uid}`, JSON.stringify(recent));
+                safeLocalSet(`socialindia_os_notified_${user.uid}`, JSON.stringify(recent));
               } catch {}
               return;
             }
@@ -687,7 +683,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
             if (addedNew) {
               try {
                 const recent = Array.from(notifiedIdsRef.current).slice(-150);
-                localStorage.setItem(`socialindia_os_notified_${user.uid}`, JSON.stringify(recent));
+                safeLocalSet(`socialindia_os_notified_${user.uid}`, JSON.stringify(recent));
               } catch {}
             }
           });
@@ -713,22 +709,28 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         notifiedIdsRef.current = new Set();
         setCurrentUser(null);
         setCurrentUserProfile(null);
-        localStorage.removeItem('socialindia_cached_profile');
-        localStorage.removeItem('socialindia_active_uid');
+        safeLocalRemove('socialindia_cached_profile');
+        safeLocalRemove('socialindia_active_uid');
         setNotifications([]);
         setUnreadCount(0);
       }
       if (isCurrentRequest()) setLoading(false);
     });
 
-    // Listen to systems preferences shifts
-    const systemThemeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    // Listen to system theme preference shifts safely
+    const systemThemeMediaQuery = safeMatchMedia('(prefers-color-scheme: dark)');
     const handleSystemThemeChange = () => {
       if (themeRef.current === 'system') {
         applyTheme('system');
       }
     };
-    systemThemeMediaQuery.addEventListener('change', handleSystemThemeChange);
+    try {
+      if (systemThemeMediaQuery?.addEventListener) {
+        systemThemeMediaQuery.addEventListener('change', handleSystemThemeChange);
+      } else if (systemThemeMediaQuery && 'addListener' in systemThemeMediaQuery) {
+        (systemThemeMediaQuery as any).addListener(handleSystemThemeChange);
+      }
+    } catch {}
 
     return () => {
       unsubscribe();
@@ -736,7 +738,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         notifUnsubscribe();
         notifUnsubscribe = null;
       }
-      systemThemeMediaQuery.removeEventListener('change', handleSystemThemeChange);
+      try {
+        if (systemThemeMediaQuery?.removeEventListener) {
+          systemThemeMediaQuery.removeEventListener('change', handleSystemThemeChange);
+        } else if (systemThemeMediaQuery && 'removeListener' in systemThemeMediaQuery) {
+          (systemThemeMediaQuery as any).removeListener(handleSystemThemeChange);
+        }
+      } catch {}
     };
   }, [applyTheme]);
 
@@ -779,11 +787,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       }
     };
 
+    const handleAppInstalled = () => {
+      userService.syncClientPlatform(uid, currentUserProfileRef.current, 'pwa').catch(() => {});
+    };
+
     window.addEventListener('online', markOnline);
     window.addEventListener('offline', markOffline);
     window.addEventListener('focus', markOnline);
     window.addEventListener('pagehide', markOffline);
     window.addEventListener('beforeunload', markOffline);
+    window.addEventListener('appinstalled', handleAppInstalled);
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
@@ -793,6 +806,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       window.removeEventListener('focus', markOnline);
       window.removeEventListener('pagehide', markOffline);
       window.removeEventListener('beforeunload', markOffline);
+      window.removeEventListener('appinstalled', handleAppInstalled);
       document.removeEventListener('visibilitychange', handleVisibility);
       if (authService.getCurrentUserUid() === uid) {
         markOffline();

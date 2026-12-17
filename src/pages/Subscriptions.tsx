@@ -161,7 +161,11 @@ export const Subscriptions: React.FC<SubscriptionsProps> = ({ embedded = false, 
   const [activeFilter, setActiveFilter] = useState<SubscriptionsFilter>('all');
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     if (typeof window !== 'undefined') {
-      return (localStorage.getItem('socialindia_subs_view') as ViewMode) || 'grid';
+      try {
+        return (localStorage.getItem('socialindia_subs_view') as ViewMode) || 'grid';
+      } catch {
+        return 'grid';
+      }
     }
     return 'grid';
   });

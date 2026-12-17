@@ -20,7 +20,12 @@ let persistentTrendingLastDoc: any = null;
 let persistentTrendingHasMore = true;
 let hasLoadedTrendingOnce = false;
 
-export const Trending: React.FC = () => {
+interface TrendingProps {
+  embedded?: boolean;
+  refreshSignal?: number;
+}
+
+export const Trending: React.FC<TrendingProps> = ({ embedded = false, refreshSignal = 0 }) => {
   const { t, isHindi } = useTranslation();
 
   const initialCached = videoService.getCachedVideos({ isShort: false });
@@ -43,16 +48,20 @@ export const Trending: React.FC = () => {
   const [loadingMore, setLoadingMore] = useState(false);
   const lastDocRef = useRef<any>(persistentTrendingLastDoc);
   const isFetchingMoreRef = useRef(false);
+  const lastHandledRefreshRef = useRef<number>(refreshSignal);
 
   useEffect(() => {
-    if (hasLoadedTrendingOnce && persistentTrendingVideos.length > 0) {
+    const isManualRefresh = refreshSignal !== lastHandledRefreshRef.current;
+    lastHandledRefreshRef.current = refreshSignal;
+
+    if (!isManualRefresh && hasLoadedTrendingOnce && persistentTrendingVideos.length > 0) {
       setLoading(false);
       return;
     }
 
     let isMounted = true;
     const fetchTrendingVideos = async () => {
-      const hadCache = persistentTrendingVideos.length > 0;
+      const hadCache = !isManualRefresh && persistentTrendingVideos.length > 0;
       if (!hadCache) setLoading(true);
 
       try {
@@ -88,7 +97,7 @@ export const Trending: React.FC = () => {
 
     fetchTrendingVideos();
     return () => { isMounted = false; };
-  }, []);
+  }, [refreshSignal]);
 
   const handleLoadMore = async () => {
     if (isFetchingMoreRef.current || !hasMore) return;
@@ -125,42 +134,48 @@ export const Trending: React.FC = () => {
   };
 
   return (
-    <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto">
+    <div className={embedded ? 'px-0 py-3 sm:p-4 md:p-6 space-y-4 sm:space-y-6 max-w-7xl mx-auto' : 'p-4 md:p-6 space-y-6 max-w-7xl mx-auto'}>
       
-      {/* Title Header */}
-      <div className="flex items-center gap-2.5">
-        <div className="p-2.5 bg-amber-50 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/30 text-amber-500 rounded-xl">
-          <Flame className="w-5 h-5 fill-amber-500 text-amber-500" />
+      {/* Title Header (Full page only; embedded mobile tab already shows active Trending tab) */}
+      {!embedded && (
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200/70 dark:border-rose-900/40 text-rose-500 flex items-center justify-center shrink-0">
+            <Flame className="w-4 h-4 fill-rose-500 text-rose-500" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-base md:text-lg font-extrabold text-slate-900 dark:text-white tracking-tight truncate">
+              {t('trending_title', 'Trending Now')}
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              {isHindi
+                ? 'आज भारत भर में सबसे लोकप्रिय वीडियो'
+                : 'Most watched and popular videos across India today'}
+            </p>
+          </div>
         </div>
-        <div>
-          <h2 className="text-base font-extrabold text-slate-800 dark:text-slate-100 uppercase tracking-tight">
-            {t('trending_title', 'Trending Now')}
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-500 mt-0.5">
-            {isHindi 
-              ? 'आज भारत भर में सबसे ज़्यादा देखे जाने वाले और लोकप्रिय वीडियो' 
-              : 'Most watched, commented and liked video creators across India today'}
-          </p>
-        </div>
-      </div>
+      )}
 
       {/* Video Feed */}
       <VideoGrid 
         videos={videos} 
         loading={loading} 
         skeletonCount={6}
+        priorityCount={3}
+        fullBleedMobile={embedded}
+        gridColsClass={embedded ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 sm:gap-6' : undefined}
         hideNotInterested={true}
+        emptyHeading={isHindi ? 'कोई ट्रेंडिंग वीडियो नहीं' : 'No trending videos yet'}
         emptyMessage={isHindi ? 'अभी कोई ट्रेंडिंग वीडियो उपलब्ध नहीं है।' : 'No trending video entries calculated yet.'}
       />
 
       {/* Load More Trending Videos */}
       {!loading && hasMore && (
-        <div className="pt-2 pb-6 flex justify-center">
+        <div className="pt-2 pb-6 flex justify-center px-3.5 sm:px-0">
           <button
             type="button"
             onClick={handleLoadMore}
             disabled={loadingMore}
-            className="px-5 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer disabled:opacity-60"
+            className="px-5 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-xs font-semibold text-slate-800 dark:text-slate-100 transition-colors cursor-pointer disabled:opacity-60"
           >
             {loadingMore
               ? (isHindi ? 'लोड हो रहा है...' : 'Loading...')

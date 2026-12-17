@@ -1,4 +1,5 @@
 import { VideoAdsConfig } from '../types';
+import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
 
 export const NATIVE_PLAYER_AD_FREQUENCY = 3;
 export const AD_CONSENT_STORAGE_KEY = 'si_ad_consent';
@@ -159,6 +160,9 @@ export function evaluateNativePlayerAdEligibility(
   const videoId = (input.videoId || '').trim();
   const state = readFrequencyState(input.viewerUid);
 
+  if (PUBLIC_ADS_DISABLED) {
+    return { shouldShowAd: false, eligibleViews: state.eligibleViews, reason: 'ads_disabled' };
+  }
   if (!videoId) {
     return { shouldShowAd: false, eligibleViews: state.eligibleViews, reason: 'invalid_video' };
   }
