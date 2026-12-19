@@ -73,7 +73,8 @@ import {
   WifiOff,
   FileText,
   Ban,
-  RotateCcw
+  RotateCcw,
+  Subtitles
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { paidVideoService } from '../services/paidVideoService';
@@ -159,7 +160,8 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   onMediaReady: () => void;
   onPlaybackStateChange?: (playing: boolean) => void;
   onAutoMuteFallback?: () => void;
-}>(({ short, isPlaying, volume, isMuted, onMediaReady, onPlaybackStateChange, onAutoMuteFallback }, ref) => {
+  onTimeUpdate?: (currentTime: number) => void;
+}>(({ short, isPlaying, volume, isMuted, onMediaReady, onPlaybackStateChange, onAutoMuteFallback, onTimeUpdate }, ref) => {
   const [useFallbackSource, setUseFallbackSource] = useState(false);
   const effectiveShortUrl =
     useFallbackSource && short.fallbackVideoUrl ? short.fallbackVideoUrl : short.videoUrl;
@@ -184,6 +186,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   const onMediaReadyRef = useRef(onMediaReady);
   const onPlaybackStateChangeRef = useRef(onPlaybackStateChange);
   const onAutoMuteFallbackRef = useRef(onAutoMuteFallback);
+  const onTimeUpdateRef = useRef(onTimeUpdate);
 
   isPlayingRef.current = isPlaying;
   isMutedRef.current = isMuted;
@@ -191,6 +194,7 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   onMediaReadyRef.current = onMediaReady;
   onPlaybackStateChangeRef.current = onPlaybackStateChange;
   onAutoMuteFallbackRef.current = onAutoMuteFallback;
+  onTimeUpdateRef.current = onTimeUpdate;
 
   const claimClipPlaybackLock = useCallback(() => {
     if (isDocumentBackgrounded() || !isMountedRef.current || !isPlayingRef.current) {
@@ -1242,13 +1246,18 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
             }
           }}
           onTimeUpdate={() => {
-            if (videoRef.current && videoRef.current.currentTime > 0) {
-              clearBufferingTimer();
-              if (isBufferingRef.current) {
-                markBuffering(false);
+            if (videoRef.current) {
+              if ((short.captions?.length || 0) > 0 && onTimeUpdateRef.current) {
+                onTimeUpdateRef.current(videoRef.current.currentTime || 0);
               }
-              if (!isFrameReadyRef.current) {
-                markFrameReady();
+              if (videoRef.current.currentTime > 0) {
+                clearBufferingTimer();
+                if (isBufferingRef.current) {
+                  markBuffering(false);
+                }
+                if (!isFrameReadyRef.current) {
+                  markFrameReady();
+                }
               }
             }
             if (videoRef.current && soundAudioRef.current && resolvedSoundAudioUrl) {
@@ -1374,6 +1383,35 @@ export const Shorts: React.FC = () => {
   const [autoMutedByPolicy, setAutoMutedByPolicy] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
   const [volume, setVolume] = useState(1);
+  const [shortCurrentTime, setShortCurrentTime] = useState(0);
+  const [isCaptionsOn, setIsCaptionsOn] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('socialindia_captions') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const toggleShortsCaptions = useCallback(() => {
+    setIsCaptionsOn((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('socialindia_captions', String(next));
+        window.dispatchEvent(new CustomEvent('socialindia:captions-change', { detail: { enabled: next } }));
+      } catch {}
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    const onCaptionsChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ enabled?: boolean }>).detail;
+      if (typeof detail?.enabled === 'boolean') setIsCaptionsOn(detail.enabled);
+    };
+    window.addEventListener('socialindia:captions-change', onCaptionsChange);
+    return () => window.removeEventListener('socialindia:captions-change', onCaptionsChange);
+  }, []);
+  useEffect(() => {
+    setShortCurrentTime(0);
+  }, [currentIndex]);
   const effectiveMuted = userMuted || autoMutedByPolicy || volume === 0;
   const handleMediaReady = useCallback(() => setIsMediaReady(true), []);
   const handleAutoMuteFallback = useCallback(() => {
@@ -2941,6 +2979,7 @@ export const Shorts: React.FC = () => {
               onMediaReady={handleMediaReady}
               onPlaybackStateChange={setIsPlaying}
               onAutoMuteFallback={handleAutoMuteFallback}
+              onTimeUpdate={setShortCurrentTime}
             />
             {isMediaReady && shorts[currentIndex + 1] && (() => {
               const nextParsed = parseVideoUrl(shorts[currentIndex + 1].videoUrl);
@@ -3166,6 +3205,18 @@ export const Shorts: React.FC = () => {
                 isShort: true,
               }}
               items={[
+                {
+                  id: 'captions',
+                  label: isCaptionsOn
+                    ? (isHindi ? 'कैप्शन / सबटाइटल्स: चालू' : 'Captions / Subtitles: ON')
+                    : (isHindi ? 'कैप्शन / सबटाइटल्स: बंद' : 'Captions / Subtitles: OFF'),
+                  icon: <Subtitles className="w-4 h-4" />,
+                  tone: isCaptionsOn ? 'positive' : 'default',
+                  onClick: () => {
+                    setOptionsMenuOpen(false);
+                    toggleShortsCaptions();
+                  },
+                },
                 {
                   id: 'description',
                   label: isHindi ? 'विवरण' : 'Description',
@@ -3402,6 +3453,21 @@ export const Shorts: React.FC = () => {
               </span>
             </button>
           </div>
+
+          {/* LIVE CAPTIONS / SUBTITLES OVERLAY FOR CLIPS */}
+          {isCaptionsOn && !isShortLocked && (() => {
+            const cue = (activeShort.captions || []).find(
+              (c) => shortCurrentTime >= c.start && shortCurrentTime <= c.end
+            );
+            if (!cue) return null;
+            return (
+              <div className="absolute bottom-[154px] sm:bottom-[168px] inset-x-0 z-30 flex items-center justify-center pointer-events-none px-4 pr-16 md:pr-4">
+                <div className="bg-black/85 text-white text-xs sm:text-sm font-semibold px-3 py-1.5 rounded-lg shadow-lg backdrop-blur-xs text-center max-w-xs border border-white/10">
+                  {cue.text}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Details Overlay bottom */}
           <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black via-black/85 to-transparent p-4 sm:p-5 pb-4 sm:pb-5 md:pb-4 text-white flex flex-col gap-2 z-25 pointer-events-none">

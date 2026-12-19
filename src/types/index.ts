@@ -26,6 +26,12 @@ export interface User {
   verified?: boolean;
   gender?: string;
   country?: string;
+  detectedCountry?: string;
+  detectedCountryCode?: string;
+  detectedRegion?: string;
+  detectedCity?: string;
+  detectedTimezone?: string;
+  locationUpdatedAt?: string;
   age?: string;
   paypalEmail?: string;
   upiId?: string;
@@ -72,6 +78,10 @@ export interface NewsletterCampaign {
   sentAt: string;
   sentBy?: string;
   senderName: string;
+  targetMode?: 'all' | 'single';
+  targetUserId?: string;
+  targetUsername?: string;
+  targetDisplayName?: string;
 }
 
 export interface VerificationRequest {
@@ -242,6 +252,8 @@ export interface Video {
 
   // Captions & Subtitles with timestamps (YouTube Studio Style)
   captions?: CaptionCue[];
+  subtitleDone?: boolean;
+  subtitleDoneAt?: string;
 
   createdAt: any;
   updatedAt: any;
@@ -470,7 +482,7 @@ export interface Report {
   reportId: string;
   reporterId: string;
   reporterUsername?: string;
-  targetType: 'video' | 'comment' | 'creator';
+  targetType: 'video' | 'comment' | 'creator' | 'post';
   targetId: string;
   targetTitle?: string;
   targetCreatorId?: string;
@@ -494,7 +506,7 @@ export interface ContentAppeal {
   reportId: string;
   userId: string;
   username: string;
-  targetType: 'video' | 'comment' | 'creator';
+  targetType: 'video' | 'comment' | 'creator' | 'post';
   targetId: string;
   actionReceived: ModerationAction;
   appealReason: string;

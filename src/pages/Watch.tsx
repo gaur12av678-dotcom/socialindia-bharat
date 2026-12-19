@@ -28,6 +28,7 @@ import { CustomVideoPlayer } from '../components/CustomVideoPlayer';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { MediaActionMenu } from '../components/MediaActionMenu';
 import { UserAvatar } from '../components/UserAvatar';
+import { VideoCommentsPanel } from '../components/VideoCommentsPanel';
 import { parseVideoUrl, formatViews, formatTimeAgo, formatDuration, formatSubscribers, getInitials, prewarmVideoPlayback, stopAllMediaPlayback, areMediaUrlsEquivalent } from '../utils/videoUtils';
 import { liveBroadcastService } from '../services/liveBroadcastService';
 import { isUserVerified } from '../utils/userUtils';
@@ -410,10 +411,37 @@ export const Watch: React.FC = () => {
     };
   }, [video?.videoId, video?.title, video?.creatorDisplayName, video?.description, video?.thumbnailUrl, video?.visibility]);
 
-  // Keyboard shortcut listener for 't' (Theater Mode)
-  const [commentsCollapsed, setCommentsCollapsed] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false
-  );
+  // Mobile YouTube-style comments bottom sheet state (docked directly below player)
+  const playerSlotRef = useRef<HTMLDivElement | null>(null);
+  const [mobileCommentsSheetOpen, setMobileCommentsSheetOpen] = useState(false);
+  const [mobileCommentsTopPx, setMobileCommentsTopPx] = useState(240);
+
+  const measurePlayerBottomPx = () => {
+    if (typeof window === 'undefined') return 240;
+    const rect = playerSlotRef.current?.getBoundingClientRect();
+    if (rect && rect.bottom > 120) {
+      return Math.round(rect.bottom);
+    }
+    return Math.round(Math.min(window.innerWidth * (9 / 16), window.innerHeight * 0.42));
+  };
+
+  const openMobileCommentsSheet = () => {
+    setMobileCommentsTopPx(measurePlayerBottomPx());
+    setMobileCommentsSheetOpen(true);
+  };
+
+  useEffect(() => {
+    if (!mobileCommentsSheetOpen || typeof window === 'undefined') return;
+    const syncTop = () => setMobileCommentsTopPx(measurePlayerBottomPx());
+    syncTop();
+    window.addEventListener('resize', syncTop);
+    window.addEventListener('scroll', syncTop, { passive: true });
+    return () => {
+      window.removeEventListener('resize', syncTop);
+      window.removeEventListener('scroll', syncTop);
+    };
+  }, [mobileCommentsSheetOpen]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Ignore if typing inside input, textarea, or contentEditable
@@ -749,7 +777,7 @@ export const Watch: React.FC = () => {
         trigger: 0,
       });
       setVisibleCommentsCount(COMMENTS_PAGE_SIZE);
-      setCommentsCollapsed(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
+      setMobileCommentsSheetOpen(false);
       setIsDescriptionExpanded(false);
       const initialCachedComments = cached?.commentsMode === 'disabled'
         ? []
@@ -2103,6 +2131,7 @@ export const Watch: React.FC = () => {
       >
         {/* VIDEO PLAYER SLOT (Always identical DOM path to preserve instance across Default/Theater switches) */}
         <div
+          ref={playerSlotRef}
           className={
             isPlayerFullscreen
               ? 'fixed inset-0 z-[9999] bg-black'
@@ -2609,570 +2638,170 @@ export const Watch: React.FC = () => {
           </div>
         </div>
 
-        {/* Comments Section (Compact Preview Card on Mobile, Full Inline Thread when Expanded) */}
-        <div className="mx-3.5 sm:mx-0 space-y-3 md:space-y-4 bg-[#f2f2f2] md:bg-white dark:bg-[#1e1e1e] md:dark:bg-[#111827] px-3.5 py-3 md:p-4 rounded-xl sm:rounded-2xl border border-transparent md:border-slate-200/80 md:dark:border-[#334155] shadow-none md:shadow-xs">
-          {video.commentsMode === 'disabled' ? (
-            <p className="py-2 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
-              {isHindi ? 'इस वीडियो के लिए कमेंट्स बंद हैं।' : 'This comment section is disabled.'}
+        {/* Comments Section: YouTube Preview Card + Docked Bottom Sheet on Mobile | Clean Inline Thread on Desktop */}
+        {video.commentsMode === 'disabled' ? (
+          <div className="mx-3.5 sm:mx-0 bg-[#f2f2f2] dark:bg-[#1e1e1e] px-4 py-3 rounded-xl">
+            <p className="py-1 text-center text-xs font-medium text-[#606060] dark:text-[#aaaaaa]">
+              {isHindi ? 'इस वीडियो के लिए कमेंट्स बंद हैं।' : 'Comments are turned off for this video.'}
             </p>
-          ) : (
-            <>
-          <div 
-            onClick={() => setCommentsCollapsed(!commentsCollapsed)}
-            className="cursor-pointer select-none"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <h3 className="text-[14px] md:text-xs font-bold md:font-extrabold md:uppercase text-[#0f0f0f] dark:text-[#F8FAFC] md:tracking-wider">
-                  {t('comments', 'Comments')}
-                </h3>
-                <span className="text-xs font-semibold text-[#606060] dark:text-[#aaaaaa] tabular-nums">
-                  {video.commentsCount}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                aria-label={commentsCollapsed ? (isHindi ? 'कमेंट्स खोलें' : 'Expand comments') : (isHindi ? 'कमेंट्स बंद करें' : 'Collapse comments')}
-                className="p-1 hover:bg-black/5 dark:hover:bg-white/10 rounded-full text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
-              >
-                {commentsCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-              </button>
-            </div>
-
-            {commentsCollapsed && (() => {
-              const previewComment = comments.find(c => !c.parentCommentId && c.status !== 'pending');
-              return (
-                <div className="mt-2 flex items-center gap-2.5">
-                  {previewComment ? (
-                    <>
-                      <UserAvatar
-                        uid={previewComment.uid}
-                        fallbackPhotoURL={previewComment.photoURL}
-                        fallbackDisplayName={previewComment.displayName || previewComment.username}
-                        size="sm"
-                        className="w-6 h-6 shrink-0 text-[10px]"
-                      />
-                      <p className="text-xs text-[#0f0f0f] dark:text-[#f1f1f1] line-clamp-1 flex-1 min-w-0 font-normal">
-                        {previewComment.text}
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <UserAvatar
-                        uid={currentUser?.uid}
-                        fallbackPhotoURL={currentUserProfile?.photoURL}
-                        fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username || 'You'}
-                        size="sm"
-                        className="w-6 h-6 shrink-0 text-[10px]"
-                      />
-                      <p className="text-xs text-[#606060] dark:text-[#aaaaaa] line-clamp-1 flex-1 min-w-0">
-                        {!isOnline
-                          ? (isHindi ? 'ऑफ़लाइन होने पर कमेंट्स उपलब्ध नहीं हैं' : 'Comments unavailable offline')
-                          : (isHindi ? 'पब्लिक कमेंट जोड़ें...' : 'Add a comment...')}
-                      </p>
-                    </>
-                  )}
-                </div>
-              );
-            })()}
           </div>
-
-          {!commentsCollapsed && (
-            <>
-              {/* Form to submit comment */}
-              <form onSubmit={handlePostComment} className="flex gap-2 sm:gap-3">
-            <UserAvatar 
-              uid={currentUser?.uid}
-              fallbackPhotoURL={currentUserProfile?.photoURL}
-              fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username}
-              size="sm"
-              className="max-sm:hidden hidden sm:flex w-9 h-9 border border-slate-200 dark:border-slate-700 shrink-0"
-            />
-            <div className="flex-1 flex gap-2">
-              <input
-                type="text"
-                placeholder={t('add_comment_placeholder', 'Add a public comment...')}
-                value={newCommentText}
-                onChange={(e) => setNewCommentText(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-[#334155] bg-white dark:bg-[#1E293B] text-slate-900 dark:text-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 text-xs font-medium"
-              />
-              <button 
-                type="submit"
-                disabled={isPostingComment || !newCommentText.trim()}
-                className="px-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl flex items-center justify-center cursor-pointer shadow-xs transition-colors"
-                title={t('comment_btn', 'Comment')}
-              >
-                <Send className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </form>
-
-          {/* Comments List (YouTube-style Skeleton + Smooth Reveal) */}
-          <div className="space-y-4">
-            {commentsLoading && comments.length === 0 ? (
-              <div className="space-y-4 py-2" aria-label={isHindi ? 'टिप्पणियां लोड हो रही हैं' : 'Loading comments'}>
-                {[0, 1, 2, 3].map((skelIdx) => (
-                  <div key={skelIdx} className="flex gap-3 items-start animate-pulse">
-                    <div className="w-9 h-9 rounded-full bg-slate-200 dark:bg-[#272727] shrink-0" />
-                    <div className="flex-1 min-w-0 bg-slate-50/80 dark:bg-[#1a1a1a] p-4 rounded-2xl border border-slate-200/70 dark:border-[#2a2a2a] space-y-2.5">
-                      <div className="flex items-center gap-2">
-                        <div className="h-3 w-24 rounded-full bg-slate-200 dark:bg-[#2f2f2f]" />
-                        <div className="h-2.5 w-16 rounded-full bg-slate-200/80 dark:bg-[#272727]" />
-                      </div>
-                      <div className={`h-3 rounded-full bg-slate-200 dark:bg-[#2f2f2f] ${skelIdx % 2 === 0 ? 'w-11/12' : 'w-4/5'}`} />
-                      <div className={`h-3 rounded-full bg-slate-200/80 dark:bg-[#272727] ${skelIdx === 1 ? 'w-2/3' : 'w-1/2'}`} />
-                      <div className="flex items-center gap-4 pt-1">
-                        <div className="h-3 w-10 rounded-full bg-slate-200/80 dark:bg-[#272727]" />
-                        <div className="h-3 w-8 rounded-full bg-slate-200/80 dark:bg-[#272727]" />
-                        <div className="h-3 w-12 rounded-full bg-slate-200/80 dark:bg-[#272727]" />
-                      </div>
-                    </div>
-                  </div>
-                ))}
+        ) : (
+          <>
+            {/* Mobile Compact Preview Card — opens YouTube-style Comments bottom sheet below video */}
+            <button
+              type="button"
+              onClick={openMobileCommentsSheet}
+              className="md:hidden w-[calc(100%-1.75rem)] mx-3.5 sm:w-full sm:mx-0 text-left bg-[#f2f2f2] active:bg-[#e5e5e5] dark:bg-[#272727]/85 dark:active:bg-[#333333] px-3.5 py-3 rounded-xl transition-colors cursor-pointer"
+              aria-label={isHindi ? 'कमेंट्स खोलें' : 'Open comments'}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-[14px] font-bold text-[#0f0f0f] dark:text-white">
+                    {t('comments', 'Comments')}
+                  </h3>
+                  <span className="text-[13px] font-normal text-[#606060] dark:text-[#aaaaaa] tabular-nums">
+                    {formatViews(video.commentsCount)}
+                  </span>
+                </div>
+                <ChevronDown className="w-4 h-4 text-[#606060] dark:text-[#aaaaaa] shrink-0" />
               </div>
-            ) : comments.length === 0 ? (
-              <p className="text-xs text-slate-400 dark:text-[#94A3B8] py-6 text-center font-medium">
-                {!isOnline
-                  ? (isHindi ? 'ऑफ़लाइन होने पर कमेंट्स उपलब्ध नहीं हैं।' : 'Comments are unavailable offline.')
-                  : t('be_first_comment', 'No comments yet. Be the first to share your thoughts!')}
-              </p>
-            ) : (
-              (() => {
-                const topLevelComments = comments.filter(c => !c.parentCommentId);
-                const visibleTopLevelComments = topLevelComments.slice(0, visibleCommentsCount);
-                const remainingCount = topLevelComments.length - visibleTopLevelComments.length;
+
+              {(() => {
+                const previewComment = comments.find((c) => !c.parentCommentId && c.status !== 'pending');
                 return (
-                  <>
-                    {visibleTopLevelComments.map((comm, commIdx) => (
-                <div
-                  key={comm.commentId}
-                  style={{ animationDelay: `${Math.min(commIdx, 8) * 35}ms` }}
-                  className="space-y-3 si-card-animate"
-                >
-                  <div className="flex gap-3 items-start group">
-                    {/* User Avatar with real-time profile sync */}
-                    <UserAvatar 
-                      uid={comm.uid}
-                      fallbackPhotoURL={comm.photoURL}
-                      fallbackDisplayName={comm.displayName}
-                      size="sm"
-                      className="shrink-0 border border-slate-200 dark:border-slate-800"
-                    />
-
-                    {/* Body content */}
-                    <div className="flex-1 min-w-0 bg-white dark:bg-[#111827] p-4 rounded-2xl border border-slate-200/80 dark:border-[#334155] relative shadow-xs hover:border-blue-300 dark:hover:border-blue-700 transition-colors">
-                      {comm.isPinned && (
-                        <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 text-[11px] font-black mb-1.5">
-                          <Pin className="w-3.5 h-3.5 rotate-45 fill-current" />
-                          <span>Pinned by {video.creatorDisplayName}</span>
-                        </div>
-                      )}
-
-                      <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
-                        <span className="text-xs font-black text-slate-900 dark:text-[#F8FAFC]">
-                          {comm.displayName}
-                        </span>
-                        <span className="text-[10px] text-slate-500 dark:text-[#94A3B8] font-bold truncate">
-                          @{comm.username}
-                        </span>
-                        <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">
-                          • {formatTimeAgo(comm.createdAt)}
-                        </span>
-                        {comm.status === 'pending' && isVideoOwner && (
-                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-                            Held for review
-                          </span>
-                        )}
-                      </div>
-
-                      {editingCommentId === comm.commentId ? (
-                        <div className="flex gap-2 mt-2">
-                          <input
-                            type="text"
-                            value={editingCommentText}
-                            onChange={(e) => setEditingCommentText(e.target.value)}
-                            className="flex-1 px-4 py-2 text-xs border border-slate-200 dark:border-[#334155] bg-slate-50 dark:bg-[#1E293B] rounded-xl font-bold"
-                          />
-                          <button
-                            onClick={() => handleCommentEdit(comm.commentId)}
-                            className="px-4 py-2 bg-blue-600 text-white text-[10px] font-black uppercase rounded-xl"
-                          >
-                            Save
-                          </button>
-                          <button
-                            onClick={() => setEditingCommentId(null)}
-                            className="px-4 py-2 bg-slate-100 text-slate-700 text-[10px] font-black uppercase rounded-xl"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <p className="text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed font-medium">
-                            {renderCommentText(comm.text)}
-                          </p>
-                          
-                          {/* YouTube-Style Comment Action Row: Like, Dislike, Creator Heart, Reply */}
-                          <div className="flex items-center gap-1 sm:gap-2 mt-3 flex-wrap">
-                            {isVideoOwner && comm.status === 'pending' && (
-                              <button
-                                type="button"
-                                onClick={() => handleApproveComment(comm.commentId)}
-                                className="rounded-full bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-700"
-                              >
-                                Approve
-                              </button>
-                            )}
-                            {/* Like (Thumbs Up) */}
-                            <button
-                              onClick={() => handleLikeComment(comm)}
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold transition-all cursor-pointer active:scale-90 ${
-                                likedCommentIds.has(comm.commentId)
-                                  ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60'
-                                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                              }`}
-                              title="Like"
-                              aria-label="Like comment"
-                            >
-                              <ThumbsUp
-                                className={`w-3.5 h-3.5 transition-transform ${
-                                  likedCommentIds.has(comm.commentId) ? 'fill-current scale-110' : ''
-                                }`}
-                              />
-                              {(comm.likesCount || 0) > 0 && (
-                                <span className="text-[11px] font-bold">
-                                  {formatViews(comm.likesCount)}
-                                </span>
-                              )}
-                            </button>
-
-                            {/* Dislike (Thumbs Down) */}
-                            <button
-                              onClick={() => handleDislikeComment(comm)}
-                              className={`p-1.5 rounded-full text-xs transition-all cursor-pointer active:scale-90 ${
-                                dislikedCommentIds.has(comm.commentId)
-                                  ? 'text-slate-900 dark:text-white bg-slate-200 dark:bg-slate-700'
-                                  : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                              }`}
-                              title="Dislike"
-                              aria-label="Dislike comment"
-                            >
-                              <ThumbsDown
-                                className={`w-3.5 h-3.5 transition-transform ${
-                                  dislikedCommentIds.has(comm.commentId) ? 'fill-current scale-110' : ''
-                                }`}
-                              />
-                            </button>
-
-                            {/* Creator Heart: if channel owner, clickable; otherwise creator badge */}
-                            {isVideoOwner ? (
-                              <button
-                                onClick={() => handleHeartComment(comm)}
-                                className={`p-1.5 rounded-full transition-all cursor-pointer active:scale-90 relative ${
-                                  comm.hasCreatorHeart
-                                    ? 'text-rose-500 bg-rose-50 dark:bg-rose-950/40'
-                                    : 'text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800'
-                                }`}
-                                title={comm.hasCreatorHeart ? "Remove creator heart" : "Heart this comment as creator"}
-                              >
-                                <Heart className={`w-3.5 h-3.5 ${comm.hasCreatorHeart ? 'fill-rose-500 text-rose-500' : ''}`} />
-                              </button>
-                            ) : comm.hasCreatorHeart ? (
-                              <div 
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/40 border border-rose-200/50 dark:border-rose-900/50 text-[10px] font-bold text-rose-600 dark:text-rose-400"
-                                title={`Loved by ${video.creatorDisplayName}`}
-                              >
-                                <UserAvatar
-                                  uid={video.creatorId}
-                                  fallbackPhotoURL={video.creatorPhotoURL}
-                                  fallbackDisplayName={video.creatorDisplayName}
-                                  size="xs"
-                                  className="w-3.5 h-3.5 rounded-full"
-                                />
-                                <Heart className="w-2.5 h-2.5 fill-rose-500 text-rose-500" />
-                              </div>
-                            ) : null}
-
-                            {/* Reply Button */}
-                            <button 
-                              onClick={() => handleReplyClick(comm.commentId)}
-                              className="px-2.5 py-1 text-[11px] font-extrabold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-all cursor-pointer"
-                            >
-                              Reply
-                            </button>
-                          </div>
-                        </>
-                      )}
-
-                      {/* Reply Input Form */}
-                      {editingCommentId === `reply-${comm.commentId}` && (
-                        <div className="mt-4 flex gap-2">
-                          <input
-                            type="text"
-                            autoFocus
-                            placeholder="Write a reply..."
-                            value={editingCommentText}
-                            onChange={(e) => setEditingCommentText(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && !e.shiftKey && editingCommentText.trim()) {
-                                e.preventDefault();
-                                handlePostReply(comm.commentId);
-                              }
-                            }}
-                            className="flex-1 px-4 py-2 text-xs border border-slate-200 dark:border-[#334155] bg-slate-50 dark:bg-[#1E293B] rounded-xl font-bold focus:outline-none focus:ring-1 focus:ring-blue-500"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handlePostReply(comm.commentId)}
-                            disabled={!editingCommentText.trim()}
-                            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[10px] font-black uppercase rounded-xl cursor-pointer transition-colors shadow-xs"
-                          >
-                            Reply
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingCommentId(null);
-                              setEditingCommentText('');
-                            }}
-                            className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-black uppercase rounded-xl cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      )}
-
-                      {/* Dropdown controls */}
-                      <div className="absolute top-3 right-3 flex items-center">
-                        <button
-                          onClick={() => toggleCommentDropdown(comm.commentId)}
-                          className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 rounded-xl cursor-pointer"
-                        >
-                          <MoreVertical className="w-3.5 h-3.5" />
-                        </button>
-
-                        {commentDropdownRef.current[comm.commentId] && (
-                          <div className="absolute right-0 top-8 bg-white dark:bg-[#111827] border border-slate-200 dark:border-[#334155] rounded-xl shadow-xl z-10 py-1.5 min-w-36 text-[10px] font-black uppercase tracking-widest overflow-hidden">
-                            {/* Pin / Unpin Button (Channel Creator or Admin only) */}
-                            {isVideoOwner && (
-                              <button
-                                onClick={() => {
-                                  handlePinComment(comm.commentId, !comm.isPinned);
-                                  toggleCommentDropdown(comm.commentId);
-                                }}
-                                className="w-full px-4 py-2 hover:bg-blue-50 dark:hover:bg-slate-800 text-left flex items-center gap-2 text-blue-600 dark:text-blue-400 transition-colors"
-                              >
-                                <Pin className={`w-3.5 h-3.5 rotate-45 ${comm.isPinned ? 'fill-current' : ''}`} />
-                                {comm.isPinned ? 'Unpin Comment' : 'Pin Comment'}
-                              </button>
-                            )}
-
-                            {currentUser?.uid === comm.uid ? (
-                              <>
-                                <button
-                                  onClick={() => {
-                                    setEditingCommentId(comm.commentId);
-                                    setEditingCommentText(comm.text);
-                                    toggleCommentDropdown(comm.commentId);
-                                  }}
-                                  className="w-full px-4 py-2 hover:bg-blue-50 dark:hover:bg-slate-800 text-left flex items-center gap-2 text-slate-700 dark:text-slate-300 transition-colors"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" />
-                                  Edit
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    handleCommentDelete(comm.commentId);
-                                    toggleCommentDropdown(comm.commentId);
-                                  }}
-                                  className="w-full px-4 py-2 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 text-left flex items-center gap-2 transition-colors"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  Delete
-                                </button>
-                              </>
-                            ) : isVideoOwner ? (
-                              <button
-                                onClick={() => {
-                                  handleCommentDelete(comm.commentId);
-                                  toggleCommentDropdown(comm.commentId);
-                                }}
-                                className="w-full px-4 py-2 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 text-left flex items-center gap-2 transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                Delete
-                              </button>
-                            ) : (
-                              <button
-                                onClick={() => {
-                                  setReportType('comment');
-                                  setReportTargetId(comm.commentId);
-                                  setReportModalOpen(true);
-                                  toggleCommentDropdown(comm.commentId);
-                                }}
-                                className="w-full px-4 py-2 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 text-left flex items-center gap-2 transition-colors"
-                              >
-                                <Flag className="w-3.5 h-3.5" />
-                                Report
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Render Replies (Collapsible YouTube-Style) */}
-                  {(() => {
-                    const commentReplies = comments.filter(reply => reply.parentCommentId === comm.commentId);
-                    const repliesCount = commentReplies.length;
-                    const isExpanded = expandedReplies[comm.commentId];
-
-                    if (repliesCount === 0) return null;
-
-                    return (
-                      <div className="ml-12 mt-2 space-y-3">
-                        <button
-                          onClick={() => setExpandedReplies(prev => ({ ...prev, [comm.commentId]: !isExpanded }))}
-                          className="text-xs font-black text-blue-600 dark:text-blue-400 hover:text-blue-700 flex items-center gap-1.5 cursor-pointer transition-colors select-none py-1 focus:outline-none"
-                        >
-                          <span className="text-[10px]">{isExpanded ? '▲' : '▼'}</span>
-                          <span>{isExpanded ? 'Hide replies' : `Show ${repliesCount} ${repliesCount === 1 ? 'reply' : 'replies'}`}</span>
-                        </button>
-
-                        {isExpanded && (
-                          <div className="space-y-3 pt-2 animate-in slide-in-from-top-2 duration-200">
-                            {commentReplies.map(reply => (
-                              <div key={reply.commentId} className="flex gap-3 items-start group">
-                                <UserAvatar 
-                                  uid={reply.uid}
-                                  fallbackPhotoURL={reply.photoURL}
-                                  fallbackDisplayName={reply.displayName}
-                                  size="xs"
-                                  className="shrink-0 border border-slate-200 dark:border-slate-800"
-                                />
-                                <div className="flex-1 min-w-0 bg-slate-50/50 dark:bg-[#0f0f0f]/40 p-3 rounded-2xl border border-slate-100 dark:border-slate-800 relative">
-                                  <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                                    <span className="text-[11px] font-black text-slate-900 dark:text-[#F8FAFC]">{reply.displayName}</span>
-                                    <span className="text-[9px] text-slate-400 font-medium">• {formatTimeAgo(reply.createdAt)}</span>
-                                    {reply.status === 'pending' && isVideoOwner && (
-                                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-                                        Held for review
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="text-xs text-slate-600 dark:text-slate-400 font-medium leading-relaxed">
-                                    {renderCommentText(reply.text)}
-                                  </p>
-
-                                  {/* Action row for reply */}
-                                  <div className="flex items-center gap-1 sm:gap-2 mt-2">
-                                    {isVideoOwner && reply.status === 'pending' && (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleApproveComment(reply.commentId)}
-                                        className="rounded-full bg-emerald-600 px-2 py-1 text-[9px] font-bold text-white hover:bg-emerald-700"
-                                      >
-                                        Approve
-                                      </button>
-                                    )}
-                                    <button
-                                      onClick={() => handleLikeComment(reply)}
-                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold transition-all cursor-pointer active:scale-90 ${
-                                        likedCommentIds.has(reply.commentId)
-                                          ? 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60'
-                                          : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800'
-                                      }`}
-                                      title="Like reply"
-                                    >
-                                      <ThumbsUp className={`w-3 h-3 ${likedCommentIds.has(reply.commentId) ? 'fill-current' : ''}`} />
-                                      {(reply.likesCount || 0) > 0 && (
-                                        <span className="text-[10px]">
-                                          {formatViews(reply.likesCount)}
-                                        </span>
-                                      )}
-                                    </button>
-
-                                    <button
-                                      onClick={() => handleDislikeComment(reply)}
-                                      className={`p-1 rounded-full text-xs transition-all cursor-pointer active:scale-90 ${
-                                        dislikedCommentIds.has(reply.commentId)
-                                          ? 'text-slate-900 dark:text-white bg-slate-200 dark:bg-slate-700'
-                                          : 'text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800'
-                                      }`}
-                                      title="Dislike reply"
-                                    >
-                                      <ThumbsDown className={`w-3 h-3 ${dislikedCommentIds.has(reply.commentId) ? 'fill-current' : ''}`} />
-                                    </button>
-
-                                    {isVideoOwner ? (
-                                      <button
-                                        onClick={() => handleHeartComment(reply)}
-                                        className={`p-1 rounded-full transition-all cursor-pointer active:scale-90 ${
-                                          reply.hasCreatorHeart
-                                            ? 'text-rose-500 bg-rose-50 dark:bg-rose-950/40'
-                                            : 'text-slate-400 hover:text-rose-500'
-                                        }`}
-                                        title={reply.hasCreatorHeart ? "Remove heart" : "Heart reply"}
-                                      >
-                                        <Heart className={`w-3 h-3 ${reply.hasCreatorHeart ? 'fill-rose-500 text-rose-500' : ''}`} />
-                                      </button>
-                                    ) : reply.hasCreatorHeart ? (
-                                      <div 
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/40 text-[9px] font-bold text-rose-500"
-                                        title={`Loved by ${video.creatorDisplayName}`}
-                                      >
-                                        <Heart className="w-2.5 h-2.5 fill-rose-500 text-rose-500" />
-                                      </div>
-                                    ) : null}
-                                  </div>
-                                  
-                                  {/* Dropdown for replies (only delete for owner) */}
-                                  {currentUser?.uid === reply.uid && (
-                                    <button 
-                                      onClick={() => handleCommentDelete(reply.commentId)}
-                                      className="absolute top-2 right-2 p-1 text-slate-300 hover:text-rose-500 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
-                                    >
-                                      <X className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </div>
-                    ))}
-                    {remainingCount > 0 && (
-                      <div className="pt-2 flex justify-center">
-                        <button
-                          type="button"
-                          onClick={() => setVisibleCommentsCount(prev => prev + 10)}
-                          className="px-5 py-2.5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-[#1E293B] dark:hover:bg-slate-800 text-xs font-extrabold text-blue-600 dark:text-blue-400 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer active:scale-95 flex items-center gap-2"
-                        >
-                          <ChevronDown className="w-4 h-4" />
-                          <span>
-                            {isHindi
-                              ? `और कमेंट देखें (${remainingCount} बाकी)`
-                              : `Show more comments (${remainingCount} remaining)`}
-                          </span>
-                        </button>
-                      </div>
+                  <div className="mt-2 flex items-center gap-2.5">
+                    {previewComment ? (
+                      <>
+                        <UserAvatar
+                          uid={previewComment.uid}
+                          fallbackPhotoURL={previewComment.photoURL}
+                          fallbackDisplayName={previewComment.displayName || previewComment.username}
+                          size="sm"
+                          className="w-6 h-6 shrink-0 text-[10px]"
+                        />
+                        <p className="text-[13px] text-[#0f0f0f] dark:text-[#f1f1f1] line-clamp-1 flex-1 min-w-0 font-normal">
+                          {previewComment.text}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <UserAvatar
+                          uid={currentUser?.uid}
+                          fallbackPhotoURL={currentUserProfile?.photoURL}
+                          fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username || 'You'}
+                          size="sm"
+                          className="w-6 h-6 shrink-0 text-[10px]"
+                        />
+                        <p className="text-[13px] text-[#606060] dark:text-[#aaaaaa] line-clamp-1 flex-1 min-w-0">
+                          {!isOnline
+                            ? (isHindi ? 'ऑफ़लाइन होने पर कमेंट्स उपलब्ध नहीं हैं' : 'Comments unavailable offline')
+                            : (isHindi ? 'कमेंट लिखें...' : 'Add a comment...')}
+                        </p>
+                      </>
                     )}
-                  </>
+                  </div>
                 );
-              })()
-            )}
-          </div>
-        </>
-      )}
-            </>
-          )}
-    </div>
+              })()}
+            </button>
+
+            {/* Mobile Docked YouTube-Style Comments Bottom Sheet */}
+            <VideoCommentsPanel
+              mode="sheet"
+              isOpen={mobileCommentsSheetOpen}
+              topOffsetPx={mobileCommentsTopPx}
+              video={video}
+              comments={comments}
+              commentsLoading={commentsLoading}
+              visibleCommentsCount={visibleCommentsCount}
+              isOnline={isOnline}
+              isHindi={isHindi}
+              isVideoOwner={isVideoOwner}
+              currentUserUid={currentUser?.uid}
+              currentUserProfile={effectiveUserProfile}
+              newCommentText={newCommentText}
+              setNewCommentText={setNewCommentText}
+              isPostingComment={isPostingComment}
+              likedCommentIds={likedCommentIds}
+              dislikedCommentIds={dislikedCommentIds}
+              expandedReplies={expandedReplies}
+              setExpandedReplies={setExpandedReplies}
+              editingCommentId={editingCommentId}
+              setEditingCommentId={setEditingCommentId}
+              editingCommentText={editingCommentText}
+              setEditingCommentText={setEditingCommentText}
+              renderCommentText={renderCommentText}
+              onClose={() => setMobileCommentsSheetOpen(false)}
+              onLoadMore={() => setVisibleCommentsCount((prev) => prev + 10)}
+              onPostComment={handlePostComment}
+              onPostReply={handlePostReply}
+              onStartReply={handleReplyClick}
+              onApproveComment={handleApproveComment}
+              onLikeComment={handleLikeComment}
+              onDislikeComment={handleDislikeComment}
+              onHeartComment={handleHeartComment}
+              onPinComment={handlePinComment}
+              onEditComment={handleCommentEdit}
+              onDeleteComment={handleCommentDelete}
+              onReportComment={(id) => {
+                setReportType('comment');
+                setReportTargetId(id);
+                setReportModalOpen(true);
+              }}
+              onRequireAuth={() => {
+                addToast(isHindi ? 'कमेंट करने के लिए साइन इन करें।' : 'Please sign in to leave comments.', 'info');
+                navigate('signin');
+              }}
+            />
+
+            {/* Desktop Clean YouTube Inline Comments Thread */}
+            <div className="hidden md:block pt-1">
+              <VideoCommentsPanel
+                mode="inline"
+                video={video}
+                comments={comments}
+                commentsLoading={commentsLoading}
+                visibleCommentsCount={visibleCommentsCount}
+                isOnline={isOnline}
+                isHindi={isHindi}
+                isVideoOwner={isVideoOwner}
+                currentUserUid={currentUser?.uid}
+                currentUserProfile={effectiveUserProfile}
+                newCommentText={newCommentText}
+                setNewCommentText={setNewCommentText}
+                isPostingComment={isPostingComment}
+                likedCommentIds={likedCommentIds}
+                dislikedCommentIds={dislikedCommentIds}
+                expandedReplies={expandedReplies}
+                setExpandedReplies={setExpandedReplies}
+                editingCommentId={editingCommentId}
+                setEditingCommentId={setEditingCommentId}
+                editingCommentText={editingCommentText}
+                setEditingCommentText={setEditingCommentText}
+                renderCommentText={renderCommentText}
+                onLoadMore={() => setVisibleCommentsCount((prev) => prev + 10)}
+                onPostComment={handlePostComment}
+                onPostReply={handlePostReply}
+                onStartReply={handleReplyClick}
+                onApproveComment={handleApproveComment}
+                onLikeComment={handleLikeComment}
+                onDislikeComment={handleDislikeComment}
+                onHeartComment={handleHeartComment}
+                onPinComment={handlePinComment}
+                onEditComment={handleCommentEdit}
+                onDeleteComment={handleCommentDelete}
+                onReportComment={(id) => {
+                  setReportType('comment');
+                  setReportTargetId(id);
+                  setReportModalOpen(true);
+                }}
+                onRequireAuth={() => {
+                  addToast(isHindi ? 'कमेंट करने के लिए साइन इन करें।' : 'Please sign in to leave comments.', 'info');
+                  navigate('signin');
+                }}
+              />
+            </div>
+          </>
+        )}
       </div>
 
       {/* SECONDARY COLUMN: Recommended Sidebar (Elevated above Ambient Light backdrop) */}

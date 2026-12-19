@@ -7,7 +7,7 @@ export const reportService = {
   // Submit content report with comprehensive categories & urgent 24h flag (IT Rules 2021 compliant)
   async submitReport(
     reporterId: string,
-    targetType: 'video' | 'comment' | 'creator',
+    targetType: 'video' | 'comment' | 'creator' | 'post',
     targetId: string,
     reason: ReportCategory,
     details?: string,
@@ -32,6 +32,15 @@ export const reportService = {
 
     try {
       await setDoc(doc(db, 'reports', reportId), report);
+      notificationService
+        .notifyAdmins({
+          title: report.isUrgent24h ? 'Admin Alert: Urgent Report (24h)' : 'Admin Alert: New Report',
+          message: `@${report.reporterUsername || 'user'} reported ${targetType} "${report.targetTitle || targetId}" (${reason}).${details ? ` Note: ${details.slice(0, 120)}` : ''}`,
+          actorUid: reporterId,
+          videoId: targetType === 'video' ? targetId : undefined,
+          videoTitle: targetType === 'video' ? report.targetTitle : undefined,
+        })
+        .catch(() => {});
       return reportId;
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `reports/${reportId}`);
@@ -132,7 +141,7 @@ export const reportService = {
     reportId: string,
     userId: string,
     username: string,
-    targetType: 'video' | 'comment' | 'creator',
+    targetType: 'video' | 'comment' | 'creator' | 'post',
     targetId: string,
     actionReceived: ModerationAction,
     appealReason: string,
@@ -160,6 +169,13 @@ export const reportService = {
         appealStatus: 'pending',
         appealReason: appealReason
       }).catch(() => {});
+      notificationService
+        .notifyAdmins({
+          title: 'Admin Alert: New Moderation Appeal',
+          message: `User appealed ${appeal.targetType} #${appeal.targetId}: ${appealReason.slice(0, 140)}`,
+          actorUid: userId,
+        })
+        .catch(() => {});
       return appealId;
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `appeals/${appealId}`);

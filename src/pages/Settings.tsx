@@ -2604,7 +2604,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                       >
                         <div className="flex items-center justify-between text-xs gap-2">
                           <span className="font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                            <span>{isHindi ? 'वॉच घंटे · 12 माह' : 'Watch hours · 12m'}</span>
+                            <span>{isHindi ? 'वॉच घंटे · 12 महीने' : 'Watch hours · 12 Months'}</span>
                             {watchHoursRequirementMet && (
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                             )}
@@ -2634,7 +2634,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                       >
                         <div className="flex items-center justify-between text-xs gap-2">
                           <span className="font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                            <span>{isHindi ? 'क्लिप्स व्यूज · 90 दिन' : 'Clips views · 90d'}</span>
+                            <span>{isHindi ? 'क्लिप्स व्यूज · 90 दिन' : 'Clips views · 90 Days'}</span>
                             {clipsViewsRequirementMet && (
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                             )}
@@ -2751,7 +2751,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                                     : 'bg-white dark:bg-[#0f1115] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                                 }`}
                               >
-                                1,000 Watch Hours (12m)
+                                1,000 Watch Hours (12 Months)
                               </button>
                               <button
                                 type="button"
@@ -2762,7 +2762,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                                     : 'bg-white dark:bg-[#0f1115] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                                 }`}
                               >
-                                1M Clips Views (90d)
+                                1M Clips Views (90 Days)
                               </button>
                             </div>
                           )}

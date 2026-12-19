@@ -1,16 +1,21 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { deleteField, doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 
 const PREFIX_DM_V1 = 'si_e2ee_v1:';
 const PREFIX_DM_V2 = 'si_e2ee_v2:';
 const PREFIX_GRP_V1 = 'si_grp_v1:';
+const PREFIX_GRP_V2 = 'si_grp_v2:';
 const PREFIX_POCKET_V1 = 'si_pocket_v1:';
+const PREFIX_SELF_WRAP = 'si_self_wrap_v1:';
 const PREFIX_LOCAL_SEAL = 'si_sec_v1:';
 
 const IDB_NAME = 'si_privacy_keystore';
 const IDB_STORE = 'keys';
 
-// Domain separation constants (never exposed to UI or logs)
+const PBKDF2_ITERATIONS = 250_000;
+export const E2EE_VAULT_LOCKED_EVENT = 'si-e2ee-vault-locked';
+
+// Legacy domain separation constants (read-only compatibility for historical messages)
 const DM_SALT_V1 = 'SI::E2EE::DM::V1::BHARAT';
 const GRP_SALT_V1 = 'SI::E2EE::GRP::V1::BHARAT';
 const POCKET_SALT_V1 = 'SI::E2EE::POCKET::V1::BHARAT';
@@ -22,9 +27,19 @@ export interface UserE2EEKeyMaterial {
   pocketKeyB64: string;
 }
 
+export interface WrappedGroupKeyEntry {
+  senderUid: string;
+  wrappedKey: string;
+  updatedAt?: string;
+}
+
+export type WrappedGroupKeyMap = Record<string, WrappedGroupKeyEntry>;
+export type E2EEBackupStatus = 'missing' | 'unprotected' | 'locked' | 'protected';
+
 const identityMemoryCache = new Map<string, UserE2EEKeyMaterial>();
 const identityInflight = new Map<string, Promise<UserE2EEKeyMaterial | null>>();
 const derivedKeyCache = new Map<string, CryptoKey>();
+const groupSecretMemoryCache = new Map<string, string>();
 const publicKeyLookupCache = new Map<string, { jwk: JsonWebKey | null; expiresAt: number }>();
 
 const textEncoder = new TextEncoder();
@@ -91,7 +106,7 @@ async function readKeyMaterialFromIdb(uid: string): Promise<UserE2EEKeyMaterial 
       const req = store.get(uid);
       req.onsuccess = () => {
         const res = req.result as UserE2EEKeyMaterial | undefined;
-        resolve(res && res.privateKeyJwk && res.publicKeyJwk ? res : null);
+        resolve(res && res.privateKeyJwk && res.publicKeyJwk && res.pocketKeyB64 ? res : null);
       };
       req.onerror = () => resolve(null);
     } catch {
@@ -143,6 +158,32 @@ async function deriveDeterministicAesKey(secretInput: string, infoContext: strin
 
   derivedKeyCache.set(cacheId, aesKey);
   return aesKey;
+}
+
+async function derivePassphraseAesKey(
+  passphrase: string,
+  saltBytes: Uint8Array,
+  iterations = PBKDF2_ITERATIONS
+): Promise<CryptoKey> {
+  const baseKey = await window.crypto.subtle.importKey(
+    'raw',
+    toArrayBuffer(textEncoder.encode(passphrase)),
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  );
+  return window.crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      hash: 'SHA-256',
+      salt: toArrayBuffer(saltBytes),
+      iterations,
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
 }
 
 async function deriveEcdhConversationKey(
@@ -197,6 +238,26 @@ async function deriveEcdhConversationKey(
   return aesKey;
 }
 
+async function importGroupAesKey(groupKeyB64: string): Promise<CryptoKey> {
+  const cacheId = `grp_raw:${groupKeyB64}`;
+  const cached = derivedKeyCache.get(cacheId);
+  if (cached) return cached;
+
+  const rawBytes = base64ToBytes(groupKeyB64);
+  if (rawBytes.length !== 32) {
+    throw new Error('Invalid group encryption key length');
+  }
+  const key = await window.crypto.subtle.importKey(
+    'raw',
+    toArrayBuffer(rawBytes),
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+  derivedKeyCache.set(cacheId, key);
+  return key;
+}
+
 async function encryptWithAesGcm(key: CryptoKey, plaintext: string, prefix: string): Promise<string> {
   const iv = window.crypto.getRandomValues(new Uint8Array(12));
   const encoded = textEncoder.encode(plaintext);
@@ -233,6 +294,7 @@ export function isEncryptedCiphertext(value?: string | null): boolean {
   return (
     value.startsWith(PREFIX_DM_V2) ||
     value.startsWith(PREFIX_DM_V1) ||
+    value.startsWith(PREFIX_GRP_V2) ||
     value.startsWith(PREFIX_GRP_V1) ||
     value.startsWith(PREFIX_POCKET_V1)
   );
@@ -243,11 +305,13 @@ export function cachePartnerPublicKey(uid: string, jwk?: JsonWebKey | null): voi
   publicKeyLookupCache.set(uid, { jwk, expiresAt: Date.now() + 600_000 });
 }
 
-export async function getPartnerPublicKey(uid: string): Promise<JsonWebKey | null> {
+export async function getPartnerPublicKey(uid: string, forceRefresh = false): Promise<JsonWebKey | null> {
   if (!uid) return null;
-  const cached = publicKeyLookupCache.get(uid);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.jwk;
+  if (!forceRefresh) {
+    const cached = publicKeyLookupCache.get(uid);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.jwk;
+    }
   }
   try {
     const snap = await getDoc(doc(db, 'users', uid));
@@ -263,6 +327,161 @@ export async function getPartnerPublicKey(uid: string): Promise<JsonWebKey | nul
     // Ignore transient offline/permission lookup issues
   }
   return null;
+}
+
+export function notifyVaultLocked(uid: string): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(E2EE_VAULT_LOCKED_EVENT, { detail: { uid } }));
+  }
+}
+
+export async function getE2EEBackupStatus(uid: string): Promise<E2EEBackupStatus> {
+  if (!uid || !hasWebCrypto()) return 'missing';
+  const localMaterial = identityMemoryCache.get(uid) || (await readKeyMaterialFromIdb(uid));
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'private', 'e2ee'));
+    if (snap.exists()) {
+      const data = snap.data() as { isPassphraseProtected?: boolean; encryptedVault?: string };
+      if (data.isPassphraseProtected && data.encryptedVault) {
+        return localMaterial ? 'protected' : 'locked';
+      }
+      return localMaterial ? 'unprotected' : 'unprotected';
+    }
+  } catch {
+    // Fallback to local state if offline
+  }
+  return localMaterial ? 'unprotected' : 'missing';
+}
+
+export async function enableE2EEBackupPassphrase(uid: string, passphrase: string): Promise<void> {
+  if (!uid || !hasWebCrypto()) {
+    throw new Error('Secure encryption is not available on this device.');
+  }
+  const cleanPassphrase = passphrase.trim();
+  if (cleanPassphrase.length < 6) {
+    throw new Error('Use at least 6 characters for your encryption passphrase.');
+  }
+
+  const material = await ensureUserE2EEIdentity(uid);
+  if (!material) {
+    throw new Error('Your chat encryption key is locked. Unlock it first.');
+  }
+
+  const salt = window.crypto.getRandomValues(new Uint8Array(16));
+  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const wrappingKey = await derivePassphraseAesKey(cleanPassphrase, salt, PBKDF2_ITERATIONS);
+  const plaintext = JSON.stringify({
+    publicKeyJwk: material.publicKeyJwk,
+    privateKeyJwk: material.privateKeyJwk,
+    pocketKeyB64: material.pocketKeyB64,
+  });
+
+  const encryptedBuf = await window.crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: toArrayBuffer(iv) },
+    wrappingKey,
+    toArrayBuffer(textEncoder.encode(plaintext))
+  );
+
+  // Store ONLY the encrypted vault blob in Firestore and delete plaintext private keys
+  await setDoc(
+    doc(db, 'users', uid, 'private', 'e2ee'),
+    {
+      encryptedVault: bytesToBase64(new Uint8Array(encryptedBuf)),
+      vaultSalt: bytesToBase64(salt),
+      vaultIv: bytesToBase64(iv),
+      kdf: 'PBKDF2-SHA256',
+      iterations: PBKDF2_ITERATIONS,
+      isPassphraseProtected: true,
+      publicKeyJwk: material.publicKeyJwk,
+      privateKeyJwk: deleteField(),
+      pocketKeyB64: deleteField(),
+      algorithm: 'ECDH-P256+AES-256-GCM+PBKDF2-VAULT',
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
+
+  await setDoc(doc(db, 'users', uid), { e2eePublicKey: material.publicKeyJwk }, { merge: true }).catch(() => {});
+}
+
+export async function unlockE2EEWithPassphrase(uid: string, passphrase: string): Promise<UserE2EEKeyMaterial> {
+  if (!uid || !hasWebCrypto()) {
+    throw new Error('Secure encryption is not available on this device.');
+  }
+  const cleanPassphrase = passphrase.trim();
+  if (!cleanPassphrase) {
+    throw new Error('Enter your encryption passphrase.');
+  }
+
+  const snap = await getDoc(doc(db, 'users', uid, 'private', 'e2ee'));
+  if (!snap.exists()) {
+    throw new Error('No encrypted backup found for this account.');
+  }
+  const data = snap.data() as {
+    encryptedVault?: string;
+    vaultSalt?: string;
+    vaultIv?: string;
+    iterations?: number;
+  };
+  if (!data.encryptedVault || !data.vaultSalt || !data.vaultIv) {
+    throw new Error('Encrypted backup is incomplete.');
+  }
+
+  try {
+    const salt = base64ToBytes(data.vaultSalt);
+    const iv = base64ToBytes(data.vaultIv);
+    const cipherBytes = base64ToBytes(data.encryptedVault);
+    const iterations = typeof data.iterations === 'number' && data.iterations >= 100_000
+      ? data.iterations
+      : PBKDF2_ITERATIONS;
+    const wrappingKey = await derivePassphraseAesKey(cleanPassphrase, salt, iterations);
+
+    const plainBuf = await window.crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: toArrayBuffer(iv) },
+      wrappingKey,
+      toArrayBuffer(cipherBytes)
+    );
+    const parsed = JSON.parse(textDecoder.decode(plainBuf)) as Partial<UserE2EEKeyMaterial>;
+    if (!parsed.publicKeyJwk || !parsed.privateKeyJwk || !parsed.pocketKeyB64) {
+      throw new Error('Malformed vault payload');
+    }
+
+    const restored: UserE2EEKeyMaterial = {
+      uid,
+      publicKeyJwk: parsed.publicKeyJwk,
+      privateKeyJwk: parsed.privateKeyJwk,
+      pocketKeyB64: parsed.pocketKeyB64,
+    };
+
+    identityMemoryCache.set(uid, restored);
+    cachePartnerPublicKey(uid, restored.publicKeyJwk);
+    await writeKeyMaterialToIdb(restored);
+    await setDoc(doc(db, 'users', uid), { e2eePublicKey: restored.publicKeyJwk }, { merge: true }).catch(() => {});
+    return restored;
+  } catch {
+    throw new Error('Incorrect passphrase. Please try again.');
+  }
+}
+
+export async function removeE2EEBackupPassphrase(uid: string, currentPassphrase: string): Promise<void> {
+  const restored = await unlockE2EEWithPassphrase(uid, currentPassphrase);
+  await setDoc(
+    doc(db, 'users', uid, 'private', 'e2ee'),
+    {
+      publicKeyJwk: restored.publicKeyJwk,
+      privateKeyJwk: restored.privateKeyJwk,
+      pocketKeyB64: restored.pocketKeyB64,
+      encryptedVault: deleteField(),
+      vaultSalt: deleteField(),
+      vaultIv: deleteField(),
+      kdf: deleteField(),
+      iterations: deleteField(),
+      isPassphraseProtected: false,
+      algorithm: 'ECDH-P256+AES-256-GCM',
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true }
+  );
 }
 
 export async function ensureUserE2EEIdentity(uid: string): Promise<UserE2EEKeyMaterial | null> {
@@ -283,12 +502,25 @@ export async function ensureUserE2EEIdentity(uid: string): Promise<UserE2EEKeyMa
         return idbMaterial;
       }
 
-      // 2. Sync from user's strictly private Firestore vault (users/{uid}/private/e2ee)
+      // 2. Check user's strictly private Firestore vault (users/{uid}/private/e2ee)
       const privateKeyRef = doc(db, 'users', uid, 'private', 'e2ee');
       try {
         const snap = await getDoc(privateKeyRef);
         if (snap.exists()) {
-          const data = snap.data() as Partial<UserE2EEKeyMaterial>;
+          const data = snap.data() as Partial<UserE2EEKeyMaterial> & {
+            isPassphraseProtected?: boolean;
+            encryptedVault?: string;
+          };
+
+          // CRITICAL: If user protected their backup with a passphrase, NEVER overwrite it!
+          if (data.isPassphraseProtected && data.encryptedVault) {
+            if (data.publicKeyJwk) {
+              cachePartnerPublicKey(uid, data.publicKeyJwk);
+            }
+            notifyVaultLocked(uid);
+            return null;
+          }
+
           if (data.publicKeyJwk && data.privateKeyJwk && data.pocketKeyB64) {
             const restored: UserE2EEKeyMaterial = {
               uid,
@@ -335,6 +567,7 @@ export async function ensureUserE2EEIdentity(uid: string): Promise<UserE2EEKeyMa
           publicKeyJwk,
           privateKeyJwk,
           pocketKeyB64,
+          isPassphraseProtected: false,
           algorithm: 'ECDH-P256+AES-256-GCM',
           updatedAt: new Date().toISOString(),
         }, { merge: true }),
@@ -353,38 +586,50 @@ export async function ensureUserE2EEIdentity(uid: string): Promise<UserE2EEKeyMa
   return task;
 }
 
+/**
+ * Encrypts direct messages STRICTLY with ECDH P-256 + HKDF-SHA256 + AES-256-GCM (V2).
+ * Never downgrades silently to predictable UID-based V1 or plaintext on send.
+ */
 export async function encryptDirectText(
   myUid: string,
   partnerUid: string,
   plaintext: string,
   partnerPublicKey?: JsonWebKey | null
 ): Promise<string> {
-  if (!plaintext || isEncryptedCiphertext(plaintext) || !hasWebCrypto()) {
+  if (!plaintext || isEncryptedCiphertext(plaintext)) {
     return plaintext;
+  }
+  if (!hasWebCrypto()) {
+    throw new Error('Secure end-to-end encryption requires a modern browser.');
   }
   if (myUid && partnerUid && myUid === partnerUid) {
     return encryptPocketText(myUid, plaintext);
   }
-  try {
-    const pairKey = [myUid, partnerUid].sort().join('_');
-    const myMaterial = myUid ? await ensureUserE2EEIdentity(myUid) : null;
-    const resolvedPartnerPub = partnerPublicKey || (partnerUid ? await getPartnerPublicKey(partnerUid) : null);
 
-    if (myMaterial?.privateKeyJwk && resolvedPartnerPub?.x && resolvedPartnerPub?.y) {
-      const ecdhAesKey = await deriveEcdhConversationKey(
-        myUid,
-        partnerUid,
-        myMaterial.privateKeyJwk,
-        resolvedPartnerPub
-      );
-      return await encryptWithAesGcm(ecdhAesKey, plaintext, PREFIX_DM_V2);
-    }
-
-    const fallbackKey = await deriveDeterministicAesKey(pairKey, DM_SALT_V1);
-    return await encryptWithAesGcm(fallbackKey, plaintext, PREFIX_DM_V1);
-  } catch {
-    return plaintext;
+  const myMaterial = myUid ? await ensureUserE2EEIdentity(myUid) : null;
+  if (!myMaterial?.privateKeyJwk) {
+    throw new Error('Your chat encryption key is locked. Please unlock your encrypted backup first.');
   }
+
+  let resolvedPartnerPub = partnerPublicKey?.x && partnerPublicKey?.y
+    ? partnerPublicKey
+    : (partnerUid ? await getPartnerPublicKey(partnerUid) : null);
+
+  if (!resolvedPartnerPub?.x || !resolvedPartnerPub?.y) {
+    resolvedPartnerPub = partnerUid ? await getPartnerPublicKey(partnerUid, true) : null;
+  }
+
+  if (!resolvedPartnerPub?.x || !resolvedPartnerPub?.y) {
+    throw new Error('Recipient has not initialized end-to-end encryption yet. Ask them to open Messages once.');
+  }
+
+  const ecdhAesKey = await deriveEcdhConversationKey(
+    myUid,
+    partnerUid,
+    myMaterial.privateKeyJwk,
+    resolvedPartnerPub
+  );
+  return encryptWithAesGcm(ecdhAesKey, plaintext, PREFIX_DM_V2);
 }
 
 export async function decryptDirectText(
@@ -418,7 +663,7 @@ export async function decryptDirectText(
       try {
         publicKeyLookupCache.delete(partnerUid);
         const myMaterial = myUid ? await ensureUserE2EEIdentity(myUid) : null;
-        const freshPartnerPub = partnerUid ? await getPartnerPublicKey(partnerUid) : null;
+        const freshPartnerPub = partnerUid ? await getPartnerPublicKey(partnerUid, true) : null;
         if (myMaterial?.privateKeyJwk && freshPartnerPub?.x && freshPartnerPub?.y) {
           const ecdhAesKey = await deriveEcdhConversationKey(
             myUid,
@@ -435,6 +680,7 @@ export async function decryptDirectText(
     return 'Encrypted message';
   }
 
+  // Legacy V1 read-only compatibility so older messages stay readable
   if (value.startsWith(PREFIX_DM_V1)) {
     if (!hasWebCrypto()) return 'Encrypted message';
     try {
@@ -449,39 +695,176 @@ export async function decryptDirectText(
   return value;
 }
 
-export async function encryptGroupText(groupId: string, plaintext: string): Promise<string> {
-  if (!plaintext || isEncryptedCiphertext(plaintext) || !hasWebCrypto()) return plaintext;
-  try {
-    const key = await deriveDeterministicAesKey(groupId, GRP_SALT_V1);
-    return await encryptWithAesGcm(key, plaintext, PREFIX_GRP_V1);
-  } catch {
-    return plaintext;
-  }
+// ============================================================
+// PER-GROUP RANDOM AES-256-GCM KEY MANAGEMENT (si_grp_v2:)
+// ============================================================
+
+export function generateRandomGroupKeyB64(): string {
+  const bytes = window.crypto.getRandomValues(new Uint8Array(32));
+  return bytesToBase64(bytes);
 }
 
-export async function decryptGroupText(groupId: string, value: string): Promise<string> {
-  if (!value || typeof value !== 'string' || !value.startsWith(PREFIX_GRP_V1)) {
-    return value || '';
+export function cacheGroupSecretKey(groupId: string, groupKeyB64?: string | null): void {
+  if (!groupId || !groupKeyB64) return;
+  groupSecretMemoryCache.set(groupId, groupKeyB64);
+}
+
+export function getCachedGroupSecretKey(groupId: string): string | null {
+  return groupSecretMemoryCache.get(groupId) || null;
+}
+
+export async function wrapGroupKeyForMembers(
+  senderUid: string,
+  groupKeyB64: string,
+  memberUids: string[],
+  existingMap?: WrappedGroupKeyMap
+): Promise<WrappedGroupKeyMap> {
+  const out: WrappedGroupKeyMap = existingMap ? { ...existingMap } : {};
+  if (!senderUid || !groupKeyB64 || !hasWebCrypto()) return out;
+
+  const myMaterial = await ensureUserE2EEIdentity(senderUid);
+  if (!myMaterial?.privateKeyJwk || !myMaterial?.pocketKeyB64) return out;
+
+  const nowIso = new Date().toISOString();
+  const uniqueMembers = [...new Set(memberUids.filter((id) => typeof id === 'string' && id.trim().length > 0))];
+
+  for (const memberUid of uniqueMembers) {
+    if (out[memberUid]?.wrappedKey) continue;
+    try {
+      if (memberUid === senderUid) {
+        const selfKey = await deriveDeterministicAesKey(
+          `vault:${senderUid}:${myMaterial.pocketKeyB64}`,
+          POCKET_SALT_V1
+        );
+        const wrappedKey = await encryptWithAesGcm(selfKey, groupKeyB64, PREFIX_SELF_WRAP);
+        out[memberUid] = { senderUid, wrappedKey, updatedAt: nowIso };
+      } else {
+        const memberPub = await getPartnerPublicKey(memberUid);
+        if (memberPub?.x && memberPub?.y) {
+          const ecdhKey = await deriveEcdhConversationKey(
+            senderUid,
+            memberUid,
+            myMaterial.privateKeyJwk,
+            memberPub
+          );
+          const wrappedKey = await encryptWithAesGcm(ecdhKey, groupKeyB64, PREFIX_DM_V2);
+          out[memberUid] = { senderUid, wrappedKey, updatedAt: nowIso };
+        }
+      }
+    } catch {
+      // Skip member whose key isn't initialized yet; will wrap lazily once available
+    }
   }
-  if (!hasWebCrypto()) return 'Encrypted message';
+
+  return out;
+}
+
+export async function unwrapGroupKeyForMember(
+  groupId: string,
+  myUid: string,
+  wrappedMap?: WrappedGroupKeyMap | null
+): Promise<string | null> {
+  const cached = groupSecretMemoryCache.get(groupId);
+  if (cached) return cached;
+  if (!myUid || !wrappedMap || !hasWebCrypto()) return null;
+
+  const entry = wrappedMap[myUid];
+  if (!entry?.wrappedKey) return null;
+
   try {
-    const key = await deriveDeterministicAesKey(groupId, GRP_SALT_V1);
-    return await decryptWithAesGcm(key, value, PREFIX_GRP_V1);
+    let secretB64 = '';
+    if (entry.wrappedKey.startsWith(PREFIX_SELF_WRAP)) {
+      const myMaterial = await ensureUserE2EEIdentity(myUid);
+      if (!myMaterial?.pocketKeyB64) return null;
+      const selfKey = await deriveDeterministicAesKey(
+        `vault:${myUid}:${myMaterial.pocketKeyB64}`,
+        POCKET_SALT_V1
+      );
+      secretB64 = await decryptWithAesGcm(selfKey, entry.wrappedKey, PREFIX_SELF_WRAP);
+    } else if (entry.wrappedKey.startsWith(PREFIX_DM_V2) && entry.senderUid) {
+      const myMaterial = await ensureUserE2EEIdentity(myUid);
+      if (!myMaterial?.privateKeyJwk) return null;
+      const senderPub = await getPartnerPublicKey(entry.senderUid);
+      if (!senderPub?.x || !senderPub?.y) return null;
+      const ecdhKey = await deriveEcdhConversationKey(
+        myUid,
+        entry.senderUid,
+        myMaterial.privateKeyJwk,
+        senderPub
+      );
+      secretB64 = await decryptWithAesGcm(ecdhKey, entry.wrappedKey, PREFIX_DM_V2);
+    }
+    if (secretB64 && base64ToBytes(secretB64).length === 32) {
+      groupSecretMemoryCache.set(groupId, secretB64);
+      return secretB64;
+    }
   } catch {
-    return 'Encrypted message';
+    return null;
   }
+  return null;
+}
+
+export async function encryptGroupText(
+  groupId: string,
+  plaintext: string,
+  groupKeyB64?: string | null
+): Promise<string> {
+  if (!plaintext || isEncryptedCiphertext(plaintext)) return plaintext;
+  if (!hasWebCrypto()) {
+    throw new Error('Secure end-to-end encryption requires a modern browser.');
+  }
+  const resolvedSecret = groupKeyB64 || groupSecretMemoryCache.get(groupId);
+  if (!resolvedSecret) {
+    throw new Error('Group encryption key is not ready yet. Please wait a moment and retry.');
+  }
+  const key = await importGroupAesKey(resolvedSecret);
+  return encryptWithAesGcm(key, plaintext, PREFIX_GRP_V2);
+}
+
+export async function decryptGroupText(
+  groupId: string,
+  value: string,
+  groupKeyB64?: string | null
+): Promise<string> {
+  if (!value || typeof value !== 'string') return '';
+
+  if (value.startsWith(PREFIX_GRP_V2)) {
+    if (!hasWebCrypto()) return 'Encrypted message';
+    const resolvedSecret = groupKeyB64 || groupSecretMemoryCache.get(groupId);
+    if (!resolvedSecret) return 'Encrypted message';
+    try {
+      const key = await importGroupAesKey(resolvedSecret);
+      return await decryptWithAesGcm(key, value, PREFIX_GRP_V2);
+    } catch {
+      return 'Encrypted message';
+    }
+  }
+
+  // Legacy V1 read-only compatibility so older group messages stay readable
+  if (value.startsWith(PREFIX_GRP_V1)) {
+    if (!hasWebCrypto()) return 'Encrypted message';
+    try {
+      const key = await deriveDeterministicAesKey(groupId, GRP_SALT_V1);
+      return await decryptWithAesGcm(key, value, PREFIX_GRP_V1);
+    } catch {
+      return 'Encrypted message';
+    }
+  }
+
+  return value;
 }
 
 export async function encryptPocketText(uid: string, plaintext: string): Promise<string> {
-  if (!plaintext || isEncryptedCiphertext(plaintext) || !hasWebCrypto()) return plaintext;
-  try {
-    const material = await ensureUserE2EEIdentity(uid);
-    const keySource = material?.pocketKeyB64 ? `vault:${uid}:${material.pocketKeyB64}` : `fallback:${uid}`;
-    const key = await deriveDeterministicAesKey(keySource, POCKET_SALT_V1);
-    return await encryptWithAesGcm(key, plaintext, PREFIX_POCKET_V1);
-  } catch {
-    return plaintext;
+  if (!plaintext || isEncryptedCiphertext(plaintext)) return plaintext;
+  if (!hasWebCrypto()) {
+    throw new Error('Secure encryption requires a modern browser.');
   }
+  const material = await ensureUserE2EEIdentity(uid);
+  if (!material?.pocketKeyB64) {
+    throw new Error('Your encrypted vault is locked. Please unlock it with your passphrase.');
+  }
+  const key = await deriveDeterministicAesKey(`vault:${uid}:${material.pocketKeyB64}`, POCKET_SALT_V1);
+  return encryptWithAesGcm(key, plaintext, PREFIX_POCKET_V1);
 }
 
 export async function decryptPocketText(uid: string, value: string): Promise<string> {
@@ -496,7 +879,7 @@ export async function decryptPocketText(uid: string, value: string): Promise<str
         const vaultKey = await deriveDeterministicAesKey(`vault:${uid}:${material.pocketKeyB64}`, POCKET_SALT_V1);
         return await decryptWithAesGcm(vaultKey, value, PREFIX_POCKET_V1);
       } catch {
-        // Fall through to deterministic fallback check
+        // Legacy fallback check strictly for older notes
       }
     }
     const fallbackKey = await deriveDeterministicAesKey(`fallback:${uid}`, POCKET_SALT_V1);

@@ -6,11 +6,14 @@ import {
   updateDoc, 
   collection, 
   onSnapshot,
-  writeBatch 
+  writeBatch,
+  query,
+  where
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { Notification, User, NewsletterCampaign } from '../types';
 import { parseDateMs } from '../utils/videoUtils';
+import { OFFICIAL_SOCIALINDIA_UID } from '../utils/userUtils';
 
 export const notificationService = {
   // Create an event-based notification (safe: skips if actor is recipient)
@@ -68,6 +71,65 @@ export const notificationService = {
       await setDoc(doc(db, 'users', recipientId, 'notifications', notificationId), notification);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `users/${recipientId}/notifications/${notificationId}`);
+    }
+  },
+
+  // Notify all admin accounts (e.g. on new report or new user registration)
+  async notifyAdmins(params: {
+    title: string;
+    message: string;
+    actorUid?: string;
+    videoId?: string;
+    videoTitle?: string;
+  }): Promise<void> {
+    const cleanTitle = params.title.trim();
+    const cleanMessage = params.message.trim();
+    if (!cleanTitle || !cleanMessage) return;
+
+    const adminUids = new Set<string>([OFFICIAL_SOCIALINDIA_UID]);
+    try {
+      const snap = await getDocs(query(collection(db, 'users'), where('role', '==', 'admin')));
+      snap.docs.forEach((d) => {
+        if (d.id) adminUids.add(d.id);
+      });
+    } catch (err) {
+      console.warn('Admin lookup warning during notifyAdmins:', err);
+    }
+
+    if (params.actorUid) {
+      adminUids.delete(params.actorUid);
+    }
+
+    const targets = Array.from(adminUids);
+    if (targets.length === 0) return;
+
+    const now = new Date().toISOString();
+    const batch = writeBatch(db);
+    targets.forEach((adminUid) => {
+      const notificationId =
+        'adm_' + Math.random().toString(36).substring(2, 11) + Date.now().toString(36);
+      const notification: Notification = {
+        notificationId,
+        recipientId: adminUid,
+        actorId: 'system',
+        actorUsername: 'team_socialindia',
+        actorDisplayName: 'Team SocialIndia',
+        actorPhotoURL: '/socialindia-icon.png',
+        type: 'system',
+        title: cleanTitle,
+        message: cleanMessage,
+        videoId: params.videoId || '',
+        videoTitle: params.videoTitle || '',
+        read: false,
+        createdAt: now,
+      };
+      batch.set(doc(db, 'users', adminUid, 'notifications', notificationId), notification);
+    });
+
+    try {
+      await batch.commit();
+    } catch (err) {
+      console.warn('Admin notification dispatch skipped:', err);
     }
   },
 
@@ -220,6 +282,79 @@ export const notificationService = {
     return {
       recipientCount: recipients.length,
       activatedLegacyCount,
+      campaign,
+    };
+  },
+
+  // Send a Newsletter / Tip notification as Team SocialIndia to a single selected user
+  async sendSingleUserNotificationTip(
+    targetUser: User,
+    title: string,
+    message: string,
+    adminUid?: string
+  ): Promise<{ recipientCount: number; campaign: NewsletterCampaign }> {
+    const cleanTitle = title.trim();
+    const cleanMessage = message.trim();
+    if (!targetUser?.uid) {
+      throw new Error('Please choose a valid user.');
+    }
+    if (!cleanTitle || !cleanMessage) {
+      throw new Error('Please enter both a notification title and message.');
+    }
+
+    const now = new Date().toISOString();
+    const notificationId =
+      'nl_' + Math.random().toString(36).substring(2, 12) + Date.now().toString(36);
+
+    const notification: Notification = {
+      notificationId,
+      recipientId: targetUser.uid,
+      actorId: 'system',
+      actorUsername: 'team_socialindia',
+      actorDisplayName: 'Team SocialIndia',
+      actorPhotoURL: '/socialindia-icon.png',
+      type: 'system',
+      title: cleanTitle,
+      message: cleanMessage,
+      read: false,
+      createdAt: now,
+    };
+
+    try {
+      await setDoc(doc(db, 'users', targetUser.uid, 'notifications', notificationId), notification);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `users/${targetUser.uid}/notifications/${notificationId}`);
+      throw err;
+    }
+
+    const campaign: NewsletterCampaign = {
+      id: 'camp_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 7),
+      title: cleanTitle,
+      message: cleanMessage,
+      recipientCount: 1,
+      sentAt: now,
+      sentBy: adminUid || 'admin',
+      senderName: 'Team SocialIndia',
+      targetMode: 'single',
+      targetUserId: targetUser.uid,
+      targetUsername: targetUser.username || '',
+      targetDisplayName: targetUser.displayName || targetUser.username || 'User',
+    };
+
+    try {
+      const existing = await this.getNewsletterCampaigns();
+      const updated = [campaign, ...existing].slice(0, 50);
+      await setDoc(
+        doc(db, 'system_settings', 'newsletter_campaigns'),
+        { campaigns: updated, updatedAt: now },
+        { merge: true }
+      );
+    } catch (err) {
+      console.warn('Single-user notification sent, but campaign history write warned:', err);
+    }
+
+    return {
+      recipientCount: 1,
       campaign,
     };
   },

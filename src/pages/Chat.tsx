@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { chatService, computeNextMessageReactions } from '../services/chatService';
@@ -70,6 +70,12 @@ import {
 import { VoiceMessageBubble, VoiceRecorderBar } from '../components/chat/VoiceNoteComponents';
 import { ChatMediaLightbox, ChatMediaItem } from '../components/chat/ChatMediaLightbox';
 import { ChatImageMessage } from '../components/chat/ChatImageMessage';
+import { ChatVaultModal } from '../components/chat/ChatVaultModal';
+import {
+  E2EE_VAULT_LOCKED_EVENT,
+  E2EEBackupStatus,
+  getE2EEBackupStatus,
+} from '../utils/messageCrypto';
 import {
   downloadChatMedia,
   shareChatMedia,
@@ -140,6 +146,7 @@ export const ChatPage: React.FC = () => {
   const [chatStateUid, setChatStateUid] = useState<string | null>(() => activeUid || null);
   const prevChatUidRef = useRef<string | null>(activeUid || null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messagesChatKey, setMessagesChatKey] = useState<string>('');
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
@@ -212,9 +219,13 @@ export const ChatPage: React.FC = () => {
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [chatLinkInput, setChatLinkInput] = useState('');
   const [chatLinkError, setChatLinkError] = useState<string | null>(null);
-  const [selectedMediaFile, setSelectedMediaFile] = useState<File | null>(null);
-  const [mediaPreviewUrl, setMediaPreviewUrl] = useState<string | null>(null);
-  const [mediaType, setMediaType] = useState<'image' | 'video' | null>(null);
+  const MAX_CHAT_PHOTOS = 5;
+  type PendingChatMedia = { id: string; file: File; previewUrl: string; type: 'image' | 'video' };
+  const [selectedMediaItems, setSelectedMediaItems] = useState<PendingChatMedia[]>([]);
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+  const selectedMediaFile = selectedMediaItems[0]?.file ?? null;
+  const mediaPreviewUrl = selectedMediaItems[0]?.previewUrl ?? null;
+  const mediaType = selectedMediaItems[0]?.type ?? null;
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [activeMediaMessageId, setActiveMediaMessageId] = useState<string | null>(null);
 
@@ -229,9 +240,36 @@ export const ChatPage: React.FC = () => {
   } | null>(null);
   const [showBgModal, setShowBgModal] = useState(false);
   const [showChatInfoModal, setShowChatInfoModal] = useState(false);
+  const [showVaultModal, setShowVaultModal] = useState(false);
+  const [vaultStatus, setVaultStatus] = useState<E2EEBackupStatus>('missing');
   const [showChatSearch, setShowChatSearch] = useState(false);
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [chatSearchMatchIdx, setChatSearchMatchIdx] = useState(0);
+
+  useEffect(() => {
+    const uid = currentUser?.uid;
+    if (!uid) return;
+    let active = true;
+    void getE2EEBackupStatus(uid).then((st) => {
+      if (!active) return;
+      setVaultStatus(st);
+      if (st === 'locked') {
+        setShowVaultModal(true);
+      }
+    });
+    const onLocked = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ uid?: string }>).detail;
+      if (!detail?.uid || detail.uid === uid) {
+        setVaultStatus('locked');
+        setShowVaultModal(true);
+      }
+    };
+    window.addEventListener(E2EE_VAULT_LOCKED_EVENT, onLocked);
+    return () => {
+      active = false;
+      window.removeEventListener(E2EE_VAULT_LOCKED_EVENT, onLocked);
+    };
+  }, [currentUser?.uid]);
 
   // Voice recording & web microphone availability states
   const isAndroidApp = useMemo(() => isAndroidApkWebView(), []);
@@ -1020,6 +1058,7 @@ export const ChatPage: React.FC = () => {
   useEffect(() => {
     if (!activeUid || !isCurrentSession || !selectedUserId) {
       setMessages([]);
+      setMessagesChatKey('');
       setLoadingMessages(false);
       return;
     }
@@ -1087,6 +1126,7 @@ export const ChatPage: React.FC = () => {
         chatService.getCachedMessages(uid, selectedUserId)
       );
       setMessages(cachedMsgs);
+      setMessagesChatKey(targetKey);
       setLoadingMessages(cachedMsgs.length === 0 && navigator.onLine);
     }
 
@@ -1149,8 +1189,11 @@ export const ChatPage: React.FC = () => {
     }
   }, [currentUser?.uid, isCurrentSession, selectedUser?.isGroup, selectedUser?.isPocket, selectedUserId, unreadBySender]);
 
-  // Auto scroll to bottom (instant on chat switch/initial load, smooth only for new messages)
-  useEffect(() => {
+  // Auto scroll to bottom BEFORE paint on chat open/switch (WhatsApp-style, zero visible jump)
+  useLayoutEffect(() => {
+    const activeKey = activeUid && selectedUserId ? `${activeUid}_${selectedUserId}` : '';
+    if (!activeKey || messagesChatKey !== activeKey) return;
+
     const switchedChat = prevSelectedChatForScrollRef.current !== selectedUserId;
     prevSelectedChatForScrollRef.current = selectedUserId;
     if (switchedChat) {
@@ -1158,81 +1201,163 @@ export const ChatPage: React.FC = () => {
       setShowScrollToBottom(false);
     }
 
-    if (messages.length === 0 && !mediaPreviewUrl) return;
+    if (messages.length === 0 && selectedMediaItems.length === 0) return;
 
+    const board = messagesBoardRef.current;
     const latestMessage = messages[messages.length - 1];
-    const shouldScroll =
+    const shouldInstant =
       switchedChat ||
       shouldInstantScrollRef.current ||
-      prevMsgCountForScrollRef.current === 0 ||
+      prevMsgCountForScrollRef.current === 0;
+    const shouldScroll =
+      shouldInstant ||
       isNearBottomRef.current ||
       latestMessage?.senderId === activeUid;
-
-    const behavior: ScrollBehavior =
-      switchedChat || shouldInstantScrollRef.current || prevMsgCountForScrollRef.current === 0
-        ? 'auto'
-        : 'smooth';
 
     prevMsgCountForScrollRef.current = messages.length;
     if (messages.length > 0) {
       shouldInstantScrollRef.current = false;
     }
 
-    if (shouldScroll) {
-      messagesEndRef.current?.scrollIntoView({ behavior });
+    if (!shouldScroll) return;
+
+    if (shouldInstant && board) {
+      board.scrollTop = board.scrollHeight;
+    } else {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages.length, mediaPreviewUrl, selectedUserId, activeUid]);
+  }, [messages.length, messagesChatKey, selectedMediaItems.length, selectedUserId, activeUid]);
 
   const handleChatImageLoaded = useCallback(() => {
-    if (isNearBottomRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    if (isNearBottomRef.current && messagesBoardRef.current) {
+      messagesBoardRef.current.scrollTop = messagesBoardRef.current.scrollHeight;
     }
   }, []);
 
-  // Handle Media File Selection
+  // Handle Media File Selection (up to 5 photos at once, or 1 video)
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFiles: File[] = e.target.files ? Array.from(e.target.files) : [];
+    if (rawFiles.length === 0) return;
 
-    const isImg = file.type.startsWith('image/');
-    const isVid = file.type.startsWith('video/');
+    const maxBytes = 50 * 1024 * 1024;
+    const validImages: File[] = [];
+    let firstVideo: File | null = null;
+    let skippedInvalid = false;
+    let skippedLarge = false;
 
-    if (!isImg && !isVid) {
-      addToast('Please select a valid image or video file.', 'error');
+    for (const file of rawFiles) {
+      const isImg = file.type.startsWith('image/');
+      const isVid = file.type.startsWith('video/');
+      if (!isImg && !isVid) {
+        skippedInvalid = true;
+        continue;
+      }
+      if (file.size > maxBytes) {
+        skippedLarge = true;
+        continue;
+      }
+      if (isVid) {
+        if (!firstVideo) firstVideo = file;
+      } else {
+        validImages.push(file);
+      }
+    }
+
+    if (validImages.length === 0 && !firstVideo) {
+      setMediaNotice(
+        skippedLarge
+          ? (isHindi ? 'फ़ाइल 50MB से बड़ी है।' : 'File exceeds 50MB limit.')
+          : (isHindi ? 'कृपया सही फ़ोटो या वीडियो चुनें।' : 'Please select valid image or video files.')
+      );
       return;
     }
 
-    // Check size limit (max 50MB)
-    if (file.size > 50 * 1024 * 1024) {
-      addToast('Media file too large. Maximum size is 50MB.', 'error');
-      return;
+    // Video selected with no images → single video attachment
+    if (firstVideo && validImages.length === 0) {
+      setSelectedMediaItems(prev => {
+        prev.forEach(item => {
+          if (item.previewUrl.startsWith('blob:')) URL.revokeObjectURL(item.previewUrl);
+        });
+        return [{
+          id: `media_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          file: firstVideo!,
+          previewUrl: URL.createObjectURL(firstVideo!),
+          type: 'video'
+        }];
+      });
+      setMediaNotice(
+        skippedLarge
+          ? (isHindi ? 'कुछ बड़ी फ़ाइलें छोड़ दी गईं (अधिकतम 50MB)।' : 'Skipped files larger than 50MB.')
+          : null
+      );
+    } else {
+      // Photos selected → keep up to 5 photos total (append if existing attachments are photos)
+      setSelectedMediaItems(prev => {
+        const existingImages = prev.filter(item => item.type === 'image');
+        const removedVideos = prev.filter(item => item.type === 'video');
+        removedVideos.forEach(item => {
+          if (item.previewUrl.startsWith('blob:')) URL.revokeObjectURL(item.previewUrl);
+        });
+        const remainingSlots = Math.max(0, MAX_CHAT_PHOTOS - existingImages.length);
+        const accepted = validImages.slice(0, remainingSlots);
+        const nextAdded: PendingChatMedia[] = accepted.map(file => ({
+          id: `media_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          file,
+          previewUrl: URL.createObjectURL(file),
+          type: 'image'
+        }));
+        if (validImages.length > remainingSlots) {
+          setMediaNotice(
+            isHindi
+              ? `एक बार में अधिकतम ${MAX_CHAT_PHOTOS} फ़ोटो भेज सकते हैं।`
+              : `You can attach up to ${MAX_CHAT_PHOTOS} photos at once.`
+          );
+        } else if (skippedLarge || skippedInvalid) {
+          setMediaNotice(
+            skippedLarge
+              ? (isHindi ? '50MB से बड़ी फ़ोटो छोड़ दी गईं।' : 'Skipped photos larger than 50MB.')
+              : (isHindi ? 'अमान्य फ़ाइलें छोड़ दी गईं।' : 'Skipped unsupported files.')
+          );
+        } else {
+          setMediaNotice(null);
+        }
+        return [...existingImages, ...nextAdded];
+      });
     }
 
-    // Clean up old preview object URL if any
-    if (mediaPreviewUrl && mediaPreviewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(mediaPreviewUrl);
-    }
-
-    setSelectedMediaFile(file);
-    setMediaType(isVid ? 'video' : 'image');
-    const objectUrl = URL.createObjectURL(file);
-    setMediaPreviewUrl(objectUrl);
     setShowTray(false);
     setShowAttachMenu(false);
-
-    // Focus text input for optional caption
     setTimeout(() => {
       textInputRef.current?.focus();
     }, 50);
   };
 
+  const handleRemoveMediaItem = (id: string) => {
+    setSelectedMediaItems(prev => {
+      const target = prev.find(item => item.id === id);
+      if (target && target.previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      const next = prev.filter(item => item.id !== id);
+      if (next.length < MAX_CHAT_PHOTOS) {
+        setMediaNotice(null);
+      }
+      return next;
+    });
+  };
+
   const handleClearMedia = (revokePreview = true) => {
-    if (revokePreview && mediaPreviewUrl && mediaPreviewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(mediaPreviewUrl);
+    if (revokePreview) {
+      setSelectedMediaItems(prev => {
+        prev.forEach(item => {
+          if (item.previewUrl.startsWith('blob:')) URL.revokeObjectURL(item.previewUrl);
+        });
+        return [];
+      });
+    } else {
+      setSelectedMediaItems([]);
     }
-    setSelectedMediaFile(null);
-    setMediaPreviewUrl(null);
-    setMediaType(null);
+    setMediaNotice(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -1241,28 +1366,46 @@ export const ChatPage: React.FC = () => {
     }
   };
 
-  // Handle Image Paste from Clipboard
+  // Handle Image Paste from Clipboard (supports appending up to 5 photos)
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const items = e.clipboardData?.items;
     if (!items) return;
 
+    const pastedImages: File[] = [];
     for (let i = 0; i < items.length; i++) {
       if (items[i].type.startsWith('image/')) {
         const file = items[i].getAsFile();
-        if (file) {
-          e.preventDefault();
-          if (mediaPreviewUrl && mediaPreviewUrl.startsWith('blob:')) {
-            URL.revokeObjectURL(mediaPreviewUrl);
-          }
-          setSelectedMediaFile(file);
-          setMediaType('image');
-          setMediaPreviewUrl(URL.createObjectURL(file));
-          setShowTray(false);
-          addToast('Image attached from clipboard!', 'info');
-          break;
-        }
+        if (file) pastedImages.push(file);
       }
     }
+    if (pastedImages.length === 0) return;
+
+    e.preventDefault();
+    setSelectedMediaItems(prev => {
+      const existingImages = prev.filter(item => item.type === 'image');
+      prev.filter(item => item.type === 'video').forEach(item => {
+        if (item.previewUrl.startsWith('blob:')) URL.revokeObjectURL(item.previewUrl);
+      });
+      const remaining = Math.max(0, MAX_CHAT_PHOTOS - existingImages.length);
+      if (remaining === 0) {
+        setMediaNotice(
+          isHindi
+            ? `एक बार में अधिकतम ${MAX_CHAT_PHOTOS} फ़ोटो भेज सकते हैं।`
+            : `You can attach up to ${MAX_CHAT_PHOTOS} photos at once.`
+        );
+        return existingImages;
+      }
+      const nextAdded: PendingChatMedia[] = pastedImages.slice(0, remaining).map(file => ({
+        id: `media_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        type: 'image'
+      }));
+      setMediaNotice(null);
+      return [...existingImages, ...nextAdded];
+    });
+    setShowTray(false);
+    addToast('Image attached from clipboard!', 'info');
   };
 
   // Handle Emoji Insertion at current cursor position
@@ -1705,14 +1848,15 @@ export const ChatPage: React.FC = () => {
     }, 10);
   };
 
-  // Send Message with optional Media (queues offline with Clock status like WhatsApp)
+  // Send Message with optional single/multi Media (up to 5 photos; queues offline with Clock status like WhatsApp)
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const senderUid = currentUser?.uid || activeUid;
     if (!senderUid || !isCurrentSession || !selectedUserId || !canSendToActiveChat) return;
 
     const trimmedText = messageText.trim();
-    if (!trimmedText && !selectedMediaFile) return;
+    const mediaBatchToSend = [...selectedMediaItems];
+    if (!trimmedText && mediaBatchToSend.length === 0) return;
 
     const chatKind: 'direct' | 'group' | 'pocket' = selectedUser?.isPocket
       ? 'pocket'
@@ -1726,9 +1870,6 @@ export const ChatPage: React.FC = () => {
     setShowAttachMenu(false);
 
     const content = trimmedText;
-    const mediaFileToSend = selectedMediaFile;
-    const localPreview = mediaPreviewUrl;
-    const currentMediaType = mediaType;
 
     if (editingMessageId) {
       if (!navigator.onLine) {
@@ -1771,47 +1912,62 @@ export const ChatPage: React.FC = () => {
     // Offline queuing path (WhatsApp-style Clock -> auto-send tick on reconnect)
     if (!navigator.onLine) {
       try {
-        let offlineMediaDataUrl: string | undefined;
-        if (mediaFileToSend) {
-          if (mediaFileToSend.size > 1.5 * 1024 * 1024) {
-            addToast(
-              isHindi
-                ? 'ऑफ़लाइन में केवल टेक्स्ट या 1.5MB तक का मीडिया भेजा जा सकता है।'
-                : 'Offline mode supports text or media up to 1.5MB.',
-              'error'
-            );
-            setIsSending(false);
-            return;
+        const entries: Array<{ text: string; mediaDataUrl?: string; mediaType?: 'image' | 'video'; replyTo?: typeof reply }> = [];
+        if (mediaBatchToSend.length === 0) {
+          entries.push({ text: content, replyTo: reply });
+        } else {
+          for (let idx = 0; idx < mediaBatchToSend.length; idx++) {
+            const item = mediaBatchToSend[idx];
+            if (item.file.size > 1.5 * 1024 * 1024) {
+              addToast(
+                isHindi
+                  ? 'ऑफ़लाइन में केवल टेक्स्ट या 1.5MB तक का मीडिया भेजा जा सकता है।'
+                  : 'Offline mode supports text or media up to 1.5MB.',
+                'error'
+              );
+              setIsSending(false);
+              return;
+            }
+            const dataUrl = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () =>
+                typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('encode failed'));
+              reader.onerror = () => reject(new Error('read failed'));
+              reader.readAsDataURL(item.file);
+            });
+            entries.push({
+              text: idx === 0 ? content : '',
+              mediaDataUrl: dataUrl,
+              mediaType: item.type,
+              replyTo: idx === 0 ? reply : undefined,
+            });
           }
-          offlineMediaDataUrl = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () =>
-              typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('encode failed'));
-            reader.onerror = () => reject(new Error('read failed'));
-            reader.readAsDataURL(mediaFileToSend);
-          });
         }
 
         setMessageText('');
         handleClearMedia(true);
         setReplyTo(null);
 
-        const pendingId = `pending_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const pendingMsg = chatService.enqueueOfflineMessage(senderUid, {
-          clientTempId: pendingId,
-          userId: senderUid,
-          targetId: selectedUserId,
-          chatKind,
-          senderDisplayName: senderName,
-          text: content,
-          ...(offlineMediaDataUrl ? { mediaUrl: offlineMediaDataUrl } : {}),
-          ...(currentMediaType ? { mediaType: currentMediaType } : {}),
-          replyTo: reply,
-          createdAt: new Date().toISOString(),
-        });
+        const queuedMsgs: ChatMessage[] = [];
+        for (const entry of entries) {
+          const pendingId = `pending_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          const pendingMsg = chatService.enqueueOfflineMessage(senderUid, {
+            clientTempId: pendingId,
+            userId: senderUid,
+            targetId: selectedUserId,
+            chatKind,
+            senderDisplayName: senderName,
+            text: entry.text,
+            ...(entry.mediaDataUrl ? { mediaUrl: entry.mediaDataUrl } : {}),
+            ...(entry.mediaType ? { mediaType: entry.mediaType } : {}),
+            replyTo: entry.replyTo,
+            createdAt: new Date().toISOString(),
+          });
+          queuedMsgs.push(pendingMsg);
+        }
 
         setMessages(prev => {
-          const updated = [...prev, pendingMsg];
+          const updated = [...prev, ...queuedMsgs];
           chatService.setCachedMessages(senderUid, selectedUserId, updated);
           return updated;
         });
@@ -1831,36 +1987,59 @@ export const ChatPage: React.FC = () => {
     // Reset input fields immediately for snappy feel
     setMessageText('');
     handleClearMedia(false);
+    setReplyTo(null);
 
-    // Instant optimistic message rendering
-    const tempId = `temp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    pendingSendTempIdsRef.current.add(tempId);
-    const optimisticMessage: ChatMessage = {
-      id: tempId,
-      clientTempId: tempId,
-      senderId: senderUid,
-      receiverId: selectedUser?.isPocket ? senderUid : selectedUserId,
-      groupId: selectedUser?.isGroup ? selectedUserId : undefined,
-      senderDisplayName: senderName,
-      text: content,
-      mediaUrl: localPreview || undefined,
-      mediaType: currentMediaType || undefined,
-      replyTo: reply,
-      deliveryStatus: mediaFileToSend ? 'uploading' : undefined,
-      uploadProgress: mediaFileToSend ? 0 : undefined,
-      createdAt: new Date().toISOString(),
-      read: false
-    };
+    // Build jobs: either 1 text-only message or 1 message per attached media item (caption on first)
+    const jobs = mediaBatchToSend.length === 0
+      ? [{
+          tempId: `temp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          text: content,
+          item: null as PendingChatMedia | null,
+          reply,
+          createdAt: new Date().toISOString(),
+        }]
+      : mediaBatchToSend.map((item, idx) => ({
+          tempId: `temp_${Date.now() + idx}_${Math.random().toString(36).slice(2, 7)}`,
+          text: idx === 0 ? content : '',
+          item,
+          reply: idx === 0 ? reply : undefined,
+          createdAt: new Date(Date.now() + idx).toISOString(),
+        }));
+
+    const optimisticMessages: ChatMessage[] = jobs.map(job => {
+      pendingSendTempIdsRef.current.add(job.tempId);
+      return {
+        id: job.tempId,
+        clientTempId: job.tempId,
+        senderId: senderUid,
+        receiverId: selectedUser?.isPocket ? senderUid : selectedUserId,
+        groupId: selectedUser?.isGroup ? selectedUserId : undefined,
+        senderDisplayName: senderName,
+        text: job.text,
+        mediaUrl: job.item?.previewUrl || undefined,
+        mediaType: job.item?.type || undefined,
+        replyTo: job.reply,
+        deliveryStatus: job.item ? 'uploading' : undefined,
+        uploadProgress: job.item ? 0 : undefined,
+        createdAt: job.createdAt,
+        read: false,
+      };
+    });
 
     setMessages(prev => {
-      const updated = [...prev, optimisticMessage];
+      const updated = [...prev, ...optimisticMessages];
       chatService.setCachedMessages(senderUid, selectedUserId, updated);
       return updated;
     });
-    setReplyTo(null);
 
     // Update local session preview instantly
-    const previewSummary = content || (currentMediaType === 'image' ? '📷 Photo' : '🎥 Video');
+    const previewSummary =
+      content ||
+      (mediaBatchToSend.length > 1
+        ? `📷 ${mediaBatchToSend.length} Photos`
+        : mediaBatchToSend[0]?.type === 'video'
+          ? '🎥 Video'
+          : '📷 Photo');
     setSessions(prev => {
       const updated = prev.map(s => {
         if (s.userId === selectedUserId) {
@@ -1877,9 +2056,8 @@ export const ChatPage: React.FC = () => {
       return updated;
     });
 
-    try {
-      let finalMediaUrl: string | undefined = undefined;
-      let finalMediaType: 'image' | 'video' | undefined = undefined;
+    const sendSingleJob = async (job: (typeof jobs)[number], optimistic: ChatMessage) => {
+      const { tempId, item, text: jobText, reply: jobReply } = job;
       const updatePendingMessage = (updates: Partial<ChatMessage>) => {
         setMessages(prev => {
           const updated = prev.map(message =>
@@ -1890,118 +2068,115 @@ export const ChatPage: React.FC = () => {
         });
       };
 
-      // Upload media if present
-      if (mediaFileToSend) {
-        setIsUploadingMedia(true);
-        const uploadResult = await chatService.uploadChatMedia(mediaFileToSend, (pct) => {
-          updatePendingMessage({ uploadProgress: pct });
-        });
-        finalMediaUrl = uploadResult.url;
-        finalMediaType = uploadResult.type;
-        updatePendingMessage({
-          mediaUrl: finalMediaUrl,
-          deliveryStatus: 'sending',
-          uploadProgress: 100
-        });
-      }
-
-      const sentMessageId = selectedUser?.isPocket
-        ? await chatService.sendPocketMessage(senderUid, content, finalMediaUrl, finalMediaType, reply, tempId)
-        : selectedUser?.isGroup
-          ? await chatService.sendGroupMessage(
-            selectedUserId,
-            senderUid,
-            senderName,
-            content,
-            finalMediaUrl,
-            finalMediaType,
-            reply,
-            tempId
-          )
-          : await chatService.sendMessage(
-            senderUid,
-            selectedUserId,
-            content,
-            finalMediaUrl,
-            finalMediaType,
-            reply,
-            tempId
-          );
-
-      pendingSendTempIdsRef.current.delete(tempId);
-      setMessages(prev => {
-        const alreadySynced = Boolean(
-          sentMessageId &&
-          prev.some(
-            message =>
-              message.id === sentMessageId ||
-              (message.id !== tempId && message.clientTempId === tempId)
-          )
-        );
-        const updated = alreadySynced
-          ? prev.filter(message => message.id !== tempId)
-          : prev.map(message =>
-              message.id === tempId
-                ? { ...message, id: sentMessageId || message.id, deliveryStatus: undefined, uploadProgress: undefined }
-                : message
-            );
-        chatService.setCachedMessages(senderUid, selectedUserId, updated);
-        return updated;
-      });
-    } catch (err) {
-      pendingSendTempIdsRef.current.delete(tempId);
-
-      // If network dropped mid-send, keep the message in chat with Clock icon & queue for reconnect
-      if (chatService.isNetworkOrOfflineError(err) && (!mediaFileToSend || mediaFileToSend.size <= 1.5 * 1024 * 1024)) {
-        let fallbackDataUrl: string | undefined;
-        if (mediaFileToSend) {
-          fallbackDataUrl = await new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-            reader.onerror = () => resolve('');
-            reader.readAsDataURL(mediaFileToSend);
-          }).catch(() => '');
-        }
-        const pendingMsg = chatService.enqueueOfflineMessage(senderUid, {
-          clientTempId: tempId,
-          userId: senderUid,
-          targetId: selectedUserId,
-          chatKind,
-          senderDisplayName: senderName,
-          text: content,
-          ...(fallbackDataUrl ? { mediaUrl: fallbackDataUrl } : {}),
-          ...(currentMediaType ? { mediaType: currentMediaType } : {}),
-          replyTo: reply,
-          createdAt: optimisticMessage.createdAt,
-        });
-        setMessages(prev => prev.map(m => (m.id === tempId ? pendingMsg : m)));
-        setSessions(prev => chatService.applyOutboxToSessions(senderUid, prev));
-        return;
-      }
-
-      console.error('Failed to deliver message:', err);
-
-      // Remove the optimistic message because delivery did not succeed.
-      setMessages(prev => {
-        const updated = prev.filter(message => message.id !== tempId);
-        chatService.setCachedMessages(senderUid, selectedUserId, updated);
-        return updated;
-      });
-
-      // Refresh the conversation preview from persisted data.
       try {
-        const refreshedSessions = await chatService.getChatSessions(senderUid);
-        setSessions(refreshedSessions);
-        chatService.setCachedSessions(senderUid, refreshedSessions);
-      } catch (refreshError) {
-        console.warn('Could not refresh chat sessions:', refreshError);
-      }
+        let finalMediaUrl: string | undefined = undefined;
+        let finalMediaType: 'image' | 'video' | undefined = undefined;
 
-      addToast('Failed to deliver message. Please try again.', 'error');
-    } finally {
-      if (localPreview?.startsWith('blob:')) {
-        URL.revokeObjectURL(localPreview);
+        if (item) {
+          const uploadResult = await chatService.uploadChatMedia(item.file, (pct) => {
+            updatePendingMessage({ uploadProgress: pct });
+          });
+          finalMediaUrl = uploadResult.url;
+          finalMediaType = uploadResult.type;
+          updatePendingMessage({
+            mediaUrl: finalMediaUrl,
+            deliveryStatus: 'sending',
+            uploadProgress: 100,
+          });
+        }
+
+        const sentMessageId = selectedUser?.isPocket
+          ? await chatService.sendPocketMessage(senderUid, jobText, finalMediaUrl, finalMediaType, jobReply, tempId)
+          : selectedUser?.isGroup
+            ? await chatService.sendGroupMessage(
+              selectedUserId,
+              senderUid,
+              senderName,
+              jobText,
+              finalMediaUrl,
+              finalMediaType,
+              jobReply,
+              tempId
+            )
+            : await chatService.sendMessage(
+              senderUid,
+              selectedUserId,
+              jobText,
+              finalMediaUrl,
+              finalMediaType,
+              jobReply,
+              tempId
+            );
+
+        pendingSendTempIdsRef.current.delete(tempId);
+        setMessages(prev => {
+          const alreadySynced = Boolean(
+            sentMessageId &&
+            prev.some(
+              message =>
+                message.id === sentMessageId ||
+                (message.id !== tempId && message.clientTempId === tempId)
+            )
+          );
+          const updated = alreadySynced
+            ? prev.filter(message => message.id !== tempId)
+            : prev.map(message =>
+                message.id === tempId
+                  ? { ...message, id: sentMessageId || message.id, deliveryStatus: undefined, uploadProgress: undefined }
+                  : message
+              );
+          chatService.setCachedMessages(senderUid, selectedUserId, updated);
+          return updated;
+        });
+      } catch (err) {
+        pendingSendTempIdsRef.current.delete(tempId);
+
+        if (chatService.isNetworkOrOfflineError(err) && (!item || item.file.size <= 1.5 * 1024 * 1024)) {
+          let fallbackDataUrl: string | undefined;
+          if (item) {
+            fallbackDataUrl = await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+              reader.onerror = () => resolve('');
+              reader.readAsDataURL(item.file);
+            }).catch(() => '');
+          }
+          const pendingMsg = chatService.enqueueOfflineMessage(senderUid, {
+            clientTempId: tempId,
+            userId: senderUid,
+            targetId: selectedUserId,
+            chatKind,
+            senderDisplayName: senderName,
+            text: jobText,
+            ...(fallbackDataUrl ? { mediaUrl: fallbackDataUrl } : {}),
+            ...(item?.type ? { mediaType: item.type } : {}),
+            replyTo: jobReply,
+            createdAt: optimistic.createdAt,
+          });
+          setMessages(prev => prev.map(m => (m.id === tempId ? pendingMsg : m)));
+          setSessions(prev => chatService.applyOutboxToSessions(senderUid, prev));
+          return;
+        }
+
+        console.error('Failed to deliver message:', err);
+        setMessages(prev => {
+          const updated = prev.filter(message => message.id !== tempId);
+          chatService.setCachedMessages(senderUid, selectedUserId, updated);
+          return updated;
+        });
+        addToast('Failed to deliver message. Please try again.', 'error');
+      } finally {
+        if (item?.previewUrl?.startsWith('blob:')) {
+          URL.revokeObjectURL(item.previewUrl);
+        }
       }
+    };
+
+    try {
+      if (mediaBatchToSend.length > 0) setIsUploadingMedia(true);
+      await Promise.all(jobs.map((job, idx) => sendSingleJob(job, optimisticMessages[idx])));
+      // Refresh sessions preview lightly if single failed
+    } finally {
       setIsSending(false);
       setIsUploadingMedia(false);
     }
@@ -2677,7 +2852,7 @@ export const ChatPage: React.FC = () => {
   return (
     <div className="h-[100dvh] w-full max-w-full min-w-0 flex bg-[#f4f6f9] dark:bg-[#0b0e14] text-slate-900 dark:text-slate-100 overflow-hidden select-none">
       
-      {/* Hidden File Input for Media Upload */}
+      {/* Hidden File Input for Media Upload (up to 5 photos at once from gallery) */}
       <input
         type="file"
         ref={fileInputRef}
@@ -2686,6 +2861,7 @@ export const ChatPage: React.FC = () => {
           (e.target as HTMLInputElement).value = '';
         }}
         accept="image/*,video/*"
+        multiple
         className="hidden"
       />
       {/* Hidden Camera Capture Input (Android APK only — hidden on Web) */}
@@ -2720,6 +2896,27 @@ export const ChatPage: React.FC = () => {
             <h1 className="min-w-0 flex-1 truncate font-bold text-base tracking-tight text-slate-900 dark:text-white">
               {isHindi ? 'संदेश' : 'Messages'}
             </h1>
+            <button
+              type="button"
+              onClick={() => setShowVaultModal(true)}
+              className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition-colors cursor-pointer shrink-0 ${
+                vaultStatus === 'protected'
+                  ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-400 dark:hover:bg-emerald-500/25'
+                  : vaultStatus === 'locked'
+                    ? 'bg-amber-50 text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-400 dark:hover:bg-amber-500/25'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.06] dark:text-slate-300 dark:hover:bg-white/[0.12]'
+              }`}
+              title={
+                vaultStatus === 'protected'
+                  ? (isHindi ? 'एन्क्रिप्टेड बैकअप लॉक सक्रिय' : 'Encrypted backup locked')
+                  : vaultStatus === 'locked'
+                    ? (isHindi ? 'चैट अनलॉक करें' : 'Unlock encrypted backup')
+                    : (isHindi ? 'चैट एन्क्रिप्शन बैकअप सुरक्षित करें' : 'Protect chat backup')
+              }
+              aria-label={isHindi ? 'चैट एन्क्रिप्शन बैकअप' : 'Encrypted chat backup'}
+            >
+              <Shield className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={() => setShowCreateGroup(true)}
@@ -2897,7 +3094,11 @@ export const ChatPage: React.FC = () => {
                           )
                         : [];
                       if (activeUid) {
-                        hydratedChatTargetRef.current = `${activeUid}_${s.userId}`;
+                        const targetKey = `${activeUid}_${s.userId}`;
+                        hydratedChatTargetRef.current = targetKey;
+                        setMessagesChatKey(targetKey);
+                      } else {
+                        setMessagesChatKey('');
                       }
                       setMessages(cached);
                       setLoadingMessages(cached.length === 0 && isOnline);
@@ -3398,33 +3599,41 @@ export const ChatPage: React.FC = () => {
                     style={boardBg.style}
                   >
                     <div className="max-w-4xl mx-auto w-full space-y-3">
-                      {loadingMessages && messages.length === 0 ? (
-                        <div className="dm-loading-state max-w-sm mx-auto space-y-3 py-8" aria-label="Loading messages">
-                          <div className="h-12 w-3/4 rounded-2xl bg-white/75 dark:bg-white/[0.08] animate-pulse" />
-                          <div className="h-12 w-2/3 ml-auto rounded-2xl bg-blue-600/20 animate-pulse" />
-                          <div className="h-12 w-3/4 rounded-2xl bg-white/75 dark:bg-white/[0.08] animate-pulse" />
-                        </div>
-                      ) : messages.length === 0 ? (
-                        <div className="py-16 text-center max-w-sm mx-auto space-y-3">
-                          <div className="w-12 h-12 rounded-2xl bg-white/95 dark:bg-[#161b22] border border-slate-200/80 dark:border-white/[0.08] text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto shadow-xs">
-                            <MessageSquare className="w-5 h-5" />
-                          </div>
-                          <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                            {selectedUser
-                              ? (isHindi ? `${selectedUser.displayName} से बातचीत शुरू करें` : `Say hi to ${selectedUser.displayName}`)
-                              : 'No messages yet'}
-                          </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                            {t('chat_empty_desc', 'Send a message, voice note, photo, or sticker to get started.')}
-                          </p>
-                          {!isOfficialCommunity && (
-                            <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                              <Lock className="w-3 h-3" />
-                              <span>{isHindi ? 'संदेश एंड-टू-एंड एन्क्रिप्टेड हैं' : 'Messages are end-to-end encrypted'}</span>
-                            </p>
-                          )}
-                        </div>
-                      ) : (() => {
+                      {(() => {
+                        const expectedChatKey = activeUid && selectedUserId ? `${activeUid}_${selectedUserId}` : '';
+                        const isChatReady = Boolean(expectedChatKey && messagesChatKey === expectedChatKey);
+                        if (!isChatReady || (loadingMessages && messages.length === 0)) {
+                          return (
+                            <div className="dm-loading-state max-w-sm mx-auto space-y-3 py-8" aria-label="Loading messages">
+                              <div className="h-12 w-3/4 rounded-2xl bg-white/75 dark:bg-white/[0.08] animate-pulse" />
+                              <div className="h-12 w-2/3 ml-auto rounded-2xl bg-blue-600/20 animate-pulse" />
+                              <div className="h-12 w-3/4 rounded-2xl bg-white/75 dark:bg-white/[0.08] animate-pulse" />
+                            </div>
+                          );
+                        }
+                        if (messages.length === 0) {
+                          return (
+                            <div className="py-16 text-center max-w-sm mx-auto space-y-3">
+                              <div className="w-12 h-12 rounded-2xl bg-white/95 dark:bg-[#161b22] border border-slate-200/80 dark:border-white/[0.08] text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto shadow-xs">
+                                <MessageSquare className="w-5 h-5" />
+                              </div>
+                              <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                                {selectedUser
+                                  ? (isHindi ? `${selectedUser.displayName} से बातचीत शुरू करें` : `Say hi to ${selectedUser.displayName}`)
+                                  : 'No messages yet'}
+                              </p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                                {t('chat_empty_desc', 'Send a message, voice note, photo, or sticker to get started.')}
+                              </p>
+                              {!isOfficialCommunity && (
+                                <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                                  <Lock className="w-3 h-3" />
+                                  <span>{isHindi ? 'संदेश एंड-टू-एंड एन्क्रिप्टेड हैं' : 'Messages are end-to-end encrypted'}</span>
+                                </p>
+                              )}
+                            </div>
+                          );
+                        }
                         const hiddenCount = Math.max(0, messages.length - visibleMessageLimit);
                         const displayedMessages = hiddenCount > 0 ? messages.slice(-visibleMessageLimit) : messages;
                         const activeMatchId = chatSearchMatches[chatSearchMatchIdx];
@@ -4102,44 +4311,80 @@ export const ChatPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Media Attachment Preview Bar */}
-              {mediaPreviewUrl && (
-                <div className="mb-2.5 p-2.5 bg-slate-50 dark:bg-[#161b22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-3 animate-in fade-in duration-150">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {mediaType === 'image' ? (
-                      <img
-                        src={mediaPreviewUrl}
-                        alt="Upload preview"
-                        className="w-12 h-12 rounded-xl object-cover border border-slate-200/80 dark:border-white/10 shrink-0"
-                      />
-                    ) : (
+              {/* Media Attachment Preview Bar (supports up to 5 photos at once) */}
+              {selectedMediaItems.length > 0 && (
+                <div className="mb-2.5 p-2.5 bg-slate-50 dark:bg-[#161b22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] space-y-2 animate-in fade-in duration-150">
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+                      {selectedMediaItems[0].type === 'video'
+                        ? `${selectedMediaItems[0].file.name} · ${(selectedMediaItems[0].file.size / 1024 / 1024).toFixed(2)} MB`
+                        : isHindi
+                          ? `${selectedMediaItems.length}/${MAX_CHAT_PHOTOS} फ़ोटो चुनी गईं`
+                          : `${selectedMediaItems.length}/${MAX_CHAT_PHOTOS} photos selected`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleClearMedia()}
+                      className="text-[11px] font-semibold text-slate-500 hover:text-rose-500 dark:text-slate-400 dark:hover:text-rose-400 cursor-pointer transition-colors"
+                    >
+                      {selectedMediaItems.length > 1
+                        ? (isHindi ? 'सभी हटाएं' : 'Clear all')
+                        : (isHindi ? 'हटाएं' : 'Remove')}
+                    </button>
+                  </div>
+
+                  {selectedMediaItems[0].type === 'video' ? (
+                    <div className="flex items-center gap-3">
                       <video
-                        src={mediaPreviewUrl}
+                        src={selectedMediaItems[0].previewUrl}
                         muted
                         playsInline
                         preload="metadata"
                         aria-label={isHindi ? 'वीडियो पूर्वावलोकन' : 'Video preview'}
-                        className="w-12 h-12 rounded-xl object-cover border border-slate-200/80 dark:border-white/10 shrink-0"
+                        className="w-16 h-16 rounded-xl object-cover border border-slate-200/80 dark:border-white/10 shrink-0"
                       />
-                    )}
-                    <div className="min-w-0 text-left">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                        {selectedMediaFile?.name || (isHindi ? 'चुना गया मीडिया' : 'Selected media')}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium mt-0.5 tabular-nums">
-                        {mediaType === 'image' ? (isHindi ? 'फ़ोटो' : 'Photo') : (isHindi ? 'वीडियो' : 'Video')}
-                        {selectedMediaFile ? ` · ${(selectedMediaFile.size / 1024 / 1024).toFixed(2)} MB` : ''}
-                      </p>
                     </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleClearMedia()}
-                    className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-slate-200/70 dark:hover:bg-white/10 rounded-xl cursor-pointer transition-colors"
-                    title={isHindi ? 'मीडिया हटाएं' : 'Remove media'}
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  ) : (
+                    <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5">
+                      {selectedMediaItems.map((item, idx) => (
+                        <div key={item.id} className="relative shrink-0 group">
+                          <img
+                            src={item.previewUrl}
+                            alt={`Selected photo ${idx + 1}`}
+                            className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl object-cover border border-slate-200/80 dark:border-white/10"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveMediaItem(item.id)}
+                            aria-label={isHindi ? `फ़ोटो ${idx + 1} हटाएं` : `Remove photo ${idx + 1}`}
+                            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-900/85 hover:bg-rose-600 text-white flex items-center justify-center shadow-sm cursor-pointer transition-colors"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+
+                      {selectedMediaItems.length < MAX_CHAT_PHOTOS && (
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          aria-label={isHindi ? 'और फ़ोटो जोड़ें' : 'Add more photos'}
+                          className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl border-2 border-dashed border-slate-300 dark:border-white/20 hover:border-blue-500 dark:hover:border-blue-400 text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-pointer transition-colors"
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span className="text-[9px] font-semibold tabular-nums">
+                            {MAX_CHAT_PHOTOS - selectedMediaItems.length}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {mediaNotice && (
+                    <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400 px-0.5">
+                      {mediaNotice}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -5242,6 +5487,23 @@ export const ChatPage: React.FC = () => {
             if (target) handleReplyToMessage(target);
           }}
           onToast={addToast}
+        />
+      )}
+
+      {/* Zero-Knowledge Passphrase Backup Vault Modal */}
+      {currentUser?.uid && (
+        <ChatVaultModal
+          isOpen={showVaultModal}
+          uid={currentUser.uid}
+          isHindi={isHindi}
+          onClose={() => setShowVaultModal(false)}
+          onStatusChange={setVaultStatus}
+          onUnlocked={() => {
+            addToast(
+              isHindi ? 'एन्क्रिप्टेड चैट अनलॉक हो गई!' : 'Encrypted chats unlocked!',
+              'success'
+            );
+          }}
         />
       )}
 

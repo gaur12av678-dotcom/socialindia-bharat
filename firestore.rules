@@ -601,7 +601,7 @@ match /adminSettings/{docId} {
               (resource.data.adminIds is list && request.auth.uid in resource.data.adminIds)
             ) &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'name', 'description', 'photoURL', 'participants', 'adminIds', 'lastMessage', 'lastMessageAt', 'updatedAt'
+              'name', 'description', 'photoURL', 'participants', 'adminIds', 'e2eeGroupKeys', 'lastMessage', 'lastMessageAt', 'updatedAt'
             ])
           ) ||
           // Member leaving the group (removing themselves from participants/adminIds)

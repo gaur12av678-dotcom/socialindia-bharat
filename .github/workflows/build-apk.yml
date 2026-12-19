@@ -205,7 +205,7 @@ jobs:
               "latestVersionName": os.environ["VERSION_NAME"],
               "minSupportedVersionCode": int(os.environ.get("MIN_SUPPORTED") or 1),
               "forceUpdate": os.environ.get("FORCE_UPDATE", "false").lower() == "true",
-              "releaseNotes": os.environ.get("RELEASE_NOTES") or "Performance improvements and latest updates.",
+              "releaseNotes": os.environ.get("RELEASE_NOTES") or "End-to-end encryption available, and bug and issue fixes.",
               "apkUrl": f"https://github.com/{os.environ['REPO']}/releases/download/latest-apk/app-release.apk",
               "sha256": os.environ.get("APK_SHA256", ""),
               "publishedAt": datetime.datetime.utcnow().isoformat() + "Z",
@@ -220,7 +220,7 @@ jobs:
           VERSION_NAME: ${{ steps.app_version.outputs.version_name }}
           MIN_SUPPORTED: ${{ github.event.inputs.min_supported_version_code || '1' }}
           FORCE_UPDATE: ${{ github.event.inputs.force_update || 'false' }}
-          RELEASE_NOTES: ${{ github.event.inputs.release_notes || 'Performance improvements, smooth offline mode, and the latest SocialIndia updates.' }}
+          RELEASE_NOTES: ${{ github.event.inputs.release_notes || 'End-to-end encryption available, and bug and issue fixes.' }}
           REPO: ${{ github.repository }}
           APK_SHA256: ${{ steps.certs.outputs.sha256 }}
 

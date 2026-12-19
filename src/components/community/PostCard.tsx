@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { CommunityPost, PostComment } from '../../types';
+import { createPortal } from 'react-dom';
+import { CommunityPost, PostComment, ReportCategory } from '../../types';
 import { postService } from '../../services/postService';
+import { reportService } from '../../services/reportService';
 import { subscriptionService } from '../../services/subscriptionService';
 import { useApp } from '../../context/AppContext';
 import { useRouter } from '../../hooks/useRouter';
@@ -20,6 +22,8 @@ import {
   Share2, 
   MoreHorizontal, 
   Trash2, 
+  Flag,
+  CheckCircle2,
   Send, 
   Check, 
   ExternalLink,
@@ -73,9 +77,15 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
   const [loadingComments, setLoadingComments] = useState(false);
   const [commentInput, setCommentInput] = useState('');
 
-  // 3-dot dropdown menu & delete confirmation state
+  // 3-dot dropdown menu, delete confirmation & report modal state
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reportReason, setReportReason] = useState<ReportCategory>('spam');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [reportSubmitted, setReportSubmitted] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
 
   // Instagram-style image carousel & lightbox state
   const [activeImageIndex, setActiveImageIndex] = useState(0);
@@ -374,6 +384,117 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
     });
   };
 
+  const handleOpenReportModal = () => {
+    setMenuOpen(false);
+    if (!currentUser) {
+      addToast(isHindi ? 'रिपोर्ट करने के लिए कृपया साइन इन करें।' : 'Please sign in to report this post.', 'info');
+      navigate('signin');
+      return;
+    }
+    setReportReason('spam');
+    setReportDetails('');
+    setReportError(null);
+    setReportSubmitted(false);
+    setReportModalOpen(true);
+  };
+
+  const handleCloseReportModal = () => {
+    if (reportSubmitting) return;
+    setReportModalOpen(false);
+    setReportError(null);
+  };
+
+  const handleSubmitPostReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser) {
+      navigate('signin');
+      return;
+    }
+    if (reportSubmitting) return;
+    setReportSubmitting(true);
+    setReportError(null);
+    try {
+      const snippet = (post.content || '').trim().slice(0, 80);
+      const targetTitle = snippet
+        ? `@${post.authorUsername}: ${snippet}`
+        : `Post by @${post.authorUsername}`;
+      const isUrgent = reportReason === 'child_safety' || reportReason === 'impersonation' || reportReason === 'sensitive_24h';
+      await reportService.submitReport(
+        currentUser.uid,
+        'post',
+        post.postId,
+        reportReason,
+        reportDetails.trim(),
+        isUrgent,
+        currentUserProfile?.username || currentUser.displayName || 'user',
+        targetTitle
+      );
+      setReportSubmitted(true);
+    } catch (err) {
+      console.error('Failed to submit post report:', err);
+      setReportError(
+        isHindi
+          ? 'रिपोर्ट भेजने में समस्या आई। कृपया पुनः प्रयास करें।'
+          : 'Could not submit your report. Please try again.'
+      );
+    } finally {
+      setReportSubmitting(false);
+    }
+  };
+
+  const reportReasonOptions: Array<{ id: ReportCategory; label: string; hint: string }> = [
+    {
+      id: 'spam',
+      label: isHindi ? 'स्पैम या भ्रामक जानकारी' : 'Spam or misleading',
+      hint: isHindi ? 'धोखाधड़ी, प्रचार स्पैम या नकली दावे' : 'Scams, repetitive promotion, or deceptive content',
+    },
+    {
+      id: 'harassment',
+      label: isHindi ? 'उत्पीड़न या नफरत फैलाना' : 'Harassment or hate speech',
+      hint: isHindi ? 'धमकी, अपमानजनक भाषा या लक्षित दुर्व्यवहार' : 'Bullying, abusive language, or targeted attacks',
+    },
+    {
+      id: 'inappropriate',
+      label: isHindi ? 'अनुचित या अश्लील सामग्री' : 'Inappropriate content',
+      hint: isHindi ? 'हिंसा, अश्लीलता या आपत्तिजनक दृश्य' : 'Explicit, violent, or unsafe media',
+    },
+    {
+      id: 'misleading',
+      label: isHindi ? 'गलत या झूठी सूचना' : 'False information',
+      hint: isHindi ? 'नुकसानदेह या भ्रामक अफ़वाहें' : 'Harmful rumors or fabricated news',
+    },
+    {
+      id: 'impersonation',
+      label: isHindi ? 'नकल या पहचान का दुरुपयोग' : 'Impersonation',
+      hint: isHindi ? 'किसी और व्यक्ति या ब्रांड की नकल करना' : 'Pretending to be someone else or another brand',
+    },
+    {
+      id: 'privacy',
+      label: isHindi ? 'निजता का उल्लंघन' : 'Privacy violation',
+      hint: isHindi ? 'बिना अनुमति व्यक्तिगत जानकारी साझा करना' : 'Sharing private personal details without consent',
+    },
+    {
+      id: 'copyright',
+      label: isHindi ? 'कॉपीराइट उल्लंघन' : 'Copyright infringement',
+      hint: isHindi ? 'बिना अनुमति मूल सामग्री का उपयोग' : 'Using original work without permission',
+    },
+    {
+      id: 'child_safety',
+      label: isHindi ? 'बाल सुरक्षा संबंधी चिंता' : 'Child safety concern',
+      hint: isHindi ? 'प्राथमिकता के साथ 24 घंटे में समीक्षा' : 'Prioritized for urgent 24-hour review',
+    },
+    {
+      id: 'illegal',
+      label: isHindi ? 'गैर-कानूनी सामग्री' : 'Illegal content',
+      hint: isHindi ? 'भारतीय कानून का उल्लंघन करने वाली सामग्री' : 'Content violating applicable laws',
+    },
+    {
+      id: 'other',
+      label: isHindi ? 'अन्य समस्या' : 'Something else',
+      hint: isHindi ? 'नीचे अतिरिक्त विवरण लिखें' : 'Add extra context below',
+    },
+  ];
+
   const handleFollowToggle = () => {
     if (!currentUser) {
       addToast(isHindi ? 'फ़ॉलो करने के लिए कृपया साइन इन करें।' : 'Please sign in to follow this creator.', 'info');
@@ -583,25 +704,48 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
             </button>
 
             {menuOpen && (
-              <div className="absolute right-0 top-full mt-1 w-40 bg-white dark:bg-[#18181c] border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-30 py-1 overflow-hidden">
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-1.5 w-48 bg-white dark:bg-[#18181c] border border-slate-200 dark:border-slate-700/80 rounded-xl shadow-xl z-30 py-1.5 overflow-hidden"
+              >
                 <button
                   type="button"
+                  role="menuitem"
                   onClick={handleShare}
-                  className="w-full px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 text-left cursor-pointer"
+                  className="w-full min-h-[42px] px-3.5 py-2.5 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] flex items-center gap-2.5 text-left cursor-pointer transition-colors"
                 >
-                  <Share2 className="w-3.5 h-3.5 text-slate-500" />
+                  <Share2 className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                   <span>{isHindi ? 'शेयर करें' : 'Share'}</span>
                 </button>
 
+                {!isAuthor && (
+                  <>
+                    <div className="my-1 border-t border-slate-100 dark:border-white/[0.07]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleOpenReportModal}
+                      className="w-full min-h-[42px] px-3.5 py-2.5 text-[13px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center gap-2.5 text-left cursor-pointer transition-colors"
+                    >
+                      <Flag className="w-4 h-4 shrink-0" />
+                      <span>{isHindi ? 'पोस्ट रिपोर्ट करें' : 'Report post'}</span>
+                    </button>
+                  </>
+                )}
+
                 {isAuthor && (
-                  <button
-                    type="button"
-                    onClick={handleRequestDeletePost}
-                    className="w-full px-3.5 py-2.5 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 flex items-center gap-2 text-left cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-                    <span>{isHindi ? 'पोस्ट हटाएं' : 'Delete Post'}</span>
-                  </button>
+                  <>
+                    <div className="my-1 border-t border-slate-100 dark:border-white/[0.07]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleRequestDeletePost}
+                      className="w-full min-h-[42px] px-3.5 py-2.5 text-[13px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center gap-2.5 text-left cursor-pointer transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4 shrink-0" />
+                      <span>{isHindi ? 'पोस्ट हटाएं' : 'Delete Post'}</span>
+                    </button>
+                  </>
                 )}
               </div>
             )}
@@ -1019,6 +1163,182 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
             </button>
           )}
         </div>
+      )}
+
+      {/* Report Post Modal */}
+      {reportModalOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[150] flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-[2px]"
+          onClick={handleCloseReportModal}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={`report-post-title-${post.postId}`}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-[460px] max-h-[88dvh] flex flex-col bg-white dark:bg-[#141418] text-slate-900 dark:text-slate-100 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-[24px] sm:rounded-2xl shadow-2xl overflow-hidden pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-0"
+          >
+            {/* Mobile grab bar */}
+            <div className="sm:hidden pt-2.5 pb-1 flex justify-center shrink-0">
+              <div className="w-9 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+            </div>
+
+            {/* Header */}
+            <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <Flag className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3
+                    id={`report-post-title-${post.postId}`}
+                    className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-white leading-tight"
+                  >
+                    {isHindi ? 'पोस्ट रिपोर्ट करें' : 'Report post'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                    @{post.authorUsername}
+                    {post.content ? ` · ${post.content.trim().slice(0, 40)}${post.content.trim().length > 40 ? '…' : ''}` : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseReportModal}
+                disabled={reportSubmitting}
+                aria-label={isHindi ? 'बंद करें' : 'Close'}
+                className="w-9 h-9 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer transition-colors disabled:opacity-40 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {reportSubmitted ? (
+              <div className="p-6 text-center space-y-3.5">
+                <div className="w-12 h-12 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <h4 className="text-base font-semibold text-slate-900 dark:text-white">
+                    {isHindi ? 'रिपोर्ट प्राप्त हुई' : 'Thanks for letting us know'}
+                  </h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-xs mx-auto">
+                    {isHindi
+                      ? 'हमारी मॉडरेशन टीम इस पोस्ट की समीक्षा कम्युनिटी गाइडलाइंस के अनुसार करेगी। आपकी पहचान गोपनीय रहेगी।'
+                      : 'Our moderation team will review this post against our Community Guidelines. Your report is confidential.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCloseReportModal}
+                  className="mt-2 min-h-[42px] px-6 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold hover:opacity-90 cursor-pointer transition-opacity"
+                >
+                  {isHindi ? 'ठीक है' : 'Done'}
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitPostReport} className="flex flex-col min-h-0 flex-1">
+                <div className="overflow-y-auto overscroll-contain px-5 py-3.5 space-y-3.5 flex-1">
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    {isHindi
+                      ? 'यह पोस्ट किस वजह से गलत लग रही है? सबसे उपयुक्त कारण चुनें:'
+                      : 'Why are you reporting this post? Choose the reason that fits best.'}
+                  </p>
+
+                  <div className="space-y-1.5" role="radiogroup" aria-label={isHindi ? 'रिपोर्ट का कारण' : 'Report reason'}>
+                    {reportReasonOptions.map((opt) => {
+                      const active = reportReason === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => setReportReason(opt.id)}
+                          className={`w-full px-3.5 py-2.5 rounded-xl border flex items-start gap-3 text-left cursor-pointer transition-colors ${
+                            active
+                              ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-500/10 dark:border-blue-500'
+                              : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-white/[0.04]'
+                          }`}
+                        >
+                          <span
+                            className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                              active ? 'border-blue-600 dark:border-blue-400' : 'border-slate-300 dark:border-slate-600'
+                            }`}
+                          >
+                            {active && <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-400" />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[13px] font-medium text-slate-900 dark:text-slate-100 leading-snug">
+                              {opt.label}
+                            </span>
+                            <span className="block text-[11px] text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                              {opt.hint}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor={`report-details-${post.postId}`}
+                        className="text-xs font-medium text-slate-700 dark:text-slate-300"
+                      >
+                        {isHindi ? 'अतिरिक्त जानकारी (वैकल्पिक)' : 'Additional details (optional)'}
+                      </label>
+                      <span className="text-[11px] text-slate-400 tabular-nums">
+                        {reportDetails.length}/500
+                      </span>
+                    </div>
+                    <textarea
+                      id={`report-details-${post.postId}`}
+                      rows={3}
+                      maxLength={500}
+                      value={reportDetails}
+                      onChange={(e) => setReportDetails(e.target.value)}
+                      placeholder={
+                        isHindi
+                          ? 'समीक्षा में मदद करने के लिए संक्षिप्त विवरण लिखें...'
+                          : 'Share any context that helps our team review this...'
+                      }
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#1a1a20] text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-blue-600 resize-none"
+                    />
+                  </div>
+
+                  {reportError && (
+                    <div className="px-3 py-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-xs font-medium text-rose-700 dark:text-rose-300">
+                      {reportError}
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer */}
+                <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#101014] flex items-center justify-end gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleCloseReportModal}
+                    disabled={reportSubmitting}
+                    className="min-h-[40px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#1a1a20] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] cursor-pointer transition-colors disabled:opacity-40"
+                  >
+                    {isHindi ? 'रद्द करें' : 'Cancel'}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={reportSubmitting}
+                    className="min-h-[40px] px-5 rounded-xl border border-rose-700 bg-rose-600 hover:bg-rose-700 text-xs font-semibold text-white flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
+                  >
+                    {reportSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{reportSubmitting ? (isHindi ? 'भेजा जा रहा है...' : 'Submitting...') : (isHindi ? 'रिपोर्ट भेजें' : 'Submit report')}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>,
+        document.body
       )}
     </article>
   );

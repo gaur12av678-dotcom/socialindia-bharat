@@ -11,6 +11,7 @@ import { paidVideoService } from '../services/paidVideoService';
 import { payoutService } from '../services/payoutService';
 import { isUserVerified, isUserCurrentlyOnline, formatWhatsAppPresence } from '../utils/userUtils';
 import { getUserAppStatus } from '../utils/clientPlatform';
+import { resolveUserLocationDisplay } from '../utils/clientLocation';
 import { safeCopyToClipboard } from '../utils/safeStorage';
 import { 
   Users, 
@@ -85,7 +86,8 @@ import {
   Phone,
   Mail,
   Send,
-  Bell
+  Bell,
+  MapPin
 } from 'lucide-react';
 import { formatViews, formatTimeAgo, getInitials, parseDateMs, formatShortDate } from '../utils/videoUtils';
 import { AdminExtraTabs } from '../components/AdminExtraTabs';
@@ -104,8 +106,10 @@ import { CreatorStudio } from './Studio';
 type AdminSection = 
   | 'dashboard' 
   | 'users' 
+  | 'locations'
   | 'user_studio'
   | 'videos' 
+  | 'subtitles'
   | 'firebase_edit'
   | 'paid_videos'
   | 'withdrawals'
@@ -149,6 +153,28 @@ const readImagePreview = (file: File): Promise<string> => new Promise((resolve, 
 const safeFiniteDuration = (val: unknown): number => {
   const num = Number(val);
   return Number.isFinite(num) && num > 0 && num < 864000 ? Math.round(num) : 0;
+};
+
+const extractVideoIdFromSearch = (raw: string): string => {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const routeMatch = trimmed.match(/(?:watch|clips|shorts|video)\/([a-zA-Z0-9_-]+)/i);
+  if (routeMatch?.[1]) return routeMatch[1].toLowerCase();
+  const queryMatch = trimmed.match(/[?&](?:v|id)=([a-zA-Z0-9_-]+)/i);
+  if (queryMatch?.[1]) return queryMatch[1].toLowerCase();
+  return '';
+};
+
+const matchesVideoSearchOrLink = (v: Video, rawQuery: string): boolean => {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  const extractedId = extractVideoIdFromSearch(rawQuery);
+  const vid = (v.videoId || '').toLowerCase();
+  if (extractedId && (vid === extractedId || vid.includes(extractedId))) {
+    return true;
+  }
+  const haystack = `${v.title || ''} ${v.videoId || ''} ${v.videoUrl || ''} ${v.creatorUsername || ''} ${v.creatorDisplayName || ''}`.toLowerCase();
+  return haystack.includes(q);
 };
 
 const isExternalEmbedUrl = (url?: string): boolean => {
@@ -264,6 +290,9 @@ export const AdminPanel: React.FC = () => {
   const [rejectMonetizationReason, setRejectMonetizationReason] = useState('');
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [subtitleSearch, setSubtitleSearch] = useState('');
+  const [subtitleTypeFilter, setSubtitleTypeFilter] = useState<'all' | 'videos' | 'clips'>('all');
+  const [togglingSubtitleDoneId, setTogglingSubtitleDoneId] = useState<string | null>(null);
   const [videoToDelete, setVideoToDelete] = useState<Video | null>(null);
   const [captionEditorVideo, setCaptionEditorVideo] = useState<Video | null>(null);
   const [isDeletingVideo, setIsDeletingVideo] = useState(false);
@@ -355,6 +384,9 @@ export const AdminPanel: React.FC = () => {
   const [isBackfillingNewsletter, setIsBackfillingNewsletter] = useState(false);
   const [newsletterCampaigns, setNewsletterCampaigns] = useState<NewsletterCampaign[]>([]);
   const [newsletterResultMsg, setNewsletterResultMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [newsletterTargetMode, setNewsletterTargetMode] = useState<'all' | 'single'>('all');
+  const [newsletterSingleUserQuery, setNewsletterSingleUserQuery] = useState('');
+  const [newsletterSelectedUserId, setNewsletterSelectedUserId] = useState('');
 
   // Dashboard Online / Offline Users Presence State
   const [presenceFilter, setPresenceFilter] = useState<'all' | 'online' | 'offline'>('all');
@@ -364,6 +396,12 @@ export const AdminPanel: React.FC = () => {
   // Dashboard App Downloads & Platform Breakdown State
   const [appUsersFilter, setAppUsersFilter] = useState<'app_installed' | 'android_apk' | 'pwa' | 'apk_downloaded' | 'web_only'>('app_installed');
   const [appUsersSearch, setAppUsersSearch] = useState('');
+
+  // User Locations & Countries Tool State
+  const [locationSearch, setLocationSearch] = useState('');
+  const [locationCountryFilter, setLocationCountryFilter] = useState('all');
+  const [locationStatusFilter, setLocationStatusFilter] = useState<'all' | 'online' | 'city_detected' | 'missing'>('all');
+  const [locationSortBy, setLocationSortBy] = useState<'newest' | 'country' | 'online' | 'followers'>('country');
 
   // Security Check: Only admins allowed
   useEffect(() => {
@@ -984,6 +1022,40 @@ export const AdminPanel: React.FC = () => {
       setNewsletterResultMsg({ type: 'error', text: 'Please enter both a tip title and message.' });
       return;
     }
+
+    if (newsletterTargetMode === 'single') {
+      const targetUser = users.find((u) => u.uid === newsletterSelectedUserId);
+      if (!targetUser) {
+        setNewsletterResultMsg({ type: 'error', text: 'Please select a user to send this notification to.' });
+        return;
+      }
+
+      setIsSendingNewsletter(true);
+      setNewsletterResultMsg(null);
+      try {
+        const res = await notificationService.sendSingleUserNotificationTip(
+          targetUser,
+          newsletterTitle,
+          newsletterMessage,
+          currentUser?.uid
+        );
+        setNewsletterCampaigns((prev) => [res.campaign, ...prev]);
+        setNewsletterTitle('');
+        setNewsletterMessage('');
+        const targetLabel = targetUser.displayName || targetUser.username || 'user';
+        const msg = `Notification sent as Team SocialIndia to ${targetLabel}${targetUser.username ? ` (@${targetUser.username})` : ''}!`;
+        setNewsletterResultMsg({ type: 'success', text: msg });
+        addToast(msg, 'success');
+      } catch (err: any) {
+        const msg = err?.message || 'Failed to send notification to selected user.';
+        setNewsletterResultMsg({ type: 'error', text: msg });
+        addToast(msg, 'error');
+      } finally {
+        setIsSendingNewsletter(false);
+      }
+      return;
+    }
+
     setIsSendingNewsletter(true);
     setNewsletterResultMsg(null);
     try {
@@ -1155,6 +1227,39 @@ export const AdminPanel: React.FC = () => {
       addToast(`Video ${newStatus === 'published' ? 'published' : 'hidden'} successfully.`, 'success');
     } catch (err) {
       addToast('Failed to update video status.', 'error');
+    }
+  };
+
+  const handleToggleSubtitleDone = async (video: Video) => {
+    const nextDone = !Boolean(video.subtitleDone);
+    const nextDoneAt = nextDone ? new Date().toISOString() : '';
+    setTogglingSubtitleDoneId(video.videoId);
+    try {
+      await videoService.editVideo(video.videoId, {
+        subtitleDone: nextDone,
+        subtitleDoneAt: nextDoneAt,
+      });
+      setVideos((prev) => {
+        const nextList = prev.map((item) =>
+          item.videoId === video.videoId
+            ? { ...item, subtitleDone: nextDone, subtitleDoneAt: nextDoneAt }
+            : item
+        );
+        if (persistentAdminSnapshot) {
+          persistentAdminSnapshot = { ...persistentAdminSnapshot, videos: nextList };
+        }
+        return nextList;
+      });
+      addToast(
+        nextDone
+          ? `Marked "${video.title}" subtitles as Done.`
+          : `Moved "${video.title}" back to Pending Subtitles.`,
+        nextDone ? 'success' : 'info'
+      );
+    } catch {
+      addToast('Could not update subtitle status. Please try again.', 'error');
+    } finally {
+      setTogglingSubtitleDoneId(null);
     }
   };
 
@@ -1623,6 +1728,31 @@ export const AdminPanel: React.FC = () => {
     `${v.title || ''} ${v.creatorUsername || ''}`.toLowerCase().includes(normalizedSearchTerm)
   );
 
+  const subtitleFilteredAll = React.useMemo(() => {
+    return [...videos]
+      .filter((v) => {
+        if (subtitleTypeFilter === 'videos' && v.isShort) return false;
+        if (subtitleTypeFilter === 'clips' && !v.isShort) return false;
+        return matchesVideoSearchOrLink(v, subtitleSearch);
+      })
+      .sort((a, b) => {
+        const createdDiff = parseDateMs(b.createdAt) - parseDateMs(a.createdAt);
+        if (createdDiff !== 0) return createdDiff;
+        return parseDateMs(b.updatedAt) - parseDateMs(a.updatedAt);
+      });
+  }, [videos, subtitleTypeFilter, subtitleSearch]);
+
+  const pendingSubtitleVideos = React.useMemo(
+    () => subtitleFilteredAll.filter((v) => !v.subtitleDone),
+    [subtitleFilteredAll]
+  );
+
+  const doneSubtitleVideos = React.useMemo(() => {
+    return subtitleFilteredAll
+      .filter((v) => Boolean(v.subtitleDone))
+      .sort((a, b) => parseDateMs(b.subtitleDoneAt) - parseDateMs(a.subtitleDoneAt));
+  }, [subtitleFilteredAll]);
+
   const userVideoStatsMap = React.useMemo(() => {
     const map = new Map<string, { count: number; views: number; likes: number }>();
     videos.forEach((v) => {
@@ -1716,8 +1846,10 @@ export const AdminPanel: React.FC = () => {
       heading: 'Content & Creators',
       items: [
         { id: 'users', label: 'User Accounts', icon: Users },
+        { id: 'locations', label: 'User Locations', icon: MapPin },
         { id: 'user_studio', label: 'User Studio Inspector', icon: MonitorPlay },
         { id: 'videos', label: 'Videos & Clips', icon: VideoIcon },
+        { id: 'subtitles', label: 'Subtitles & Captions', icon: Subtitles },
         { id: 'sounds', label: 'Sound Library', icon: Music },
       ],
     },
@@ -1747,6 +1879,10 @@ export const AdminPanel: React.FC = () => {
       title: 'User Accounts',
       subtitle: 'Inspect creator accounts, verification status, roles, and wallet balances.',
     },
+    locations: {
+      title: 'User Locations & Countries',
+      subtitle: 'See which country, city, state, and timezone each registered user comes from.',
+    },
     user_studio: {
       title: 'User Studio Inspector',
       subtitle: 'Read-only mirror of any creator’s Studio tabs — Dashboard, Content, Analytics, Comments, and Earn.',
@@ -1754,6 +1890,10 @@ export const AdminPanel: React.FC = () => {
     videos: {
       title: 'Videos & Clips',
       subtitle: 'Moderate published videos and shorts, edit captions, or archive items to the vault.',
+    },
+    subtitles: {
+      title: 'Subtitles & Captions',
+      subtitle: 'Search any video by title or link, add viewer captions (CC), and tick completed videos to move them to Done.',
     },
     firebase_edit: {
       title: 'Firebase Live Video Editor',
@@ -3001,6 +3141,482 @@ export const AdminPanel: React.FC = () => {
               </div>
             )}
 
+            {/* SECTION: USER LOCATIONS & COUNTRIES */}
+            {activeSection === 'locations' && (() => {
+              const userGeoRows = users.map((u) => {
+                const geo = resolveUserLocationDisplay(u);
+                const appInfo = getUserAppStatus(u);
+                const platformLabel = appInfo.hasAndroidApk
+                  ? 'Android APK'
+                  : appInfo.hasPwa
+                    ? 'PWA App'
+                    : appInfo.deviceType === 'android'
+                      ? 'Mobile Web (Android)'
+                      : appInfo.deviceType === 'ios'
+                        ? 'Mobile Web (iOS)'
+                        : 'Web';
+                const online = isUserCurrentlyOnline(u.isOnline, u.lastSeen);
+                return {
+                  user: u,
+                  geo,
+                  platformLabel,
+                  online,
+                };
+              });
+
+              const countryCountsMap = new Map<string, { country: string; flag: string; count: number; onlineCount: number }>();
+              userGeoRows.forEach(({ geo, online }) => {
+                const key = geo.country;
+                const existing = countryCountsMap.get(key);
+                if (existing) {
+                  existing.count += 1;
+                  if (online) existing.onlineCount += 1;
+                } else {
+                  countryCountsMap.set(key, {
+                    country: key,
+                    flag: geo.flag,
+                    count: 1,
+                    onlineCount: online ? 1 : 0,
+                  });
+                }
+              });
+
+              const allCountryStats = Array.from(countryCountsMap.values()).sort((a, b) => {
+                if (a.country === 'Not Set') return 1;
+                if (b.country === 'Not Set') return -1;
+                if (b.count !== a.count) return b.count - a.count;
+                return a.country.localeCompare(b.country);
+              });
+
+              const knownCountries = allCountryStats.filter((c) => c.country !== 'Not Set');
+              const topCountry = knownCountries[0] || null;
+              const unknownLocationCount = userGeoRows.filter((r) => !r.geo.hasLocation).length;
+              const cityDetectedCount = userGeoRows.filter((r) => Boolean(r.geo.cityRegionLabel)).length;
+
+              const locQuery = locationSearch.trim().toLowerCase();
+              const filteredGeoRows = userGeoRows
+                .filter(({ user, geo, online }) => {
+                  if (locationCountryFilter !== 'all' && geo.country !== locationCountryFilter) {
+                    return false;
+                  }
+                  if (locationStatusFilter === 'online' && !online) return false;
+                  if (locationStatusFilter === 'city_detected' && !geo.cityRegionLabel) return false;
+                  if (locationStatusFilter === 'missing' && geo.hasLocation) return false;
+                  if (!locQuery) return true;
+                  return (
+                    (user.displayName || '').toLowerCase().includes(locQuery) ||
+                    (user.username || '').toLowerCase().includes(locQuery) ||
+                    (user.email || '').toLowerCase().includes(locQuery) ||
+                    geo.country.toLowerCase().includes(locQuery) ||
+                    geo.cityRegionLabel.toLowerCase().includes(locQuery) ||
+                    (geo.timezone || '').toLowerCase().includes(locQuery)
+                  );
+                })
+                .sort((a, b) => {
+                  if (locationSortBy === 'country') {
+                    if (a.geo.country === 'Not Set' && b.geo.country !== 'Not Set') return 1;
+                    if (b.geo.country === 'Not Set' && a.geo.country !== 'Not Set') return -1;
+                    const cDiff = a.geo.country.localeCompare(b.geo.country);
+                    if (cDiff !== 0) return cDiff;
+                    return (a.user.displayName || a.user.username || '').localeCompare(b.user.displayName || b.user.username || '');
+                  }
+                  if (locationSortBy === 'online') {
+                    if (a.online !== b.online) return a.online ? -1 : 1;
+                    return parseDateMs(b.user.lastSeen) - parseDateMs(a.user.lastSeen);
+                  }
+                  if (locationSortBy === 'followers') {
+                    return (b.user.followersCount || 0) - (a.user.followersCount || 0);
+                  }
+                  return parseDateMs(b.user.createdAt) - parseDateMs(a.user.createdAt);
+                });
+
+              const handleExportLocationsCsv = () => {
+                const headers = ['Display Name', 'Username', 'Email', 'Country', 'City', 'State/Region', 'Timezone', 'Location Source', 'Online', 'Last Seen', 'Platform'];
+                const escapeCsv = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+                const lines = [
+                  headers.join(','),
+                  ...filteredGeoRows.map(({ user, geo, platformLabel, online }) =>
+                    [
+                      user.displayName || '',
+                      user.username ? `@${user.username}` : '',
+                      user.email || '',
+                      geo.country,
+                      geo.city || '',
+                      geo.region || '',
+                      geo.timezone || '',
+                      geo.source,
+                      online ? 'Online' : 'Offline',
+                      user.lastSeen || '',
+                      platformLabel,
+                    ]
+                      .map(escapeCsv)
+                      .join(',')
+                  ),
+                ];
+                const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `socialindia-user-locations-${new Date().toISOString().slice(0, 10)}.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+                addToast(`Exported ${filteredGeoRows.length} user location row(s) to CSV.`, 'success');
+              };
+
+              return (
+                <div className="space-y-5">
+                  {/* Top Summary Metrics */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Countries</p>
+                      <p className="text-2xl font-semibold text-blue-600 dark:text-blue-400 mt-1 tabular-nums">
+                        {knownCountries.length}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">Active regions</p>
+                    </div>
+
+                    <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Top Country</p>
+                      <p className="text-lg font-semibold text-slate-900 dark:text-white mt-1 truncate">
+                        {topCountry ? `${topCountry.flag} ${topCountry.country}` : '—'}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                        {topCountry
+                          ? `${topCountry.count} user${topCountry.count === 1 ? '' : 's'} (${users.length ? Math.round((topCountry.count / users.length) * 100) : 0}%)`
+                          : 'No country data yet'}
+                      </p>
+                    </div>
+
+                    <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">City &amp; State Captured</p>
+                      <p className="text-2xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
+                        {cityDetectedCount}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">Auto-captured on session</p>
+                    </div>
+
+                    <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                      <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Pending Location</p>
+                      <p className="text-2xl font-semibold text-amber-600 dark:text-amber-400 mt-1 tabular-nums">
+                        {unknownLocationCount}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">Updates on user’s next open</p>
+                    </div>
+                  </div>
+
+                  {/* Country Breakdown Bar List */}
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                          <Globe className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                          <span>Users by Country</span>
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Click any country below to filter the user list.
+                        </p>
+                      </div>
+                      {locationCountryFilter !== 'all' && (
+                        <button
+                          type="button"
+                          onClick={() => setLocationCountryFilter('all')}
+                          className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                        >
+                          Show all countries
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {allCountryStats.map((item) => {
+                        const pct = users.length > 0 ? Math.round((item.count / users.length) * 100) : 0;
+                        const isSelected = locationCountryFilter === item.country;
+                        return (
+                          <button
+                            key={item.country}
+                            type="button"
+                            onClick={() =>
+                              setLocationCountryFilter((prev) => (prev === item.country ? 'all' : item.country))
+                            }
+                            className={`text-left p-3 rounded-lg border transition-colors cursor-pointer space-y-2 ${
+                              isSelected
+                                ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 dark:border-blue-500'
+                                : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-slate-900 dark:text-white truncate flex items-center gap-1.5">
+                                <span>{item.flag}</span>
+                                <span className="truncate">{item.country}</span>
+                              </span>
+                              <span className="font-semibold text-slate-700 dark:text-slate-200 tabular-nums shrink-0">
+                                {item.count} ({pct}%)
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${item.country === 'Not Set' ? 'bg-amber-500' : 'bg-blue-600'}`}
+                                style={{ width: `${Math.max(4, pct)}%` }}
+                              />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Every User Location Table */}
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                    <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                          <MapPin className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                          <span>Every User’s Location</span>
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Showing {filteredGeoRows.length} of {users.length} users with country, city/state, and timezone.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleExportLocationsCsv}
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Export CSV</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Filters Bar */}
+                    <div className="px-5 py-3 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={locationSearch}
+                          onChange={(e) => setLocationSearch(e.target.value)}
+                          placeholder="Search user, city, state, country..."
+                          className="w-full pl-8 pr-7 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111318] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                        />
+                        {locationSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setLocationSearch('')}
+                            aria-label="Clear location search"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <select
+                        value={locationCountryFilter}
+                        onChange={(e) => setLocationCountryFilter(e.target.value)}
+                        aria-label="Filter by country"
+                        className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111318] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                      >
+                        <option value="all">All Countries ({users.length})</option>
+                        {allCountryStats.map((c) => (
+                          <option key={c.country} value={c.country}>
+                            {c.flag} {c.country} ({c.count})
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={locationStatusFilter}
+                        onChange={(e) => setLocationStatusFilter(e.target.value as any)}
+                        aria-label="Filter by location status"
+                        className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111318] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                      >
+                        <option value="all">All Statuses</option>
+                        <option value="online">Online Now</option>
+                        <option value="city_detected">City / State Detected</option>
+                        <option value="missing">Pending / Not Set</option>
+                      </select>
+
+                      <select
+                        value={locationSortBy}
+                        onChange={(e) => setLocationSortBy(e.target.value as any)}
+                        aria-label="Sort user locations"
+                        className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111318] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                      >
+                        <option value="country">Sort: Country (A–Z)</option>
+                        <option value="online">Sort: Online First</option>
+                        <option value="newest">Sort: Newest Users</option>
+                        <option value="followers">Sort: Most Followers</option>
+                      </select>
+                    </div>
+
+                    {filteredGeoRows.length === 0 ? (
+                      <div className="py-12 text-center text-xs font-medium text-slate-400">
+                        No users match your location filter.
+                      </div>
+                    ) : (
+                      <>
+                        {/* Desktop Table */}
+                        <div className="hidden md:block overflow-x-auto">
+                          <table className="w-full text-left border-collapse">
+                            <thead>
+                              <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-50/40 dark:bg-slate-900/20">
+                                <th className="py-3 px-5">User</th>
+                                <th className="py-3 px-4">Country</th>
+                                <th className="py-3 px-4">City / State</th>
+                                <th className="py-3 px-4">Timezone &amp; Platform</th>
+                                <th className="py-3 px-4">Activity</th>
+                                <th className="py-3 px-5 text-right">Action</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70 text-xs">
+                              {filteredGeoRows.map(({ user, geo, platformLabel, online }) => {
+                                const presence = formatWhatsAppPresence(user.isOnline, user.lastSeen);
+                                return (
+                                  <tr key={user.uid} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
+                                    <td className="py-3 px-5">
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <div className="relative w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-semibold text-[11px] shrink-0 overflow-hidden">
+                                          {user.photoURL ? (
+                                            <img src={user.photoURL} alt={user.displayName || user.username || 'User'} className="w-full h-full object-cover" />
+                                          ) : (
+                                            getInitials(user.displayName || user.username || 'U')
+                                          )}
+                                        </div>
+                                        <div className="min-w-0">
+                                          <p className="font-semibold text-slate-900 dark:text-white truncate max-w-[180px]">
+                                            {user.displayName || user.username || 'Unnamed User'}
+                                          </p>
+                                          <p className="text-[11px] text-slate-500 truncate max-w-[180px]">
+                                            @{user.username || 'user'}
+                                          </p>
+                                        </div>
+                                      </div>
+                                    </td>
+
+                                    <td className="py-3 px-4">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                                          {geo.flag} {geo.country}
+                                        </span>
+                                        <span
+                                          className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                                            geo.source === 'profile'
+                                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                              : geo.source === 'auto' || geo.source === 'timezone'
+                                                ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                                                : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                                          }`}
+                                        >
+                                          {geo.source === 'profile'
+                                            ? 'Profile'
+                                            : geo.source === 'auto'
+                                              ? 'Auto'
+                                              : geo.source === 'timezone'
+                                                ? 'Timezone'
+                                                : 'Pending'}
+                                        </span>
+                                      </div>
+                                    </td>
+
+                                    <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
+                                      {geo.cityRegionLabel ? (
+                                        <span className="font-medium text-slate-800 dark:text-slate-200">
+                                          {geo.cityRegionLabel}
+                                        </span>
+                                      ) : (
+                                        <span className="text-slate-400">
+                                          {geo.hasLocation ? 'Country only' : 'Waiting for next session'}
+                                        </span>
+                                      )}
+                                    </td>
+
+                                    <td className="py-3 px-4 text-slate-500 dark:text-slate-400">
+                                      <p className="font-mono text-[11px] text-slate-700 dark:text-slate-300">
+                                        {geo.timezone || '—'}
+                                      </p>
+                                      <p className="text-[11px] text-slate-400">{platformLabel}</p>
+                                    </td>
+
+                                    <td className="py-3 px-4">
+                                      <span
+                                        className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
+                                          online ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                                        }`}
+                                      >
+                                        <span className={`w-1.5 h-1.5 rounded-full ${online ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`} />
+                                        <span>{online ? 'Online' : presence.label || 'Offline'}</span>
+                                      </span>
+                                    </td>
+
+                                    <td className="py-3 px-5 text-right">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedStudioUserId(user.uid);
+                                          setActiveSection('user_studio');
+                                        }}
+                                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-medium cursor-pointer transition-colors"
+                                      >
+                                        Studio
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Mobile Cards */}
+                        <div className="md:hidden divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                          {filteredGeoRows.map(({ user, geo, platformLabel, online }) => {
+                            const presence = formatWhatsAppPresence(user.isOnline, user.lastSeen);
+                            return (
+                              <div key={user.uid} className="p-4 space-y-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-semibold text-[11px] shrink-0 overflow-hidden">
+                                      {user.photoURL ? (
+                                        <img src={user.photoURL} alt={user.displayName || user.username || 'User'} className="w-full h-full object-cover" />
+                                      ) : (
+                                        getInitials(user.displayName || user.username || 'U')
+                                      )}
+                                    </div>
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                        {user.displayName || user.username || 'Unnamed User'}
+                                      </p>
+                                      <p className="text-[11px] text-slate-500 truncate">
+                                        @{user.username || 'user'} · {online ? 'Online' : presence.label || 'Offline'}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <span className="text-xs font-semibold text-slate-900 dark:text-white shrink-0">
+                                    {geo.flag} {geo.country}
+                                  </span>
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                  <span>
+                                    {geo.cityRegionLabel || (geo.hasLocation ? 'Country only' : 'Waiting for next session')}
+                                    {geo.timezone ? ` · ${geo.timezone}` : ''}
+                                  </span>
+                                  <span>{platformLabel}</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* User Studio Inspector Section */}
             {activeSection === 'user_studio' && (
               <div className="space-y-5">
@@ -3293,6 +3909,296 @@ export const AdminPanel: React.FC = () => {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              </div>
+            )}
+
+            {/* Subtitles & Captions Manager Section */}
+            {activeSection === 'subtitles' && (
+              <div className="space-y-6">
+                {/* Summary Row */}
+                <div className="grid grid-cols-3 gap-3 sm:gap-4">
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">All Videos</p>
+                    <p className="text-2xl font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">
+                      {videos.length}
+                    </p>
+                  </div>
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-amber-600 dark:text-amber-400">Pending</p>
+                    <p className="text-2xl font-semibold text-amber-600 dark:text-amber-400 mt-1 tabular-nums">
+                      {videos.filter((v) => !v.subtitleDone).length}
+                    </p>
+                  </div>
+                  <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Done</p>
+                    <p className="text-2xl font-semibold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
+                      {videos.filter((v) => Boolean(v.subtitleDone)).length}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Clean Search & Filter Bar */}
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={subtitleSearch}
+                      onChange={(e) => setSubtitleSearch(e.target.value)}
+                      placeholder="Search by video title, video link / URL, or creator..."
+                      className="w-full pl-10 pr-9 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 focus:bg-white dark:focus:bg-slate-900 transition-colors"
+                    />
+                    {subtitleSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setSubtitleSearch('')}
+                        aria-label="Clear subtitle search"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-lg border border-slate-200 dark:border-slate-800 shrink-0 self-start sm:self-auto">
+                    {([
+                      { id: 'all', label: 'All' },
+                      { id: 'videos', label: 'Videos' },
+                      { id: 'clips', label: 'Clips' },
+                    ] as const).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setSubtitleTypeFilter(tab.id)}
+                        className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                          subtitleTypeFilter === tab.id
+                            ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+                            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Pending Subtitles List */}
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                        <Subtitles className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                        <span>Add Subtitles</span>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-semibold tabular-nums">
+                          {pendingSubtitleVideos.length}
+                        </span>
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Add captions viewers see when CC is turned on. Tick a video once done to move it below.
+                      </p>
+                    </div>
+                  </div>
+
+                  {pendingSubtitleVideos.length === 0 ? (
+                    <div className="px-5 py-10 text-center space-y-1.5">
+                      <CheckCircle2 className="w-7 h-7 text-emerald-500 mx-auto" />
+                      <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                        {subtitleSearch.trim()
+                          ? 'No pending videos matched that title or link.'
+                          : 'All videos are marked Done!'}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {subtitleSearch.trim()
+                          ? 'Check the Done section below or clear your search.'
+                          : 'New uploads will appear here automatically.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                      {pendingSubtitleVideos.map((v) => {
+                        const cueCount = v.captions?.length || 0;
+                        const isToggling = togglingSubtitleDoneId === v.videoId;
+                        return (
+                          <div
+                            key={v.videoId}
+                            className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleSubtitleDone(v)}
+                                disabled={isToggling}
+                                title="Tick as Done"
+                                aria-label={`Mark ${v.title} subtitles as done`}
+                                className="w-6 h-6 rounded-md border-2 border-slate-300 dark:border-slate-600 hover:border-emerald-500 dark:hover:border-emerald-400 bg-white dark:bg-slate-900 flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {isToggling && <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />}
+                              </button>
+
+                              <div className="relative w-20 aspect-video rounded-md bg-slate-200 dark:bg-slate-800 shrink-0 overflow-hidden border border-slate-200 dark:border-slate-700">
+                                <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover" />
+                                <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/75 text-white text-[9px] font-semibold uppercase">
+                                  {v.isShort ? 'Clip' : 'Video'}
+                                </span>
+                              </div>
+
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                  {v.title}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                  <span>@{v.creatorUsername || 'creator'}</span>
+                                  <span>•</span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded font-medium ${
+                                      cueCount > 0
+                                        ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                                    }`}
+                                  >
+                                    {cueCount > 0 ? `${cueCount} caption ${cueCount === 1 ? 'line' : 'lines'}` : 'No captions yet'}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 pl-9 sm:pl-0 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setCaptionEditorVideo(v)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                  cueCount > 0
+                                    ? 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                    : 'bg-blue-600 hover:bg-blue-700 text-white'
+                                }`}
+                              >
+                                <Subtitles className="w-3.5 h-3.5" />
+                                <span>{cueCount > 0 ? 'Edit Subtitles' : 'Add Subtitles'}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleToggleSubtitleDone(v)}
+                                disabled={isToggling}
+                                className="px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                                title="Mark Done"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Done</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                title="Open video"
+                                aria-label={`Open ${v.title}`}
+                              >
+                                <ExternalLink className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Done Section */}
+                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-emerald-50/40 dark:bg-emerald-950/15">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        <span>Done</span>
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold tabular-nums">
+                          {doneSubtitleVideos.length}
+                        </span>
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Videos with completed subtitles. Untick anytime to move a video back above.
+                      </p>
+                    </div>
+                  </div>
+
+                  {doneSubtitleVideos.length === 0 ? (
+                    <div className="px-5 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                      {subtitleSearch.trim()
+                        ? 'No completed videos matched your search.'
+                        : 'No videos marked Done yet. Tick any video above after adding subtitles.'}
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
+                      {doneSubtitleVideos.map((v) => {
+                        const cueCount = v.captions?.length || 0;
+                        const isToggling = togglingSubtitleDoneId === v.videoId;
+                        return (
+                          <div
+                            key={v.videoId}
+                            className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleSubtitleDone(v)}
+                                disabled={isToggling}
+                                title="Untick to move back to Pending"
+                                aria-label={`Untick ${v.title} from Done`}
+                                className="w-6 h-6 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {isToggling ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-4 h-4 stroke-[2.5]" />}
+                              </button>
+
+                              <div className="relative w-20 aspect-video rounded-md bg-slate-200 dark:bg-slate-800 shrink-0 overflow-hidden border border-slate-200 dark:border-slate-700">
+                                <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover" />
+                                <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/75 text-white text-[9px] font-semibold uppercase">
+                                  {v.isShort ? 'Clip' : 'Video'}
+                                </span>
+                              </div>
+
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                  {v.title}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                  <span>@{v.creatorUsername || 'creator'}</span>
+                                  <span>•</span>
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 font-medium">
+                                    {cueCount > 0 ? `${cueCount} caption ${cueCount === 1 ? 'line' : 'lines'}` : 'Marked done'}
+                                  </span>
+                                  {v.subtitleDoneAt && (
+                                    <span>• {formatShortDate(v.subtitleDoneAt)}</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 pl-9 sm:pl-0 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setCaptionEditorVideo(v)}
+                                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                              >
+                                <Subtitles className="w-3.5 h-3.5" />
+                                <span>Edit</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                title="Open video"
+                                aria-label={`Open ${v.title}`}
+                              >
+                                <ExternalLink className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -5006,6 +5912,32 @@ export const AdminPanel: React.FC = () => {
               const activeSubscribers = users.filter((u) => u.newsletter !== false && u.status !== 'suspended');
               const optedOutUsers = users.filter((u) => u.newsletter === false);
               const missingLegacyUsers = users.filter((u) => u.newsletter === undefined);
+              const selectedNewsletterUser = users.find((u) => u.uid === newsletterSelectedUserId) || null;
+              const selectedUserVideos = selectedNewsletterUser
+                ? videos.filter((v) => v.creatorId === selectedNewsletterUser.uid)
+                : [];
+              const selectedUserStats = selectedNewsletterUser
+                ? {
+                    videoCount: Math.max(selectedUserVideos.length, selectedNewsletterUser.videosCount || 0),
+                    clipsCount: selectedUserVideos.filter((v) => v.isShort).length,
+                    longCount: selectedUserVideos.filter((v) => !v.isShort).length,
+                    totalViews: selectedUserVideos.reduce((sum, v) => sum + (Number(v.viewsCount) || 0), 0),
+                    totalLikes: selectedUserVideos.reduce((sum, v) => sum + (Number(v.likesCount) || 0), 0),
+                    totalComments: selectedUserVideos.reduce((sum, v) => sum + (Number(v.commentsCount) || 0), 0),
+                    followers: selectedNewsletterUser.followersCount || 0,
+                  }
+                : null;
+              const trimmedUserQuery = newsletterSingleUserQuery.trim().toLowerCase();
+              const matchingTargetUsers = users
+                .filter((u) => {
+                  if (!trimmedUserQuery) return true;
+                  return (
+                    (u.displayName || '').toLowerCase().includes(trimmedUserQuery) ||
+                    (u.username || '').toLowerCase().includes(trimmedUserQuery) ||
+                    (u.email || '').toLowerCase().includes(trimmedUserQuery)
+                  );
+                })
+                .slice(0, 40);
 
               return (
                 <div className="space-y-5">
@@ -5068,19 +6000,51 @@ export const AdminPanel: React.FC = () => {
                       onSubmit={handleSendNewsletterTip}
                       className="lg:col-span-2 bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5"
                     >
-                      <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
                         <div className="flex items-center gap-3">
                           <div className="p-2.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg">
                             <Mail className="w-5 h-5" />
                           </div>
                           <div>
                             <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                              Send Newsletter Tip
+                              Send Newsletter Notification
                             </h3>
                             <p className="text-xs text-slate-500 dark:text-slate-400">
-                              Sent from <strong className="font-semibold text-slate-700 dark:text-slate-300">Team SocialIndia</strong> to every user&apos;s Notification Bell (for users with Newsletter Active).
+                              Sent from <strong className="font-semibold text-slate-700 dark:text-slate-300">Team SocialIndia</strong> to {newsletterTargetMode === 'single' ? 'a selected creator’s Notification Bell' : 'all active subscribers’ Notification Bell'}.
                             </p>
                           </div>
+                        </div>
+
+                        {/* Recipient Mode Toggle: All Subscribers vs Single User */}
+                        <div className="inline-flex p-1 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0 self-start sm:self-center">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewsletterTargetMode('all');
+                              setNewsletterResultMsg(null);
+                            }}
+                            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                              newsletterTargetMode === 'all'
+                                ? 'bg-blue-600 text-white'
+                                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            All Users ({activeSubscribers.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewsletterTargetMode('single');
+                              setNewsletterResultMsg(null);
+                            }}
+                            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                              newsletterTargetMode === 'single'
+                                ? 'bg-blue-600 text-white'
+                                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            Single User
+                          </button>
                         </div>
                       </div>
 
@@ -5095,10 +6059,142 @@ export const AdminPanel: React.FC = () => {
                         </div>
                       )}
 
+                      {/* Single User Selector */}
+                      {newsletterTargetMode === 'single' && (
+                        <div className="space-y-2.5 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                              Select Target User
+                            </label>
+                            {selectedNewsletterUser && (
+                              <button
+                                type="button"
+                                onClick={() => setNewsletterSelectedUserId('')}
+                                className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                              >
+                                Change user
+                              </button>
+                            )}
+                          </div>
+
+                          {selectedNewsletterUser ? (
+                            <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-white dark:bg-[#111318] border border-blue-300 dark:border-blue-800">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center text-xs font-semibold shrink-0 overflow-hidden">
+                                  {selectedNewsletterUser.photoURL ? (
+                                    <img
+                                      src={selectedNewsletterUser.photoURL}
+                                      alt={selectedNewsletterUser.displayName || selectedNewsletterUser.username || 'User'}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    getInitials(selectedNewsletterUser.displayName || selectedNewsletterUser.username || 'U')
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                    {selectedNewsletterUser.displayName || selectedNewsletterUser.username || 'User'}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                    @{selectedNewsletterUser.username || 'user'}
+                                    {selectedNewsletterUser.email ? ` • ${selectedNewsletterUser.email}` : ''}
+                                  </p>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setNewsletterSelectedUserId('')}
+                                aria-label="Clear selected user"
+                                className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              <div className="relative">
+                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  type="text"
+                                  value={newsletterSingleUserQuery}
+                                  onChange={(e) => setNewsletterSingleUserQuery(e.target.value)}
+                                  placeholder="Search by channel name, @username, or email (e.g. Rumble TV, surkim)..."
+                                  className="w-full pl-8 pr-8 py-2 bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                                />
+                                {newsletterSingleUserQuery && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setNewsletterSingleUserQuery('')}
+                                    aria-label="Clear user search"
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111318] divide-y divide-slate-100 dark:divide-slate-800/70">
+                                {matchingTargetUsers.length === 0 ? (
+                                  <p className="p-3 text-xs text-slate-500 text-center">
+                                    No matching user found.
+                                  </p>
+                                ) : (
+                                  matchingTargetUsers.map((u) => (
+                                    <button
+                                      key={u.uid}
+                                      type="button"
+                                      onClick={() => setNewsletterSelectedUserId(u.uid)}
+                                      className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-blue-50/70 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        <div className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center text-[11px] font-semibold shrink-0 overflow-hidden">
+                                          {u.photoURL ? (
+                                            <img src={u.photoURL} alt={u.displayName || u.username || 'User'} className="w-full h-full object-cover" />
+                                          ) : (
+                                            getInitials(u.displayName || u.username || 'U')
+                                          )}
+                                        </div>
+                                        <div className="min-w-0">
+                                          <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                            {u.displayName || u.username || 'User'}
+                                          </p>
+                                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                            @{u.username || 'user'}
+                                            {u.email ? ` • ${u.email}` : ''}
+                                          </p>
+                                        </div>
+                                      </div>
+                                      <span className="text-[11px] font-medium text-blue-600 dark:text-blue-400 shrink-0">
+                                        Select
+                                      </span>
+                                    </button>
+                                  ))
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {/* Quick Tip Starters */}
                       <div className="space-y-1.5">
                         <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Quick Tip Ideas</p>
                         <div className="flex flex-wrap gap-2">
+                          {newsletterTargetMode === 'single' && selectedNewsletterUser && selectedUserStats && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const firstName = (selectedNewsletterUser.displayName || selectedNewsletterUser.username || 'Creator').trim().split(' ')[0];
+                                setNewsletterTitle(`Your SocialIndia Recap & Creator Tips, ${firstName}!`);
+                                setNewsletterMessage(
+                                  `Hi ${firstName}! Your Recap: ${selectedUserStats.videoCount} videos (${selectedUserStats.clipsCount} Clips, ${selectedUserStats.longCount} full), ${selectedUserStats.totalViews} views, ${selectedUserStats.totalLikes} likes & ${selectedUserStats.followers} followers.\n\nTips to grow faster: Upload more videos consistently (2-3 Clips of 30-60s + full videos weekly), use bold thumbnails & reply to comments to boost reach!`
+                                );
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/60 text-xs font-semibold transition-colors cursor-pointer"
+                            >
+                              + Creator Recap & Upload Note
+                            </button>
+                          )}
                           {[
                             {
                               label: 'Creator Growth Tip',
@@ -5108,12 +6204,12 @@ export const AdminPanel: React.FC = () => {
                             {
                               label: 'Clips Engagement Tip',
                               title: 'Boost Your Clips Reach',
-                              message: 'Reply to your viewers in Creator Studio Comments to build a loyal community and keep conversations going!'
+                              message: 'Upload 3-4 short original Clips (20-45 sec) every week and reply to comments in Creator Studio to grow faster!'
                             },
                             {
                               label: 'Channel Safety Tip',
                               title: 'Account Safety Tip',
-                              message: 'Keep your channel secure and verify your public details so viewers always trust your official SocialIndia channel.'
+                              message: 'Keep your channel secure, add your profile photo & banner, and verify your public details so viewers trust your channel.'
                             }
                           ].map((preset) => (
                             <button
@@ -5133,13 +6229,13 @@ export const AdminPanel: React.FC = () => {
 
                       <div className="space-y-1.5">
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          Tip Title
+                          Notification Title
                         </label>
                         <input
                           type="text"
                           value={newsletterTitle}
                           onChange={(e) => setNewsletterTitle(e.target.value)}
-                          placeholder="e.g. Weekly Creator Tip from Team SocialIndia"
+                          placeholder="e.g. Creator Growth Tip from Team SocialIndia"
                           maxLength={120}
                           className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
                         />
@@ -5147,30 +6243,64 @@ export const AdminPanel: React.FC = () => {
 
                       <div className="space-y-1.5">
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          Tip Message
+                          Notification Message
                         </label>
                         <textarea
                           rows={4}
                           value={newsletterMessage}
                           onChange={(e) => setNewsletterMessage(e.target.value)}
-                          placeholder="Write useful tips, feature highlights, or creator advice to appear in users' notifications..."
-                          maxLength={500}
+                          placeholder="Write useful tips, feature highlights, or creator advice to appear in the notification..."
+                          maxLength={800}
                           className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 resize-none"
                         />
                         <div className="flex justify-between text-[11px] text-slate-400 tabular-nums">
-                          <span>Only users with Newsletter = Active will receive this notification.</span>
-                          <span>{newsletterMessage.length}/500</span>
+                          <span>
+                            {newsletterTargetMode === 'single'
+                              ? 'Delivers directly to the selected user’s Notification Bell.'
+                              : 'Only users with Newsletter = Active will receive this notification.'}
+                          </span>
+                          <span>{newsletterMessage.length}/800</span>
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-end gap-3 pt-1">
+                      <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+                        <button
+                          type="button"
+                          disabled={!newsletterMessage.trim()}
+                          onClick={async () => {
+                            const fullNote = newsletterTitle.trim()
+                              ? `${newsletterTitle.trim()}\n\n${newsletterMessage.trim()}`
+                              : newsletterMessage.trim();
+                            const copied = await safeCopyToClipboard(fullNote);
+                            if (copied) {
+                              addToast('Note copied! You can paste it in Notification or DM.', 'success');
+                            } else {
+                              addToast('Could not copy note automatically.', 'error');
+                            }
+                          }}
+                          className="px-4 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy Note</span>
+                        </button>
                         <button
                           type="submit"
-                          disabled={isSendingNewsletter || !newsletterTitle.trim() || !newsletterMessage.trim() || activeSubscribers.length === 0}
+                          disabled={
+                            isSendingNewsletter ||
+                            !newsletterTitle.trim() ||
+                            !newsletterMessage.trim() ||
+                            (newsletterTargetMode === 'all' ? activeSubscribers.length === 0 : !selectedNewsletterUser)
+                          }
                           className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-medium rounded-lg flex items-center gap-2 transition-colors cursor-pointer tabular-nums"
                         >
                           {isSendingNewsletter ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                          <span>Send Tip to {activeSubscribers.length} Active User{activeSubscribers.length === 1 ? '' : 's'}</span>
+                          <span>
+                            {newsletterTargetMode === 'single'
+                              ? selectedNewsletterUser
+                                ? `Send Notification to @${selectedNewsletterUser.username || selectedNewsletterUser.displayName}`
+                                : 'Select a User to Send'
+                              : `Send Tip to ${activeSubscribers.length} Active User${activeSubscribers.length === 1 ? '' : 's'}`}
+                          </span>
                         </button>
                       </div>
                     </form>
@@ -5196,7 +6326,7 @@ export const AdminPanel: React.FC = () => {
                             {newsletterTitle.trim() || 'Tip Title preview'}
                           </p>
                           <p className="text-xs text-slate-700 dark:text-slate-200 leading-normal mt-1 break-words">
-                            {newsletterMessage.trim() || 'Your tip message will appear right here inside every active user’s Notification bell.'}
+                            {newsletterMessage.trim() || 'Your tip message will appear right here inside the Notification bell.'}
                           </p>
                           <span className="text-[10px] text-slate-400 block mt-1.5">Just now</span>
                         </div>
@@ -5205,8 +6335,21 @@ export const AdminPanel: React.FC = () => {
                       <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 space-y-1 tabular-nums">
                         <p className="font-semibold text-slate-800 dark:text-slate-100">Delivery Rules</p>
                         <p>• Sender shown: <strong>Team SocialIndia</strong></p>
-                        <p>• Targets: <strong>{activeSubscribers.length}</strong> active subscribers</p>
-                        <p>• Skips: <strong>{optedOutUsers.length}</strong> opted-out user(s)</p>
+                        {newsletterTargetMode === 'single' ? (
+                          <p>
+                            • Target:{' '}
+                            <strong>
+                              {selectedNewsletterUser
+                                ? `${selectedNewsletterUser.displayName || selectedNewsletterUser.username} (@${selectedNewsletterUser.username || 'user'})`
+                                : 'No user selected yet'}
+                            </strong>
+                          </p>
+                        ) : (
+                          <>
+                            <p>• Targets: <strong>{activeSubscribers.length}</strong> active subscribers</p>
+                            <p>• Skips: <strong>{optedOutUsers.length}</strong> opted-out user(s)</p>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -5237,12 +6380,18 @@ export const AdminPanel: React.FC = () => {
                                 <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-[10px] font-medium">
                                   {camp.senderName || 'Team SocialIndia'}
                                 </span>
+                                {camp.targetMode === 'single' && (
+                                  <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-[10px] font-medium">
+                                    Single User: {camp.targetDisplayName || camp.targetUsername || 'User'}
+                                    {camp.targetUsername ? ` (@${camp.targetUsername})` : ''}
+                                  </span>
+                                )}
                               </div>
                               <p className="text-xs text-slate-600 dark:text-slate-300 break-words">{camp.message}</p>
                             </div>
                             <div className="text-right shrink-0 space-y-0.5 tabular-nums">
                               <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
-                                {camp.recipientCount} users notified
+                                {camp.targetMode === 'single' ? '1 user notified' : `${camp.recipientCount} users notified`}
                               </span>
                               <p className="text-[11px] text-slate-400">
                                 {formatTimeAgo(camp.sentAt) || formatShortDate(camp.sentAt)}
@@ -5868,7 +7017,7 @@ export const AdminPanel: React.FC = () => {
                                       </span>
                                     )}
                                     <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold uppercase text-slate-600 dark:text-slate-400">
-                                      {req.selectedPath === 'clips_views_90d' ? 'Path 2: Clips (90d)' : 'Path 1: Watch Hours (12m)'}
+                                      {req.selectedPath === 'clips_views_90d' ? 'Path 2: Clips (90 Days)' : 'Path 1: Watch Hours (12 Months)'}
                                     </span>
                                   </div>
                                   <p className="text-xs text-slate-500 flex items-center gap-2 mt-0.5 flex-wrap">
@@ -5920,14 +7069,14 @@ export const AdminPanel: React.FC = () => {
                               </div>
 
                               <div>
-                                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Valid Watch Hours (12m)</p>
+                                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Valid Watch Hours (12 Months)</p>
                                 <p className="font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">
                                   {req.validWatchHoursSnapshot.toLocaleString(undefined, { maximumFractionDigits: 2 })} hrs
                                 </p>
                               </div>
 
                               <div>
-                                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Valid Clips Views (90d)</p>
+                                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Valid Clips Views (90 Days)</p>
                                 <p className="font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">
                                   {req.validClipsViewsSnapshot.toLocaleString()}
                                 </p>
@@ -7289,12 +8438,34 @@ export const AdminPanel: React.FC = () => {
         {/* Subtitles & Captions Editor Modal (Admin Tool) */}
         {captionEditorVideo && (
           <CaptionEditorModal
+            key={captionEditorVideo.videoId}
             video={captionEditorVideo}
             isOpen={!!captionEditorVideo}
+            showMarkDoneAction={!captionEditorVideo.subtitleDone}
             onClose={() => setCaptionEditorVideo(null)}
-            onSaved={(updatedCues) => {
-              setVideos(prev => prev.map(item => item.videoId === captionEditorVideo.videoId ? { ...item, captions: updatedCues } : item));
-              addToast('Subtitles updated successfully by Admin!', 'success');
+            onSaved={(updatedCues, markedDone) => {
+              const nowIso = markedDone ? new Date().toISOString() : undefined;
+              setVideos((prev) => {
+                const nextList = prev.map((item) =>
+                  item.videoId === captionEditorVideo.videoId
+                    ? {
+                        ...item,
+                        captions: updatedCues,
+                        ...(markedDone ? { subtitleDone: true, subtitleDoneAt: nowIso } : {}),
+                      }
+                    : item
+                );
+                if (persistentAdminSnapshot) {
+                  persistentAdminSnapshot = { ...persistentAdminSnapshot, videos: nextList };
+                }
+                return nextList;
+              });
+              addToast(
+                markedDone
+                  ? 'Subtitles saved and marked Done!'
+                  : 'Subtitles saved! Viewers can turn on CC to see them.',
+                'success'
+              );
             }}
           />
         )}

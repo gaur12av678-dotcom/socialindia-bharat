@@ -14,6 +14,7 @@ import {
 } from 'firebase/auth';
 import { auth } from '../firebase';
 import { userService } from './userService';
+import { notificationService } from './notificationService';
 import { User, PrivateUserInfo } from '../types';
 import { markOnboardingPending } from '../utils/creatorEncouragement';
 import { isEmbeddedIframe } from '../utils/safeStorage';
@@ -132,6 +133,15 @@ export const authService = {
       } catch (subErr) {
         console.warn("Default subscription non-critical note:", subErr);
       }
+
+      // 5b. Notify all admins about the new user while authenticated
+      await notificationService
+        .notifyAdmins({
+          title: 'Admin Alert: New User Joined',
+          message: `${display || cleanUsername} (@${cleanUsername}) created a new account.`,
+          actorUid: uid,
+        })
+        .catch(() => {});
 
       // 6. CRITICAL: Sign out immediately! Unverified accounts must NOT stay signed in.
       await signOut(auth);
@@ -436,6 +446,15 @@ export const authService = {
     }
 
     await userService.ensureDefaultSubscription(uid);
+    if (isNewUser) {
+      notificationService
+        .notifyAdmins({
+          title: 'Admin Alert: New User Joined',
+          message: `${userProfile.displayName || userProfile.username} (@${userProfile.username}) joined via Google.`,
+          actorUid: uid,
+        })
+        .catch(() => {});
+    }
     return { userProfile, emailVerified: !!fbUser.emailVerified, isNewUser };
   },
 

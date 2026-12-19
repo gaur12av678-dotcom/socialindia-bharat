@@ -54,6 +54,11 @@ import {
   rewardVideoUploadPoints,
 } from '../utils/creatorEncouragement';
 import { consumePendingUploadFile } from '../utils/pendingUploadMedia';
+import {
+  MAX_CLIP_DURATION_SECONDS,
+  trimClipFileFast,
+  applyCloudinaryTrimTransform,
+} from '../utils/clipExport';
 
 export const UploadPage: React.FC = () => {
   const { currentUser, currentUserProfile, addToast, refreshProfile, updateUserProfileState, loading: appLoading } = useApp();
@@ -112,12 +117,37 @@ export const UploadPage: React.FC = () => {
   // Publishing Progress State
   const [isPublishing, setIsPublishing] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [trimStageLabel, setTrimStageLabel] = useState('');
   const [publishError, setPublishError] = useState<string | null>(null);
   const [isFirstTimeUploader, setIsFirstTimeUploader] = useState(false);
+  const [sourceDuration, setSourceDuration] = useState(0);
+  const [clipTrimStart, setClipTrimStart] = useState(0);
+  const [clipTrimEnd, setClipTrimEnd] = useState(MAX_CLIP_DURATION_SECONDS);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const thumbnailInputRef = useRef<HTMLInputElement>(null);
+  const previewVideoRef = useRef<HTMLVideoElement>(null);
+  const uploadModeRef = useRef<'video' | 'short' | 'post'>(uploadMode);
+  const isShortRef = useRef<boolean>(isShort);
+
+  useEffect(() => {
+    uploadModeRef.current = uploadMode;
+    isShortRef.current = isShort;
+  }, [uploadMode, isShort]);
+
+  useEffect(() => {
+    if (sourceDuration <= 0) return;
+    if (isShort && sourceDuration > MAX_CLIP_DURATION_SECONDS) {
+      const clampedStart = Math.max(0, Math.min(clipTrimStart, sourceDuration - MAX_CLIP_DURATION_SECONDS));
+      const clampedEnd = Math.min(sourceDuration, clampedStart + MAX_CLIP_DURATION_SECONDS);
+      if (clampedStart !== clipTrimStart) setClipTrimStart(clampedStart);
+      if (clampedEnd !== clipTrimEnd) setClipTrimEnd(clampedEnd);
+      setDuration(Math.max(1, Math.round(clampedEnd - clampedStart)));
+    } else if (!isShort) {
+      setDuration(Math.max(1, Math.round(sourceDuration)));
+    }
+  }, [isShort, sourceDuration]);
 
   useEffect(() => {
     void getCloudinaryConfigAsync();
@@ -236,6 +266,9 @@ export const UploadPage: React.FC = () => {
     setSelectedVideoFile(file);
     setVideoFileName(file.name);
     setDuration(0);
+    setSourceDuration(0);
+    setClipTrimStart(0);
+    setClipTrimEnd(MAX_CLIP_DURATION_SECONDS);
 
     // Auto-fill title from filename if empty
     if (!title.trim()) {
@@ -246,29 +279,81 @@ export const UploadPage: React.FC = () => {
     const localBlobUrl = URL.createObjectURL(file);
     setVideoPreviewUrl(localBlobUrl);
 
-    // Extract duration & auto-detect Shorts
+    // Extract duration & auto-detect Shorts using a single metadata probe (reduces decoder contention on mobile)
+    const applyDetectedDuration = (realDuration: number) => {
+      const safeReal = Math.max(1, realDuration);
+      setSourceDuration(safeReal);
+      const activeShort = uploadModeRef.current === 'short' || isShortRef.current;
+      if (activeShort && safeReal > MAX_CLIP_DURATION_SECONDS + 0.5) {
+        setClipTrimStart(0);
+        setClipTrimEnd(MAX_CLIP_DURATION_SECONDS);
+        setDuration(MAX_CLIP_DURATION_SECONDS);
+        addToast(
+          isHindi
+            ? 'क्लिप्स की अधिकतम सीमा 3:00 मिनट है — केवल 3 मिनट तक ही लिया जाएगा, बाकी हट जाएगा।'
+            : 'Clips are limited to 3:00 max — remaining video will be trimmed automatically.',
+          'info'
+        );
+      } else {
+        setClipTrimStart(0);
+        setClipTrimEnd(safeReal);
+        setDuration(Math.round(safeReal));
+      }
+    };
+
     const tempVideo = document.createElement('video');
     tempVideo.preload = 'metadata';
-    tempVideo.src = localBlobUrl;
+    tempVideo.muted = true;
+    tempVideo.playsInline = true;
+    const disposeTempVideo = () => {
+      try {
+        tempVideo.onloadedmetadata = null;
+        tempVideo.onerror = null;
+        tempVideo.pause();
+        tempVideo.removeAttribute('src');
+        tempVideo.load();
+      } catch {
+        // ignore
+      }
+    };
     tempVideo.onloadedmetadata = () => {
-      if (tempVideo.videoHeight > tempVideo.videoWidth || uploadMode === 'short') {
+      const vertical = tempVideo.videoHeight > tempVideo.videoWidth;
+      const metaDur = Number.isFinite(tempVideo.duration) ? tempVideo.duration : 0;
+      disposeTempVideo();
+      if (uploadModeRef.current === 'short') {
+        setIsShort(true);
+      } else if (vertical && (metaDur <= 0 || metaDur <= MAX_CLIP_DURATION_SECONDS)) {
         setIsShort(true);
         setUploadMode('short');
       }
+      if (metaDur > 0) {
+        applyDetectedDuration(metaDur);
+      } else {
+        getVideoFileDuration(file)
+          .then(applyDetectedDuration)
+          .catch(error => {
+            console.error('Video duration detection failed:', error);
+            addToast(error instanceof Error ? error.message : 'Could not determine the video duration.', 'error');
+          });
+      }
     };
-    getVideoFileDuration(file)
-      .then(realDuration => setDuration(Math.max(1, Math.round(realDuration))))
-      .catch(error => {
-        console.error('Video duration detection failed:', error);
-        addToast(error instanceof Error ? error.message : 'Could not determine the video duration.', 'error');
-      });
+    tempVideo.onerror = () => {
+      disposeTempVideo();
+      getVideoFileDuration(file)
+        .then(applyDetectedDuration)
+        .catch(error => {
+          console.error('Video duration detection failed:', error);
+          addToast(error instanceof Error ? error.message : 'Could not determine the video duration.', 'error');
+        });
+    };
+    tempVideo.src = localBlobUrl;
 
     // Auto-capture real frame from video for thumbnail preview locally
     if (!selectedThumbFile && !thumbnailUrl) {
-      captureFrameFromVideoFile(file, 1.5).then((captured) => {
+      captureFrameFromVideoFile(file, 0.5).then((captured) => {
         if (captured) {
-          setThumbnailPreviewUrl(captured.dataUrl);
-          setCapturedThumbBlob(captured.blob);
+          setThumbnailPreviewUrl((prev) => prev || captured.dataUrl);
+          setCapturedThumbBlob((prev) => prev || captured.blob);
           setIsAutoCapturedThumb(true);
         }
       }).catch(console.error);
@@ -375,6 +460,7 @@ export const UploadPage: React.FC = () => {
 
     setIsPublishing(true);
     setUploadProgress(0);
+    setTrimStageLabel('');
 
     try {
       let finalVideoUrl = videoUrl;
@@ -384,31 +470,79 @@ export const UploadPage: React.FC = () => {
       let finalFileSizeBytes: number | undefined = selectedVideoFile?.size;
       let finalThumbnailUrl = thumbnailUrl;
 
-      const durationPromise = getVideoFileDuration(selectedVideoFile).catch(() => finalDuration);
+      let fileToUpload: File = selectedVideoFile;
+      let needsTrimFallback = false;
+      const needsClipTrim =
+        isShort &&
+        sourceDuration > MAX_CLIP_DURATION_SECONDS + 0.5;
+      const trimStartSec = needsClipTrim ? Math.max(0, clipTrimStart) : 0;
+      const trimEndSec = needsClipTrim
+        ? Math.min(sourceDuration, Math.max(trimStartSec + 1, clipTrimEnd))
+        : sourceDuration;
+
       const thumbPromise = selectedThumbFile
         ? videoService.uploadThumbnail(selectedThumbFile).catch(() => finalThumbnailUrl)
         : (capturedThumbBlob && !finalThumbnailUrl)
           ? videoService.uploadThumbnail(capturedThumbBlob).catch(() => '')
           : Promise.resolve(finalThumbnailUrl);
 
+      if (needsClipTrim) {
+        setTrimStageLabel(isHindi ? 'क्लिप को 3:00 मिनट तक ट्रिम किया जा रहा है...' : 'Trimming Clip to 3:00 max...');
+        const trimRes = await trimClipFileFast({
+          file: selectedVideoFile,
+          startSec: trimStartSec,
+          endSec: trimEndSec,
+          sourceDuration,
+          onProgress: (pct) => {
+            setUploadProgress((prev) => Math.max(prev, Math.min(35, Math.round(pct * 0.35))));
+          },
+        });
+        fileToUpload = trimRes.file;
+        finalFileSizeBytes = trimRes.file.size;
+        needsTrimFallback = !trimRes.trimmed;
+        setTrimStageLabel('');
+      }
+
+      const durationPromise = getVideoFileDuration(fileToUpload).catch(() =>
+        needsClipTrim ? Math.round(trimEndSec - trimStartSec) : finalDuration
+      );
+
       // Upload video, thumbnail, and read duration in parallel
+      const progressOffset = needsClipTrim ? 35 : 0;
+      const progressSpan = needsClipTrim ? 64 : 99;
       const [uploadRes, resolvedThumbUrl, measuredDuration] = await Promise.all([
-        videoService.uploadVideo(selectedVideoFile, (progress) => {
-          setUploadProgress((prev) => Math.max(prev, Math.min(99, progress)));
-        }),
+        videoService.uploadVideo(
+          fileToUpload,
+          (progress) => {
+            const mapped = progressOffset + Math.round((progress / 100) * progressSpan);
+            setUploadProgress((prev) => Math.max(prev, Math.min(99, mapped)));
+          },
+          isShort ? { allowMultiPart: false } : undefined
+        ),
         thumbPromise,
         durationPromise,
       ]);
 
       finalVideoUrl = uploadRes.videoUrl;
-      if (Array.isArray(uploadRes.videoParts) && uploadRes.videoParts.length > 1) {
+      if (needsTrimFallback) {
+        finalVideoUrl = applyCloudinaryTrimTransform(finalVideoUrl, trimStartSec, trimEndSec);
+      }
+      if (!isShort && Array.isArray(uploadRes.videoParts) && uploadRes.videoParts.length > 1) {
         finalVideoParts = uploadRes.videoParts;
         finalVideoPartDurations = uploadRes.videoPartDurations;
       }
-      if (typeof uploadRes.duration === 'number' && Number.isFinite(uploadRes.duration) && uploadRes.duration > 0) {
+      if (needsClipTrim) {
+        finalDuration = Math.min(
+          MAX_CLIP_DURATION_SECONDS,
+          Math.max(1, Math.round(trimEndSec - trimStartSec))
+        );
+      } else if (typeof uploadRes.duration === 'number' && Number.isFinite(uploadRes.duration) && uploadRes.duration > 0) {
         finalDuration = uploadRes.duration;
       } else if (measuredDuration > 0) {
         finalDuration = measuredDuration;
+      }
+      if (isShort) {
+        finalDuration = Math.min(MAX_CLIP_DURATION_SECONDS, Math.max(1, Math.round(finalDuration)));
       }
       if (typeof uploadRes.bytes === 'number' && Number.isFinite(uploadRes.bytes) && uploadRes.bytes > 0) {
         finalFileSizeBytes = Math.round(uploadRes.bytes);
@@ -500,6 +634,7 @@ export const UploadPage: React.FC = () => {
     } finally {
       setIsPublishing(false);
       setUploadProgress(0);
+      setTrimStageLabel('');
     }
   };
 
@@ -858,11 +993,38 @@ export const UploadPage: React.FC = () => {
                     style={{ aspectRatio: isShort ? '9/16' : '16/9', maxHeight: isShort ? '400px' : '320px' }}
                   >
                     <video 
+                      ref={previewVideoRef}
                       src={videoPreviewUrl} 
                       className="w-full h-full object-contain" 
+                      preload="auto"
+                      autoPlay
                       controls
                       muted
                       playsInline
+                      onLoadedData={(e) => {
+                        const v = e.currentTarget;
+                        v.play().catch(() => {});
+                        if (!selectedThumbFile && !thumbnailUrl && !thumbnailPreviewUrl && v.videoWidth > 0 && v.videoHeight > 0) {
+                          try {
+                            const maxSide = 960;
+                            const scale = Math.min(1, maxSide / Math.max(v.videoWidth, v.videoHeight));
+                            const canvas = document.createElement('canvas');
+                            canvas.width = Math.max(2, Math.round(v.videoWidth * scale));
+                            canvas.height = Math.max(2, Math.round(v.videoHeight * scale));
+                            const ctx = canvas.getContext('2d');
+                            if (ctx) {
+                              ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+                              setThumbnailPreviewUrl(canvas.toDataURL('image/jpeg', 0.85));
+                              setIsAutoCapturedThumb(true);
+                              canvas.toBlob((blob) => {
+                                if (blob) setCapturedThumbBlob((prev) => prev || blob);
+                              }, 'image/jpeg', 0.85);
+                            }
+                          } catch {
+                            // fallback handled by captureFrameFromVideoFile
+                          }
+                        }
+                      }}
                     />
 
                     {!isPublishing && (
@@ -876,6 +1038,43 @@ export const UploadPage: React.FC = () => {
                       </button>
                     )}
                   </div>
+
+                  {/* Clip Auto-Trim Window (when gallery video > 3:00) */}
+                  {isShort && sourceDuration > MAX_CLIP_DURATION_SECONDS + 0.5 && (
+                    <div className="p-4 bg-amber-50/90 dark:bg-amber-950/30 rounded-2xl border border-amber-200 dark:border-amber-800/60 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                          {isHindi
+                            ? `क्लिप अधिकतम 3:00 तक ट्रिम होगी (${formatDuration(Math.round(sourceDuration))} से)`
+                            : `Clip auto-trimmed to 3:00 max (from ${formatDuration(Math.round(sourceDuration))})`}
+                        </p>
+                        <span className="text-xs font-mono font-bold text-amber-800 dark:text-amber-300 tabular-nums">
+                          {formatDuration(Math.round(clipTrimStart))} – {formatDuration(Math.round(clipTrimEnd))}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={Math.max(0, Math.floor(sourceDuration - MAX_CLIP_DURATION_SECONDS))}
+                        step={1}
+                        value={Math.round(clipTrimStart)}
+                        onChange={(e) => {
+                          const nextStart = Math.max(0, parseInt(e.target.value, 10) || 0);
+                          const nextEnd = Math.min(sourceDuration, nextStart + MAX_CLIP_DURATION_SECONDS);
+                          setClipTrimStart(nextStart);
+                          setClipTrimEnd(nextEnd);
+                          setDuration(Math.max(1, Math.round(nextEnd - nextStart)));
+                          if (previewVideoRef.current) previewVideoRef.current.currentTime = nextStart;
+                        }}
+                        className="w-full accent-amber-600 cursor-pointer"
+                      />
+                      <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90 font-medium">
+                        {isHindi
+                          ? '3:00 के बाद का बाकी वीडियो अपने-आप हटा दिया जाएगा। स्लाइडर से शुरुआती समय चुन सकते हैं।'
+                          : 'Remaining footage outside this 3:00 window will be discarded on publish.'}
+                      </p>
+                    </div>
+                  )}
 
                   {/* Video Meta Info Bar */}
                   <div className="p-4 sm:p-5 bg-slate-50 dark:bg-slate-900/80 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between flex-wrap gap-3">
@@ -1473,21 +1672,28 @@ export const UploadPage: React.FC = () => {
               {/* Upload Progress */}
               {isPublishing && (
                 <div
-                  className="p-4 bg-slate-50 dark:bg-white/[0.04] rounded-2xl border border-slate-200 dark:border-white/10 flex items-center gap-3 animate-in fade-in"
+                  className="p-4 bg-slate-50 dark:bg-white/[0.04] rounded-2xl border border-slate-200 dark:border-white/10 space-y-2 animate-in fade-in"
                   role="progressbar"
                   aria-valuenow={uploadProgress}
                   aria-valuemin={0}
                   aria-valuemax={100}
                 >
-                  <div className="flex-1 h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#065fd4] dark:bg-blue-500 rounded-full transition-[width] duration-150 ease-out"
-                      style={{ width: `${uploadProgress}%` }}
-                    />
+                  {trimStageLabel && (
+                    <p className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                      {trimStageLabel}
+                    </p>
+                  )}
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1 h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#065fd4] dark:bg-blue-500 rounded-full transition-[width] duration-150 ease-out"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
+                    </div>
+                    <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-mono tabular-nums min-w-[3.25rem] text-right">
+                      {uploadProgress}%
+                    </span>
                   </div>
-                  <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-mono tabular-nums min-w-[3.25rem] text-right">
-                    {uploadProgress}%
-                  </span>
                 </div>
               )}
 

@@ -57,7 +57,7 @@ interface AppContextType {
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const getProfileCacheKey = (uid: string) => `socialindia_cached_profile_${uid}`;
-const getThemeCacheKey = (uid: string) => `socialindia_theme_${uid}`;
+const DEVICE_THEME_KEY = 'socialindia_theme';
 
 const readCachedProfile = (uid: string | null): User | null => {
   if (!uid) return null;
@@ -107,12 +107,8 @@ const readCachedProfile = (uid: string | null): User | null => {
   return null;
 };
 
-const readThemePreference = (uid: string | null): 'light' | 'dark' | 'system' => {
-  const themeOwnerUid = safeLocalGet('socialindia_theme_owner_uid');
-  const saved = uid
-    ? safeLocalGet(getThemeCacheKey(uid))
-      || (themeOwnerUid === uid ? safeLocalGet('socialindia_theme') : null)
-    : safeLocalGet('socialindia_theme');
+const readThemePreference = (): 'light' | 'dark' | 'system' => {
+  const saved = safeLocalGet(DEVICE_THEME_KEY);
   return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : 'system';
 };
 
@@ -124,12 +120,8 @@ const cacheProfile = (profile: User) => {
   } catch {}
 };
 
-const cacheThemePreference = (uid: string | null, value: 'light' | 'dark' | 'system') => {
-  if (uid) {
-    safeLocalSet(getThemeCacheKey(uid), value);
-    safeLocalSet('socialindia_theme_owner_uid', uid);
-  }
-  safeLocalSet('socialindia_theme', value);
+const cacheThemePreference = (value: 'light' | 'dark' | 'system') => {
+  safeLocalSet(DEVICE_THEME_KEY, value);
 };
 
 const getStoredActiveUid = (): string | null => {
@@ -144,7 +136,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   );
   const [loading, setLoading] = useState(true);
   const [theme, setThemeState] = useState<'light' | 'dark' | 'system'>(() =>
-    readThemePreference(auth.currentUser?.uid || getStoredActiveUid())
+    readThemePreference()
   );
   const [language, setLanguageState] = useState<LanguageCode>(() => {
     const saved = safeLocalGet('socialindia_language');
@@ -245,23 +237,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   const setTheme = useCallback((newTheme: 'light' | 'dark' | 'system') => {
     setThemeState(newTheme);
-    cacheThemePreference(authService.getCurrentUserUid(), newTheme);
+    cacheThemePreference(newTheme);
     applyTheme(newTheme);
-
-    // Persist private settings in firestore if user is logged in
-    if (authService.getCurrentUserUid()) {
-      const uid = authService.getCurrentUserUid();
-      if (uid) {
-        userService.getPrivateInfo(uid).then((info) => {
-          if (info) {
-            userService.setPrivateInfo(uid, {
-              ...info,
-              theme: newTheme
-            });
-          }
-        });
-      }
-    }
   }, [applyTheme]);
 
   const setLanguage = useCallback((newLang: LanguageCode) => {
@@ -418,8 +395,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Handle auth state changes
   useEffect(() => {
-    // 1. Initial theme load
-    const initialTheme = readThemePreference(authService.getCurrentUserUid());
+    // 1. Initial device-wide theme load
+    const initialTheme = readThemePreference();
     setThemeState(initialTheme);
     applyTheme(initialTheme);
 
@@ -450,13 +427,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       const cachedProfile = readCachedProfile(user?.uid || null);
       setCurrentUserProfile(cachedProfile);
       const activeUid = user?.uid || null;
-      const preferredTheme = readThemePreference(activeUid);
       try {
         if (activeUid) safeLocalSet('socialindia_active_uid', activeUid);
         else safeLocalRemove('socialindia_active_uid');
       } catch {}
-      setThemeState(preferredTheme);
-      applyTheme(preferredTheme);
       setNotifications([]);
       setUnreadCount(0);
       if (user) {
@@ -544,13 +518,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           const pInfo = await userService.getPrivateInfo(user.uid);
           if (!isCurrentRequest()) return;
           privateInfoRef.current = pInfo;
-          if (pInfo?.theme) {
-            setThemeState(pInfo.theme);
-            cacheThemePreference(user.uid, pInfo.theme);
-            applyTheme(pInfo.theme);
-          } else {
-            cacheThemePreference(user.uid, preferredTheme);
-          }
           if (pInfo?.language === 'hi' || pInfo?.language === 'en') {
             setLanguageState(pInfo.language);
             safeLocalSet('socialindia_language', pInfo.language);
@@ -573,6 +540,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         }
 
         const resolveNotificationRoute = (n: Notification): string => {
+          if (n.type === 'system' && n.title?.startsWith('Admin Alert:')) {
+            return '/admin';
+          }
           if (n.videoId) return `/watch/${encodeURIComponent(n.videoId)}`;
           if (n.type === 'follow' && n.actorUsername && n.actorUsername !== 'team_socialindia') {
             return `/@${encodeURIComponent(n.actorUsername)}`;

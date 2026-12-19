@@ -6,6 +6,7 @@ import { parseDateMs } from '../utils/videoUtils';
 import { isOfficialSocialIndiaAccount, isUserVerified } from '../utils/userUtils';
 import { sealLocalJson, unsealLocalJson } from '../utils/messageCrypto';
 import { detectClientPlatform } from '../utils/clientPlatform';
+import { detectClientLocation } from '../utils/clientLocation';
 import {
   safeLocalGet,
   safeLocalSet,
@@ -574,13 +575,42 @@ export const userService = {
         (isPwa && !existingProfile?.hasPwaInstalled)
       ));
 
-    if (!needsWrite) return;
+    const needsLocationSync =
+      !existingProfile?.detectedCountry ||
+      !existingProfile?.locationUpdatedAt ||
+      Date.now() - Date.parse(existingProfile.locationUpdatedAt) > 24 * 60 * 60 * 1000;
 
-    try {
-      await setDoc(doc(db, 'users', uid), updates, { merge: true });
-      saveToLocalUserCache({ uid, ...updates });
-    } catch (err) {
-      console.warn('Client platform sync skipped:', err);
+    if (needsWrite) {
+      try {
+        await setDoc(doc(db, 'users', uid), updates, { merge: true });
+        saveToLocalUserCache({ uid, ...updates });
+      } catch (err) {
+        console.warn('Client platform sync skipped:', err);
+      }
+    }
+
+    if (needsLocationSync) {
+      detectClientLocation()
+        .then(async (geo) => {
+          if (!geo.country && !geo.timezone) return;
+          const locUpdates: Partial<User> = {
+            locationUpdatedAt: new Date().toISOString(),
+          };
+          if (geo.country) locUpdates.detectedCountry = geo.country;
+          if (geo.countryCode) locUpdates.detectedCountryCode = geo.countryCode;
+          if (geo.region) locUpdates.detectedRegion = geo.region;
+          if (geo.city) locUpdates.detectedCity = geo.city;
+          if (geo.timezone) locUpdates.detectedTimezone = geo.timezone;
+          if (
+            geo.country &&
+            (!existingProfile?.country || existingProfile.country === 'Not selected')
+          ) {
+            locUpdates.country = geo.country;
+          }
+          await setDoc(doc(db, 'users', uid), locUpdates, { merge: true });
+          saveToLocalUserCache({ uid, ...locUpdates });
+        })
+        .catch(() => {});
     }
   },
 

@@ -41,6 +41,12 @@ import {
   decryptDirectText,
   encryptGroupText,
   decryptGroupText,
+  generateRandomGroupKeyB64,
+  cacheGroupSecretKey,
+  getCachedGroupSecretKey,
+  wrapGroupKeyForMembers,
+  unwrapGroupKeyForMember,
+  WrappedGroupKeyMap,
   encryptPocketText,
   decryptPocketText,
   isEncryptedCiphertext,
@@ -69,12 +75,16 @@ async function cachedDecryptDirect(
   return plain;
 }
 
-async function cachedDecryptGroup(groupId: string, raw: string): Promise<string> {
+async function cachedDecryptGroup(
+  groupId: string,
+  raw: string,
+  groupKeyB64?: string | null
+): Promise<string> {
   if (!raw || !isEncryptedCiphertext(raw)) return raw || '';
-  const memoKey = `grp:${groupId}:${raw}`;
+  const memoKey = `grp:${groupId}:${groupKeyB64 ? 'v2' : 'auto'}:${raw}`;
   const hit = decryptedTextMemo.get(memoKey);
   if (hit !== undefined) return hit;
-  const plain = await decryptGroupText(groupId, raw);
+  const plain = await decryptGroupText(groupId, raw, groupKeyB64);
   if (plain !== 'Encrypted message') {
     if (decryptedTextMemo.size >= MAX_DECRYPT_MEMO) decryptedTextMemo.clear();
     decryptedTextMemo.set(memoKey, plain);
@@ -1569,8 +1579,11 @@ export const chatService = {
                   ? data.adminIds
                   : (createdBy ? [createdBy] : (participants[0] ? [participants[0]] : []));
                 const rawPreview = data.lastMessage || '';
+                const grpSecret = !isOfficialCreatorCommunity(conversationDoc.id) && data.e2eeGroupKeys
+                  ? await unwrapGroupKeyForMember(conversationDoc.id, currentUserId, data.e2eeGroupKeys as WrappedGroupKeyMap)
+                  : null;
                 const decryptedPreview = rawPreview && isEncryptedCiphertext(rawPreview) && !isOfficialCreatorCommunity(conversationDoc.id)
-                  ? await cachedDecryptGroup(conversationDoc.id, rawPreview)
+                  ? await cachedDecryptGroup(conversationDoc.id, rawPreview, grpSecret)
                   : rawPreview;
                 nextConvGroups.push({
                   userId: conversationDoc.id,
@@ -1735,8 +1748,11 @@ export const chatService = {
                   ? data.adminIds
                   : (createdBy ? [createdBy] : (participants[0] ? [participants[0]] : []));
                 const rawPreview = data.lastMessage || '';
+                const grpSecret = data.e2eeGroupKeys
+                  ? await unwrapGroupKeyForMember(groupDoc.id, currentUserId, data.e2eeGroupKeys as WrappedGroupKeyMap)
+                  : null;
                 const decryptedPreview = rawPreview && isEncryptedCiphertext(rawPreview)
-                  ? await cachedDecryptGroup(groupDoc.id, rawPreview)
+                  ? await cachedDecryptGroup(groupDoc.id, rawPreview, grpSecret)
                   : rawPreview;
                 return {
                   userId: groupDoc.id,
@@ -1843,7 +1859,14 @@ export const chatService = {
     };
 
     const groupId = `grp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    await setDoc(doc(db, 'conversations', groupId), payload);
+    const groupKeyB64 = generateRandomGroupKeyB64();
+    const wrappedKeys = await wrapGroupKeyForMembers(activeUid, groupKeyB64, participants);
+    cacheGroupSecretKey(groupId, groupKeyB64);
+
+    await setDoc(doc(db, 'conversations', groupId), {
+      ...payload,
+      e2eeGroupKeys: wrappedKeys,
+    });
     return {
       userId: groupId,
       displayName: cleanName,
@@ -1857,6 +1880,49 @@ export const chatService = {
       lastMessageTime: new Date().toISOString(),
       unreadCount: 0
     };
+  },
+
+  async ensureGroupSecretKey(groupId: string, actorUid: string): Promise<string | null> {
+    if (isOfficialCreatorCommunity(groupId)) return null;
+    const cached = getCachedGroupSecretKey(groupId);
+    try {
+      const { ref, data } = await this.resolveGroupDoc(groupId);
+      const existingWrapped = (data.e2eeGroupKeys || {}) as WrappedGroupKeyMap;
+      const participants: string[] = Array.isArray(data.participants) ? data.participants : [];
+
+      let secretB64 = cached || await unwrapGroupKeyForMember(groupId, actorUid, existingWrapped);
+
+      if (!secretB64) {
+        if (Object.keys(existingWrapped).length > 0) {
+          // Group already has a canonical key; another member will wrap it for this user shortly
+          return null;
+        }
+        // Generate a fresh random 256-bit group key when upgrading legacy groups
+        secretB64 = generateRandomGroupKeyB64();
+      }
+
+      cacheGroupSecretKey(groupId, secretB64);
+
+      const missingMember = participants.some((uid) => uid && !existingWrapped[uid]?.wrappedKey);
+      if (missingMember || Object.keys(existingWrapped).length === 0) {
+        const updatedWrapped = await wrapGroupKeyForMembers(
+          actorUid,
+          secretB64,
+          participants,
+          existingWrapped
+        );
+        if (Object.keys(updatedWrapped).length > Object.keys(existingWrapped).length) {
+          await updateDoc(ref, {
+            e2eeGroupKeys: updatedWrapped,
+            updatedAt: Timestamp.now()
+          }).catch(() => {});
+        }
+      }
+
+      return secretB64;
+    } catch {
+      return cached;
+    }
   },
 
   async resolveGroupDoc(groupId: string): Promise<{ colName: 'conversations' | 'groupChats'; ref: any; data: Record<string, any> }> {
@@ -2112,8 +2178,23 @@ export const chatService = {
         ...newMemberIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
       ])
     ];
+
+    const existingWrapped = (data.e2eeGroupKeys || {}) as WrappedGroupKeyMap;
+    let nextWrapped = existingWrapped;
+    try {
+      const secretB64 =
+        getCachedGroupSecretKey(groupId) ||
+        (await unwrapGroupKeyForMember(groupId, actorUid, existingWrapped)) ||
+        generateRandomGroupKeyB64();
+      cacheGroupSecretKey(groupId, secretB64);
+      nextWrapped = await wrapGroupKeyForMembers(actorUid, secretB64, nextParticipants, existingWrapped);
+    } catch {
+      // Keep existing wrapped keys; will retry lazily on next send
+    }
+
     await updateDoc(ref, {
       participants: nextParticipants,
+      e2eeGroupKeys: nextWrapped,
       updatedAt: Timestamp.now()
     });
     return nextParticipants;
@@ -2254,18 +2335,19 @@ export const chatService = {
     const isPublicOfficial = isOfficialCreatorCommunity(groupId);
 
     const mapAndDecryptSnapshot = async (snapshot: any): Promise<ChatMessage[]> => {
+      const groupSecret = isPublicOfficial ? null : await this.ensureGroupSecretKey(groupId, cacheOwnerId);
       return Promise.all(
         snapshot.docs.map(async (messageDoc: any) => {
           const data = messageDoc.data();
           const rawText = data.text || '';
           const decryptedText = isPublicOfficial
             ? rawText
-            : await cachedDecryptGroup(groupId, rawText);
+            : await cachedDecryptGroup(groupId, rawText, groupSecret);
           let decryptedReply = data.replyTo || undefined;
           if (decryptedReply && decryptedReply.text && !isPublicOfficial && isEncryptedCiphertext(decryptedReply.text)) {
             decryptedReply = {
               ...decryptedReply,
-              text: await cachedDecryptGroup(groupId, decryptedReply.text),
+              text: await cachedDecryptGroup(groupId, decryptedReply.text, groupSecret),
             };
           }
           return {
@@ -2383,15 +2465,16 @@ export const chatService = {
       }
     }
 
+    const groupSecret = isPublicOfficial ? null : await this.ensureGroupSecretKey(groupId, senderId);
     const storedText = (!isPublicOfficial && trimmedText)
-      ? await encryptGroupText(groupId, trimmedText)
+      ? await encryptGroupText(groupId, trimmedText, groupSecret)
       : trimmedText;
 
     let storedReplyTo = replyTo;
     if (replyTo && !isPublicOfficial && replyTo.text) {
       storedReplyTo = {
         ...replyTo,
-        text: await encryptGroupText(groupId, replyTo.text),
+        text: await encryptGroupText(groupId, replyTo.text, groupSecret),
       };
     }
 
@@ -2422,7 +2505,7 @@ export const chatService = {
           : mediaType === 'gif' ? '🎞️ GIF'
           : 'Attachment';
         const plainPreview = trimmedText || mediaLabel;
-        const storedPreview = isPublicOfficial ? plainPreview : await encryptGroupText(groupId, plainPreview);
+        const storedPreview = isPublicOfficial ? plainPreview : await encryptGroupText(groupId, plainPreview, groupSecret);
         await updateDoc(doc(db, colName, groupId), {
           lastMessage: storedPreview,
           lastMessageAt: Timestamp.now(),
@@ -2696,7 +2779,8 @@ export const chatService = {
       const allowed = await isActorOfficialCommunityAdmin(senderId);
       if (!allowed) throw new Error('Only SocialIndia admin can edit messages in this community.');
     }
-    const storedText = isPublicOfficial ? trimmedText : await encryptGroupText(groupId, trimmedText);
+    const groupSecret = isPublicOfficial ? null : await this.ensureGroupSecretKey(groupId, senderId);
+    const storedText = isPublicOfficial ? trimmedText : await encryptGroupText(groupId, trimmedText, groupSecret);
     const colName = groupId.startsWith('grp_') ? 'conversations' : 'groupChats';
     const tryEdit = async (targetCol: 'conversations' | 'groupChats') => {
       const messageRef = doc(db, targetCol, groupId, 'messages', messageId);
@@ -2940,6 +3024,9 @@ export const chatService = {
     ]);
     const syncedPairs = new Set<string>();
     let disposed = false;
+    let lastPublishedSig = cachedMsgs.length > 0
+      ? cachedMsgs.map(m => `${m.id}:${m.read ? 1 : 0}:${m.editedAt || ''}:${m.text.length}:${Object.keys(m.reactions || {}).length}`).join('|')
+      : '';
 
     void ensureUserE2EEIdentity(userA);
     const partnerPubPromise = getPartnerPublicKey(userB);
@@ -2958,11 +3045,22 @@ export const chatService = {
         new Map(merged.map(message => [message.id, message])).values()
       );
       const withOutbox = this.mergeMessagesWithOutbox(userA, userB, unique);
+      const nextSig = withOutbox
+        .map(m => `${m.id}:${m.read ? 1 : 0}:${m.editedAt || ''}:${m.text.length}:${Object.keys(m.reactions || {}).length}`)
+        .join('|');
 
       if (persistCache) {
         this.setCachedMessages(userA, userB, withOutbox);
       }
-      callback(withOutbox);
+      if (nextSig === lastPublishedSig && !persistCache) {
+        return;
+      }
+      if (nextSig !== lastPublishedSig) {
+        lastPublishedSig = nextSig;
+        callback(withOutbox);
+      } else if (persistCache && cachedMsgs.length === 0) {
+        callback(withOutbox);
+      }
     };
 
     const createListener = (senderId: string, receiverId: string) => {
@@ -3028,6 +3126,13 @@ export const chatService = {
             messagesByPair.set(pairKey, mapped);
             if (!snapshot.metadata.fromCache) {
               syncedPairs.add(pairKey);
+            }
+
+            // WhatsApp-style atomic update: when cached messages are already displayed,
+            // wait until both directional listeners finish syncing from server so the
+            // conversation never flashes half-loaded or jumps abruptly.
+            if (cachedMsgs.length > 0 && syncedPairs.size < 2 && snapshot.metadata.fromCache) {
+              return;
             }
 
             if (mapped.length > 0 || syncedPairs.size === 2 || (!snapshot.metadata.fromCache && cachedMsgs.length === 0)) {

@@ -43,7 +43,7 @@ export const AppUpdateManager: React.FC<AppUpdateManagerProps> = ({ addToast }) 
   const [forceUpdate, setForceUpdate] = useState(false);
   const [apkUrl, setApkUrl] = useState(DEFAULT_RELEASE_APK_URL);
   const [releaseNotes, setReleaseNotes] = useState(
-    'Smooth offline playback, real in-app APK updater, and performance improvements.'
+    'End-to-end encryption available, and bug and issue fixes.'
   );
   const [lastPublishedAt, setLastPublishedAt] = useState<string | null>(null);
   const [staticBuildInfo, setStaticBuildInfo] = useState<{

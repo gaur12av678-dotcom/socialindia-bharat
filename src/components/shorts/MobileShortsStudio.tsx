@@ -46,12 +46,19 @@ import { useTranslation } from '../../i18n';
 import { categoriesList } from '../../pages/Home';
 import { markCreatorHasUploaded, rewardVideoUploadPoints } from '../../utils/creatorEncouragement';
 import {
+  MAX_CLIP_DURATION_SECONDS,
+  RECORDER_DURATION_OPTIONS,
   extractFilmstripFrames,
   hasBakeableClipEdits,
+  hasTrimEdits,
+  hasVisualOrAudioBakeEdits,
   renderEditedClipFile,
+  trimClipFileFast,
+  applyCloudinaryTrimTransform,
   ClipOverlayExportItem,
 } from '../../utils/clipExport';
-import { STOP_ALL_MEDIA_EVENT, registerManagedAudio, unregisterManagedAudio } from '../../utils/videoUtils';
+import { STOP_ALL_MEDIA_EVENT, formatDuration, registerManagedAudio, unregisterManagedAudio } from '../../utils/videoUtils';
+import { ClipCoverPicker } from './ClipCoverPicker';
 
 interface MobileShortsStudioProps {
   isOpen: boolean;
@@ -134,7 +141,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [permissionState, setPermissionState] = useState<'prompt' | 'granted' | 'denied' | 'unsupported' | 'error'>('prompt');
   const [permissionError, setPermissionError] = useState<string>('');
-  const [maxDuration, setMaxDuration] = useState<15 | 60>(15);
+  const [maxDuration, setMaxDuration] = useState<(typeof RECORDER_DURATION_OPTIONS)[number]>(30);
   const [recordingSpeed, setRecordingSpeed] = useState<number>(1);
   const [countdownTimer, setCountdownTimer] = useState<0 | 3 | 10>(0);
   const [activeCountdown, setActiveCountdown] = useState<number | null>(null);
@@ -228,15 +235,29 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   const [newTextFont, setNewTextFont] = useState<'sans' | 'display' | 'serif' | 'mono'>('sans');
   const [newTextSize, setNewTextSize] = useState<'sm' | 'md' | 'lg'>('md');
   const [isVideoPlaying, setIsVideoPlaying] = useState(true);
+  const [autoMutedFallback, setAutoMutedFallback] = useState(false);
   const [videoCurrentTime, setVideoCurrentTime] = useState<number>(0);
   const editVideoRef = useRef<HTMLVideoElement>(null);
   const previewContainerRef = useRef<HTMLDivElement>(null);
+  const scrubberVideoRef = useRef<HTMLVideoElement | null>(null);
+  const customThumbSelectedRef = useRef(false);
+  const activeClipMetaAppliedRef = useRef('');
+  const filmstripStartedForUrlRef = useRef('');
+  const filmstripTimerRef = useRef<number | null>(null);
+  const isFromGalleryClipRef = useRef(false);
+  const recordedDurationHintRef = useRef<number | undefined>(undefined);
+  const coverCaptureStateRef = useRef<{ url: string; initialCaptured: boolean; upgraded: boolean }>({
+    url: '',
+    initialCaptured: false,
+    upgraded: false,
+  });
 
   // Publish & Cover States
   const [thumbnailBlob, setThumbnailBlob] = useState<Blob | null>(null);
   const [thumbnailPreviewUrl, setThumbnailPreviewUrl] = useState<string>('');
   const [framePickerOpen, setFramePickerOpen] = useState(false);
   const [scrubberTime, setScrubberTime] = useState<number>(0);
+  const [coverSource, setCoverSource] = useState<'auto' | 'frame' | 'custom'>('auto');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('All');
@@ -296,6 +317,10 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   }, []);
 
   const stopStudioMedia = useCallback((unloadSrc = false) => {
+    if (filmstripTimerRef.current !== null) {
+      window.clearTimeout(filmstripTimerRef.current);
+      filmstripTimerRef.current = null;
+    }
     if (soundAudioRef.current) {
       unregisterManagedAudio(soundAudioRef.current);
       try {
@@ -319,6 +344,15 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
           editVideoRef.current.load();
         }
       } catch {}
+    }
+    if (unloadSrc && scrubberVideoRef.current) {
+      try {
+        scrubberVideoRef.current.onseeked = null;
+        scrubberVideoRef.current.pause();
+        scrubberVideoRef.current.removeAttribute('src');
+        scrubberVideoRef.current.load();
+      } catch {}
+      scrubberVideoRef.current = null;
     }
     setIsVideoPlaying(false);
     setPlayingPreviewSoundId(null);
@@ -385,6 +419,13 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       setSelectedOverlayId(null);
       setFilmstripFrames([]);
       setThumbnailBlob(null);
+      customThumbSelectedRef.current = false;
+      activeClipMetaAppliedRef.current = '';
+      filmstripStartedForUrlRef.current = '';
+      isFromGalleryClipRef.current = false;
+      recordedDurationHintRef.current = undefined;
+      coverCaptureStateRef.current = { url: '', initialCaptured: false, upgraded: false };
+      setAutoMutedFallback(false);
       setTitle('');
       setDescription('');
       setIsPaid(false);
@@ -708,85 +749,172 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     isHindi,
   ]);
 
-  // Load selected/recorded video into Editor
-  const handleLoadedVideo = (blob: Blob, _file: File, recordedDuration?: number, isFromGallery = false) => {
-    setPublishError(null);
-    const url = URL.createObjectURL(blob);
-    setManagedPreviewUrl(url);
-    stopCamera();
+  // Instant synchronous cover frame capture directly from an already-decoded <video>
+  const captureCoverFromVideoElement = useCallback(
+    (
+      videoEl: HTMLVideoElement,
+      options?: { mirror?: boolean; filterCss?: string; markCustom?: boolean }
+    ): boolean => {
+      if (videoEl.readyState < 2 || !videoEl.videoWidth || !videoEl.videoHeight) return false;
+      try {
+        const maxSide = 960;
+        const scale = Math.min(1, maxSide / Math.max(videoEl.videoWidth, videoEl.videoHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(2, Math.round(videoEl.videoWidth * scale));
+        canvas.height = Math.max(2, Math.round(videoEl.videoHeight * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return false;
+        if (options?.filterCss && options.filterCss !== 'none') {
+          ctx.filter = options.filterCss;
+        }
+        if (options?.mirror) {
+          ctx.translate(canvas.width, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        setManagedThumbnailUrl(dataUrl);
+        if (options?.markCustom) {
+          customThumbSelectedRef.current = true;
+        }
+        canvas.toBlob(
+          (b) => {
+            if (b) {
+              setThumbnailBlob(b);
+            }
+          },
+          'image/jpeg',
+          0.85
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [setManagedThumbnailUrl]
+  );
 
-    const tempVideo = document.createElement('video');
-    tempVideo.preload = 'metadata';
-    tempVideo.src = url;
-    tempVideo.muted = true;
-    tempVideo.playsInline = true;
-
-    const applyDuration = (duration: number) => {
-      if (!Number.isFinite(duration) || duration <= 0) return false;
-      const finiteDuration = Math.min(60, Math.max(0.5, duration));
-      setVideoDuration(finiteDuration);
-      setTrimStart(0);
-      setTrimEnd(finiteDuration);
-      setScrubberTime(Math.min(1, finiteDuration * 0.2));
-      void extractFilmstripFrames(url, finiteDuration, 8).then((frames) => {
-        if (previewUrlRef.current === url) {
+  // Defer filmstrip frame extraction strictly until primary editor video starts rendering frames
+  const scheduleBackgroundFilmstrip = useCallback((url: string, durationSec: number) => {
+    if (!url || !Number.isFinite(durationSec) || durationSec <= 0) return;
+    if (filmstripStartedForUrlRef.current === url) return;
+    filmstripStartedForUrlRef.current = url;
+    if (filmstripTimerRef.current !== null) {
+      window.clearTimeout(filmstripTimerRef.current);
+    }
+    filmstripTimerRef.current = window.setTimeout(() => {
+      filmstripTimerRef.current = null;
+      if (previewUrlRef.current !== url) return;
+      void extractFilmstripFrames(url, durationSec, 6).then((frames) => {
+        if (previewUrlRef.current === url && frames.length > 0) {
           setFilmstripFrames(frames);
         }
       });
-      return true;
-    };
+    }, 180);
+  }, []);
 
-    tempVideo.onloadedmetadata = () => {
-      if (tempVideo.videoWidth > 0 && tempVideo.videoHeight > 0) {
-        const isPortrait916 = tempVideo.videoWidth / tempVideo.videoHeight <= 0.68;
+  // Attempt fast autoplay in Editor (falls back to muted autoplay seamlessly if mobile WebView blocks unmuted)
+  const attemptEditVideoPlay = useCallback(
+    (v: HTMLVideoElement) => {
+      if (!isOpen || phase !== 'edit' || !isVideoPlaying) return;
+      if (!v.paused) return;
+      v.playbackRate = Math.max(0.5, Math.min(2, playbackSpeed));
+      const wantMuted = videoVolume === 0;
+      v.muted = wantMuted;
+      v.volume = Math.max(0, Math.min(1, videoVolume / 100));
+      v.play()
+        .then(() => {
+          if (!wantMuted) setAutoMutedFallback(false);
+        })
+        .catch(() => {
+          if (!wantMuted) {
+            v.muted = true;
+            setAutoMutedFallback(true);
+            v.play().catch(() => {
+              setIsVideoPlaying(false);
+            });
+          } else {
+            setIsVideoPlaying(false);
+          }
+        });
+    },
+    [isOpen, phase, isVideoPlaying, playbackSpeed, videoVolume]
+  );
+
+  // Apply clip duration & 9:16 fit once loaded on the single active editor video decoder
+  const applyEditorClipMetadata = useCallback(
+    (v: HTMLVideoElement, url: string) => {
+      if (!url || activeClipMetaAppliedRef.current === url) return;
+      if (v.videoWidth > 0 && v.videoHeight > 0) {
+        const isPortrait916 = v.videoWidth / v.videoHeight <= 0.68;
         setIsSourcePortrait916(isPortrait916);
-        setFitMode(isPortrait916 && !isFromGallery ? 'cover' : 'contain');
+        setFitMode(isPortrait916 && !isFromGalleryClipRef.current ? 'cover' : 'contain');
       }
 
-      if (!applyDuration(tempVideo.duration)) {
-        if (recordedDuration && Number.isFinite(recordedDuration)) {
-          applyDuration(recordedDuration);
-        } else {
-          tempVideo.addEventListener('durationchange', () => applyDuration(tempVideo.duration));
-          try {
-            tempVideo.currentTime = Number.MAX_SAFE_INTEGER;
-          } catch {
-            // ignore
-          }
-        }
-      }
+      const hintedDuration = recordedDurationHintRef.current;
+      const rawDuration =
+        Number.isFinite(v.duration) && v.duration > 0
+          ? v.duration
+          : hintedDuration && Number.isFinite(hintedDuration) && hintedDuration > 0
+            ? hintedDuration
+            : 0;
 
-      const dur = Number.isFinite(tempVideo.duration) ? tempVideo.duration : (recordedDuration || 1);
-      tempVideo.currentTime = Math.min(1, dur * 0.2);
-    };
+      if (rawDuration <= 0) return;
 
-    tempVideo.onseeked = () => {
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = tempVideo.videoWidth || 720;
-        canvas.height = tempVideo.videoHeight || 1280;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          if (recordedNeedsMirror) {
-            ctx.translate(canvas.width, 0);
-            ctx.scale(-1, 1);
-          }
-          ctx.drawImage(tempVideo, 0, 0, canvas.width, canvas.height);
-          canvas.toBlob(
-            (b) => {
-              if (b) {
-                setThumbnailBlob(b);
-                setManagedThumbnailUrl(URL.createObjectURL(b));
-              }
-            },
-            'image/jpeg',
-            0.85
-          );
-        }
-      } catch {
-        // ignore
+      activeClipMetaAppliedRef.current = url;
+      const realDuration = Math.max(0.5, rawDuration);
+      const cappedTrimEnd = Math.min(MAX_CLIP_DURATION_SECONDS, realDuration);
+      setVideoDuration(realDuration);
+      setTrimStart(0);
+      setTrimEnd(cappedTrimEnd);
+      setScrubberTime(Math.min(1, cappedTrimEnd * 0.2));
+
+      if (isFromGalleryClipRef.current && realDuration > MAX_CLIP_DURATION_SECONDS + 0.5) {
+        setEditTab('trim');
+        addToast(
+          isHindi
+            ? 'क्लिप सीमा 3:00 मिनट है — पहले 3:00 मिनट रखे गए हैं, बाकी हिस्सा हट जाएगा।'
+            : 'Clip limit is 3:00 — only up to 3:00 is kept and the rest will be removed.',
+          'info'
+        );
       }
-    };
+    },
+    [addToast, isHindi]
+  );
+
+  // Load selected/recorded video into Editor (zero competing decoders so playback & thumbnail are instant)
+  const handleLoadedVideo = (blob: Blob, _file: File, recordedDuration?: number, isFromGallery = false) => {
+    setPublishError(null);
+    if (filmstripTimerRef.current !== null) {
+      window.clearTimeout(filmstripTimerRef.current);
+      filmstripTimerRef.current = null;
+    }
+
+    const url = URL.createObjectURL(blob);
+    isFromGalleryClipRef.current = isFromGallery;
+    recordedDurationHintRef.current = recordedDuration;
+    activeClipMetaAppliedRef.current = '';
+    filmstripStartedForUrlRef.current = '';
+    customThumbSelectedRef.current = false;
+    coverCaptureStateRef.current = { url, initialCaptured: false, upgraded: false };
+
+    setManagedThumbnailUrl('');
+    setThumbnailBlob(null);
+    setCoverSource('auto');
+    setFilmstripFrames([]);
+    setAutoMutedFallback(false);
+
+    if (recordedDuration && Number.isFinite(recordedDuration) && recordedDuration > 0) {
+      const realDuration = Math.max(0.5, recordedDuration);
+      const cappedTrimEnd = Math.min(MAX_CLIP_DURATION_SECONDS, realDuration);
+      setVideoDuration(realDuration);
+      setTrimStart(0);
+      setTrimEnd(cappedTrimEnd);
+      setScrubberTime(Math.min(1, cappedTrimEnd * 0.2));
+    }
+
+    setManagedPreviewUrl(url);
+    stopCamera();
 
     setPlaybackSpeed(recordingSpeed === 3 ? 2 : recordingSpeed);
     setFitMode(isFromGallery ? 'contain' : 'cover');
@@ -1075,6 +1203,19 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     const handleTimeUpdate = () => {
       const cur = v.currentTime || 0;
       setVideoCurrentTime(cur);
+      if (
+        !customThumbSelectedRef.current &&
+        coverCaptureStateRef.current.url === previewUrl &&
+        !coverCaptureStateRef.current.upgraded &&
+        cur >= 0.25 &&
+        cur <= 2.5
+      ) {
+        const activeCssFilter = FILTER_PRESETS.find((f) => f.id === activeFilterId)?.filter || 'none';
+        if (captureCoverFromVideoElement(v, { mirror: recordedNeedsMirror, filterCss: activeCssFilter })) {
+          coverCaptureStateRef.current.initialCaptured = true;
+          coverCaptureStateRef.current.upgraded = true;
+        }
+      }
       if (cur >= trimEnd) {
         v.currentTime = trimStart;
         if (soundAudioRef.current && selectedSound && !playingPreviewSoundId) {
@@ -1120,13 +1261,16 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       v.removeEventListener('playing', handlePlayOrSeeked);
       v.removeEventListener('seeked', handlePlayOrSeeked);
     };
-  }, [trimStart, trimEnd, phase, selectedSound, playingPreviewSoundId, soundVolume]);
+  }, [trimStart, trimEnd, phase, selectedSound, playingPreviewSoundId, soundVolume, previewUrl, activeFilterId, recordedNeedsMirror, captureCoverFromVideoElement]);
 
   useEffect(() => {
     if (editVideoRef.current) {
       editVideoRef.current.volume = Math.max(0, Math.min(1, videoVolume / 100));
+      if (!autoMutedFallback) {
+        editVideoRef.current.muted = videoVolume === 0;
+      }
     }
-  }, [videoVolume, phase]);
+  }, [videoVolume, phase, autoMutedFallback]);
 
   useEffect(() => {
     if (editVideoRef.current) {
@@ -1171,46 +1315,60 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     };
   }, [draggingOverlayId, handleOverlayMove]);
 
-  // Frame Scrubber Capture for Cover Thumbnail
+  // Quick single-frame capture from the inline cover strip (coalesced single offscreen decoder)
   const captureFrameAtTime = (timestamp: number) => {
     if (!previewUrl) return;
-    const v = document.createElement('video');
-    v.src = previewUrl;
-    v.muted = true;
-    v.playsInline = true;
-    v.currentTime = timestamp;
-    v.onseeked = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = v.videoWidth || 720;
-      canvas.height = v.videoHeight || 1280;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        const activeFilterObj = FILTER_PRESETS.find((f) => f.id === activeFilterId);
-        if (activeFilterObj && activeFilterObj.filter !== 'none') {
-          ctx.filter = activeFilterObj.filter;
-        }
-        ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob(
-          (b) => {
-            if (b) {
-              setThumbnailBlob(b);
-              setManagedThumbnailUrl(URL.createObjectURL(b));
-            }
-          },
-          'image/jpeg',
-          0.9
-        );
+    const clamped = Math.max(trimStart, Math.min(trimEnd, timestamp));
+    setScrubberTime(clamped);
+    let v = scrubberVideoRef.current;
+    if (!v) {
+      v = document.createElement('video');
+      v.preload = 'auto';
+      v.muted = true;
+      v.playsInline = true;
+      scrubberVideoRef.current = v;
+    }
+    if (v.src !== previewUrl) {
+      v.src = previewUrl;
+    }
+    const activeCssFilter = FILTER_PRESETS.find((f) => f.id === activeFilterId)?.filter || 'none';
+    const captureNow = () => {
+      if (!v) return;
+      if (
+        captureCoverFromVideoElement(v, {
+          mirror: recordedNeedsMirror,
+          filterCss: activeCssFilter,
+          markCustom: true,
+        })
+      ) {
+        setCoverSource('frame');
       }
     };
+    v.onseeked = captureNow;
+    const seek = () => {
+      if (!v) return;
+      try {
+        v.currentTime = Math.min(Math.max(0, clamped), Math.max(0, trimEnd - 0.01));
+      } catch {
+        // wait for seekable metadata
+      }
+    };
+    if (v.readyState >= 1) {
+      seek();
+    } else {
+      v.onloadeddata = seek;
+    }
   };
 
   const handleCustomThumbFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    customThumbSelectedRef.current = true;
+    setCoverSource('custom');
     setThumbnailBlob(file);
     setManagedThumbnailUrl(URL.createObjectURL(file));
     setFramePickerOpen(false);
-    addToast('Custom thumbnail selected!', 'success');
+    addToast(isHindi ? 'कस्टम थंबनेल चुना गया!' : 'Custom thumbnail selected!', 'success');
     e.target.value = '';
   };
 
@@ -1338,10 +1496,38 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     }
   };
 
+  const handleProceedToDetails = () => {
+    const vid = editVideoRef.current;
+    if (vid) {
+      if (!customThumbSelectedRef.current && vid.readyState >= 2) {
+        const activeCssFilter = FILTER_PRESETS.find((f) => f.id === activeFilterId)?.filter || 'none';
+        captureCoverFromVideoElement(vid, {
+          mirror: recordedNeedsMirror,
+          filterCss: activeCssFilter,
+        });
+      }
+      vid.pause();
+    }
+    if (soundAudioRef.current && !playingPreviewSoundId) {
+      soundAudioRef.current.pause();
+    }
+    setIsVideoPlaying(false);
+    setPhase('details');
+  };
+
   const toggleEditPlayback = () => {
     const vid = editVideoRef.current;
     if (!vid) return;
+    if (autoMutedFallback && !vid.paused) {
+      vid.muted = videoVolume === 0;
+      vid.volume = Math.max(0, Math.min(1, videoVolume / 100));
+      setAutoMutedFallback(false);
+      return;
+    }
     if (vid.paused) {
+      vid.muted = videoVolume === 0;
+      vid.volume = Math.max(0, Math.min(1, videoVolume / 100));
+      setAutoMutedFallback(false);
       vid.play().catch(() => {});
       if (selectedSound && soundVolume > 0 && !playingPreviewSoundId) {
         const audio = ensureSoundElement();
@@ -1378,9 +1564,22 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     }
 
     const activeCssFilter = FILTER_PRESETS.find((f) => f.id === activeFilterId)?.filter || 'none';
+    const safeTrimEnd = Math.min(trimEnd, trimStart + MAX_CLIP_DURATION_SECONDS);
+    const needsTrim = hasTrimEdits({
+      trimStart,
+      trimEnd: safeTrimEnd,
+      videoDuration,
+    });
+    const needsVisualBake = hasVisualOrAudioBakeEdits({
+      cssFilter: activeCssFilter,
+      playbackSpeed,
+      videoVolume,
+      mirrorHorizontally: recordedNeedsMirror,
+      overlays,
+    });
     const needsBake = hasBakeableClipEdits({
       trimStart,
-      trimEnd,
+      trimEnd: safeTrimEnd,
       videoDuration,
       cssFilter: activeCssFilter,
       playbackSpeed,
@@ -1405,13 +1604,14 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         : Promise.resolve('');
 
       let fileToUpload = videoFile;
+      let clientTrimApplied = false;
 
-      if (needsBake && previewUrl) {
+      if (needsVisualBake && previewUrl) {
         fileToUpload = await renderEditedClipFile({
           sourceUrl: previewUrl,
           originalFile: videoFile,
           trimStart,
-          trimEnd,
+          trimEnd: safeTrimEnd,
           videoDuration,
           cssFilter: activeCssFilter,
           playbackSpeed,
@@ -1425,6 +1625,42 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
             setUploadProgress((prev) => Math.max(prev, mapped));
           },
         });
+        clientTrimApplied = fileToUpload !== videoFile;
+      } else if (needsTrim) {
+        const trimRes = await trimClipFileFast({
+          file: videoFile,
+          startSec: trimStart,
+          endSec: safeTrimEnd,
+          sourceDuration: videoDuration,
+          onProgress: (pct) => {
+            const mapped = Math.min(35, Math.max(0, Math.round(pct * 0.35)));
+            setUploadProgress((prev) => Math.max(prev, mapped));
+          },
+        });
+        if (trimRes.trimmed) {
+          fileToUpload = trimRes.file;
+          clientTrimApplied = true;
+        } else if (previewUrl && safeTrimEnd - trimStart <= 120) {
+          fileToUpload = await renderEditedClipFile({
+            sourceUrl: previewUrl,
+            originalFile: videoFile,
+            trimStart,
+            trimEnd: safeTrimEnd,
+            videoDuration,
+            cssFilter: activeCssFilter,
+            playbackSpeed,
+            videoVolume,
+            fitMode,
+            isSourcePortrait916,
+            mirrorHorizontally: recordedNeedsMirror,
+            overlays,
+            onProgress: (pct) => {
+              const mapped = Math.min(35, Math.max(0, Math.round(pct * 0.35)));
+              setUploadProgress((prev) => Math.max(prev, mapped));
+            },
+          });
+          clientTrimApplied = fileToUpload !== videoFile;
+        }
       }
 
       if (fileToUpload.size > MAX_VIDEO_SIZE_BYTES) {
@@ -1437,8 +1673,9 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         return;
       }
 
-      const uploadStartPct = needsBake ? 35 : 0;
-      const uploadSpanPct = needsBake ? 64 : 99;
+      const willPreprocess = needsBake && (clientTrimApplied || needsVisualBake);
+      const uploadStartPct = willPreprocess ? 35 : 0;
+      const uploadSpanPct = willPreprocess ? 64 : 99;
 
       const [videoResult, finalThumbUrl] = await Promise.all([
         videoService.uploadVideo(
@@ -1455,16 +1692,21 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         thumbUploadPromise,
       ]);
 
+      const finalVideoUrl =
+        needsTrim && !clientTrimApplied
+          ? applyCloudinaryTrimTransform(videoResult.videoUrl, trimStart, safeTrimEnd)
+          : videoResult.videoUrl;
+
       const effectiveDuration = Math.min(
-        60,
-        Math.max(0.5, (trimEnd - trimStart) / Math.max(0.5, playbackSpeed))
+        MAX_CLIP_DURATION_SECONDS,
+        Math.max(0.5, (safeTrimEnd - trimStart) / Math.max(0.5, playbackSpeed))
       );
 
       const createdVideo = await videoService.publishVideo({
         title: finalTitle,
         description: description.trim(),
-        videoUrl: videoResult.videoUrl,
-        thumbnailUrl: finalThumbUrl || videoResult.videoUrl,
+        videoUrl: finalVideoUrl,
+        thumbnailUrl: finalThumbUrl || finalVideoUrl,
         duration: effectiveDuration,
         ...(videoResult.bytes ? { fileSizeBytes: videoResult.bytes } : {}),
         category,
@@ -1564,16 +1806,28 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   };
 
   // Shared Inspector Controls for both Desktop Side Panel & Mobile Bottom Drawer
+  const defaultCappedEnd = Math.min(MAX_CLIP_DURATION_SECONDS, videoDuration);
+  const isTrimModified =
+    trimStart > 0.1 || Math.abs(trimEnd - defaultCappedEnd) > 0.1;
+
   const renderTrimControls = () => (
     <div className="space-y-4">
-      <div className="flex items-center justify-between text-xs">
+      <div className="flex items-center justify-between text-xs gap-2">
         <span className="font-semibold text-slate-300">
-          {isHindi ? 'चयनित अवधि' : 'Selected Range'}
+          {isHindi ? 'चयनित अवधि (अधिकतम 3:00)' : 'Selected Range (Max 3:00)'}
         </span>
         <span className="font-mono tabular-nums font-bold text-blue-400">
-          {trimmedDuration.toFixed(1)}s / {videoDuration.toFixed(1)}s
+          {formatDuration(Math.round(trimmedDuration))} / {formatDuration(Math.round(videoDuration))}
         </span>
       </div>
+
+      {videoDuration > MAX_CLIP_DURATION_SECONDS + 0.5 && (
+        <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5 leading-snug">
+          {isHindi
+            ? 'क्लिप अधिकतम 3:00 मिनट तक ही रहेगी — डिम्ड हिस्सा अपने आप हट जाएगा।'
+            : 'Clips allow up to 3:00 max — dimmed extra footage will be removed.'}
+        </p>
+      )}
 
       {/* Filmstrip Scrubber Track */}
       <div
@@ -1631,23 +1885,29 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         />
       </div>
 
-      {/* Start & End Precision Sliders */}
+      {/* Start & End Precision Sliders (Enforces <= 180s Clip Window) */}
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <div className="flex justify-between text-[11px] font-semibold">
             <span className="text-slate-400">{isHindi ? 'शुरुआत' : 'In Point'}</span>
-            <span className="text-white font-mono tabular-nums">{trimStart.toFixed(1)}s</span>
+            <span className="text-white font-mono tabular-nums">{formatDuration(Math.round(trimStart))}</span>
           </div>
           <input
             type="range"
             min={0}
-            max={Math.max(0, trimEnd - 0.5)}
+            max={Math.max(0, videoDuration - 0.5)}
             step={0.1}
             value={trimStart}
             onChange={(e) => {
-              const val = parseFloat(e.target.value);
-              setTrimStart(val);
-              if (editVideoRef.current) editVideoRef.current.currentTime = val;
+              const raw = parseFloat(e.target.value);
+              const nextStart = Math.max(0, Math.min(raw, Math.max(0, videoDuration - 0.5)));
+              setTrimStart(nextStart);
+              if (trimEnd - nextStart > MAX_CLIP_DURATION_SECONDS) {
+                setTrimEnd(Math.min(videoDuration, nextStart + MAX_CLIP_DURATION_SECONDS));
+              } else if (trimEnd < nextStart + 0.5) {
+                setTrimEnd(Math.min(videoDuration, nextStart + 0.5));
+              }
+              if (editVideoRef.current) editVideoRef.current.currentTime = nextStart;
             }}
             className="w-full accent-blue-500 cursor-pointer"
           />
@@ -1656,30 +1916,36 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         <div className="space-y-1.5">
           <div className="flex justify-between text-[11px] font-semibold">
             <span className="text-slate-400">{isHindi ? 'समाप्ति' : 'Out Point'}</span>
-            <span className="text-white font-mono tabular-nums">{trimEnd.toFixed(1)}s</span>
+            <span className="text-white font-mono tabular-nums">{formatDuration(Math.round(trimEnd))}</span>
           </div>
           <input
             type="range"
-            min={Math.min(videoDuration, trimStart + 0.5)}
+            min={Math.min(videoDuration, 0.5)}
             max={videoDuration}
             step={0.1}
             value={trimEnd}
             onChange={(e) => {
-              const val = parseFloat(e.target.value);
-              setTrimEnd(val);
-              if (editVideoRef.current) editVideoRef.current.currentTime = Math.max(trimStart, val - 0.5);
+              const raw = parseFloat(e.target.value);
+              const nextEnd = Math.min(videoDuration, Math.max(raw, 0.5));
+              setTrimEnd(nextEnd);
+              if (nextEnd - trimStart > MAX_CLIP_DURATION_SECONDS) {
+                setTrimStart(Math.max(0, nextEnd - MAX_CLIP_DURATION_SECONDS));
+              } else if (nextEnd < trimStart + 0.5) {
+                setTrimStart(Math.max(0, nextEnd - 0.5));
+              }
+              if (editVideoRef.current) editVideoRef.current.currentTime = Math.max(trimStart, nextEnd - 0.5);
             }}
             className="w-full accent-blue-500 cursor-pointer"
           />
         </div>
       </div>
 
-      {(trimStart > 0.1 || trimEnd < videoDuration - 0.1) && (
+      {isTrimModified && (
         <button
           type="button"
           onClick={() => {
             setTrimStart(0);
-            setTrimEnd(videoDuration);
+            setTrimEnd(defaultCappedEnd);
           }}
           className="si-studio-btn-surface min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
         >
@@ -1979,7 +2245,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 type="button"
                 disabled={isRecording}
                 onClick={() => setSoundModalOpen(true)}
-                className="min-h-[40px] px-4 py-1.5 bg-black/65 hover:bg-black/80 rounded-full text-xs font-bold flex items-center gap-2 cursor-pointer active:scale-95 transition-colors border border-white/15 max-w-[220px] whitespace-nowrap"
+                className="min-h-[40px] px-3.5 py-1.5 bg-black/65 hover:bg-black/80 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-colors border border-white/15 min-w-0 max-w-[148px] sm:max-w-[220px] whitespace-nowrap"
               >
                 <Music className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                 <span className="truncate">
@@ -1991,7 +2257,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                       e.stopPropagation();
                       setSelectedSound(null);
                     }}
-                    className="ml-1 text-white/60 hover:text-white"
+                    className="ml-1 text-white/60 hover:text-white shrink-0"
                   >
                     ×
                   </span>
@@ -2007,14 +2273,31 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                   <span>3. {isHindi ? 'प्रकाशित' : 'Publish'}</span>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={isRecording}
-                  onClick={() => setMaxDuration((prev) => (prev === 15 ? 60 : 15))}
-                  className="min-h-[40px] px-3.5 py-1.5 bg-black/65 hover:bg-black/80 rounded-full text-xs font-mono font-bold text-white cursor-pointer active:scale-95 transition-colors border border-white/15 whitespace-nowrap shrink-0 tabular-nums"
+                <div
+                  role="group"
+                  aria-label={isHindi ? 'रिकॉर्डर अवधि चुनें' : 'Recorder duration'}
+                  className="inline-flex items-center gap-1 p-1 bg-black/75 rounded-full border border-white/15 shrink-0"
                 >
-                  {maxDuration}s
-                </button>
+                  {RECORDER_DURATION_OPTIONS.map((sec) => {
+                    const active = maxDuration === sec;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        disabled={isRecording}
+                        aria-pressed={active}
+                        onClick={() => setMaxDuration(sec)}
+                        className={`min-h-[40px] px-3 py-1 rounded-full border text-xs font-mono font-bold tabular-nums whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                          active
+                            ? 'si-studio-btn-light si-chip-active shadow-xs'
+                            : 'si-studio-btn-surface opacity-85 hover:opacity-100'
+                        }`}
+                      >
+                        <span>{sec}s</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -2022,7 +2305,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
               <div className="flex items-center justify-center gap-2 text-xs font-mono font-bold tabular-nums text-white drop-shadow">
                 <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
                 <span>
-                  {formatTimecode(recordedSeconds)} / {maxDuration === 60 ? '01:00.0' : '00:15.0'}
+                  {formatTimecode(recordedSeconds)} / {formatTimecode(maxDuration)}
                 </span>
               </div>
             )}
@@ -2313,7 +2596,10 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 {recordedBlob && !isRecording ? (
                   <button
                     type="button"
-                    onClick={() => setPhase('edit')}
+                    onClick={() => {
+                      setIsVideoPlaying(true);
+                      setPhase('edit');
+                    }}
                     className="min-w-[48px] min-h-[48px] rounded-full bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-lg cursor-pointer active:scale-95 transition-transform"
                     title={isHindi ? 'एडिट करें' : 'Edit Clip'}
                   >
@@ -2358,7 +2644,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 </span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono tabular-nums text-slate-300">
-                  {editedExportDuration.toFixed(1)}s
+                  {formatDuration(Math.round(editedExportDuration))}
                 </span>
               </div>
             </div>
@@ -2403,7 +2689,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
 
               <button
                 type="button"
-                onClick={() => setPhase('details')}
+                onClick={handleProceedToDetails}
                 className="si-studio-btn-light min-h-[40px] px-3.5 sm:px-5 py-2 rounded-xl border font-bold text-xs sm:text-sm flex items-center gap-1 cursor-pointer active:scale-95 transition-transform whitespace-nowrap shrink-0 shadow-sm"
               >
                 <span>{isHindi ? 'आगे बढ़ें' : 'Next'}</span>
@@ -2430,14 +2716,66 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 <video
                   ref={editVideoRef}
                   src={previewUrl}
+                  preload="auto"
                   autoPlay
                   loop
                   playsInline
+                  onLoadedMetadata={(e) => {
+                    const v = e.currentTarget;
+                    applyEditorClipMetadata(v, previewUrl);
+                  }}
+                  onDurationChange={(e) => {
+                    const v = e.currentTarget;
+                    applyEditorClipMetadata(v, previewUrl);
+                  }}
+                  onLoadedData={(e) => {
+                    const v = e.currentTarget;
+                    applyEditorClipMetadata(v, previewUrl);
+                    if (!customThumbSelectedRef.current && !coverCaptureStateRef.current.initialCaptured) {
+                      const activeCssFilter = FILTER_PRESETS.find((f) => f.id === activeFilterId)?.filter || 'none';
+                      if (captureCoverFromVideoElement(v, { mirror: recordedNeedsMirror, filterCss: activeCssFilter })) {
+                        coverCaptureStateRef.current.url = previewUrl;
+                        coverCaptureStateRef.current.initialCaptured = true;
+                      }
+                    }
+                    attemptEditVideoPlay(v);
+                  }}
+                  onCanPlay={(e) => {
+                    attemptEditVideoPlay(e.currentTarget);
+                  }}
+                  onPlaying={(e) => {
+                    const v = e.currentTarget;
+                    const dur =
+                      Number.isFinite(v.duration) && v.duration > 0
+                        ? v.duration
+                        : videoDuration;
+                    scheduleBackgroundFilmstrip(previewUrl, dur);
+                  }}
                   style={{ filter: activeFilter }}
                   className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'} ${
                     recordedNeedsMirror ? 'scale-x-[-1]' : ''
                   }`}
                 />
+
+                {/* Tap-to-unmute chip shown only if mobile browser forced muted autoplay fallback */}
+                {autoMutedFallback && videoVolume > 0 && isVideoPlaying && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const v = editVideoRef.current;
+                      if (v) {
+                        v.muted = false;
+                        v.volume = Math.max(0, Math.min(1, videoVolume / 100));
+                      }
+                      setAutoMutedFallback(false);
+                    }}
+                    className="si-studio-btn-surface absolute top-3 left-3 z-20 min-h-[36px] px-3 py-1.5 rounded-full border text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-lg"
+                  >
+                    <VolumeX className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{isHindi ? 'आवाज़ चालू करें' : 'Tap for sound'}</span>
+                  </button>
+                )}
 
                 {/* Center Alignment Snap Crosshairs while dragging */}
                 {snapGuides.x && (
@@ -2659,7 +2997,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 >
                   {isVideoPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
                 </button>
-                <span className="min-w-[34px] text-right">{videoCurrentTime.toFixed(1)}s</span>
+                <span className="min-w-[38px] text-right">{formatDuration(Math.round(videoCurrentTime))}</span>
                 <div
                   onPointerDown={(e) =>
                     seekFilmstripFromElement(e.clientX, e.currentTarget, trimStart, trimEnd)
@@ -2678,7 +3016,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                     />
                   </div>
                 </div>
-                <span className="min-w-[34px] text-slate-400">{trimmedDuration.toFixed(1)}s</span>
+                <span className="min-w-[38px] text-slate-400">{formatDuration(Math.round(trimEnd))}</span>
               </div>
             )}
 
@@ -2753,7 +3091,10 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
               <button
                 type="button"
                 disabled={isPublishing}
-                onClick={() => setPhase('edit')}
+                onClick={() => {
+                  setIsVideoPlaying(true);
+                  setPhase('edit');
+                }}
                 className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-800 dark:text-white flex items-center justify-center cursor-pointer"
                 title={isHindi ? 'एडिटर पर लौटें' : 'Back to Editor'}
               >
@@ -2765,7 +3106,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
             </div>
 
             <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums flex items-center gap-2">
-              <span>{editedExportDuration.toFixed(1)}s</span>
+              <span>{formatDuration(Math.round(editedExportDuration))}</span>
               <span aria-hidden="true">·</span>
               <span>9:16</span>
               {videoFile && (
@@ -2778,67 +3119,144 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
           </div>
 
           {/* 2-Column Responsive Desktop / 1-Column Mobile Form */}
-          <div className="p-4 sm:p-6 max-w-4xl mx-auto w-full pb-36">
-            <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-6 items-start">
-              {/* LEFT: Cover Frame Preview & Technical Summary */}
-              <div className="p-4 bg-white dark:bg-[#14171f] rounded-2xl border border-slate-200 dark:border-white/10 space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    {isHindi ? 'क्लिप कवर फ्रेम' : 'Clip Cover Frame'}
-                  </span>
-                  <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                    {activeFilterId !== 'normal'
-                      ? FILTER_PRESETS.find((f) => f.id === activeFilterId)?.name
-                      : 'Original'}
-                  </span>
-                </div>
+          <div className="p-4 sm:p-6 max-w-5xl mx-auto w-full pb-36">
+            <div className="grid grid-cols-1 lg:grid-cols-[316px_1fr] gap-6 items-start">
+              {/* LEFT: Polished Cover Studio Card */}
+              <div className="p-4 sm:p-5 bg-white dark:bg-[#14171f] rounded-2xl border border-slate-200 dark:border-white/10 space-y-4">
+                <input
+                  type="file"
+                  ref={customThumbInputRef}
+                  onChange={handleCustomThumbFile}
+                  accept="image/*"
+                  className="hidden"
+                />
 
-                <div className="relative w-36 mx-auto aspect-[9/16] rounded-xl overflow-hidden bg-slate-900 border border-slate-200 dark:border-white/15">
-                  {thumbnailPreviewUrl ? (
-                    <img
-                      src={thumbnailPreviewUrl}
-                      alt="Thumbnail Preview"
-                      className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'}`}
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-slate-400">
-                      <ImageIcon className="w-6 h-6 mb-1" />
-                      <span className="text-[10px]">No Cover</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
+                {/* Mobile: Horizontal Split | Desktop: Vertical Showcase */}
+                <div className="flex flex-row lg:flex-col gap-4 items-stretch lg:items-center">
+                  {/* Clickable 9:16 Cover Preview */}
                   <button
                     type="button"
                     disabled={isPublishing}
                     onClick={() => setFramePickerOpen(true)}
-                    className="py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    className="group relative w-[112px] sm:w-[124px] lg:w-full lg:max-w-[232px] shrink-0 aspect-[9/16] rounded-xl overflow-hidden bg-slate-950 border border-slate-200 dark:border-white/15 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    aria-label={isHindi ? 'वीडियो से कवर फ्रेम बदलें' : 'Edit cover frame from video'}
                   >
-                    <Sliders className="w-3.5 h-3.5" />
-                    <span>{isHindi ? 'फ़्रेम चुनें' : 'Pick Frame'}</span>
+                    {thumbnailPreviewUrl ? (
+                      <img
+                        src={thumbnailPreviewUrl}
+                        alt={isHindi ? 'क्लिप कवर थंबनेल' : 'Clip cover thumbnail preview'}
+                        className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'} transition-transform duration-200 group-hover:scale-[1.03]`}
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 gap-1.5">
+                        <ImageIcon className="w-6 h-6" />
+                        <span className="text-[11px]">{isHindi ? 'कोई कवर नहीं' : 'No Cover'}</span>
+                      </div>
+                    )}
+
+                    <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/80 via-black/40 to-transparent flex items-end justify-center pb-2 px-2">
+                      <span className="text-[11px] font-semibold text-white tracking-tight whitespace-nowrap">
+                        {isHindi ? 'कवर बदलें' : 'Edit cover'}
+                      </span>
+                    </div>
                   </button>
 
-                  <input
-                    type="file"
-                    ref={customThumbInputRef}
-                    onChange={handleCustomThumbFile}
-                    accept="image/*"
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    disabled={isPublishing}
-                    onClick={() => customThumbInputRef.current?.click()}
-                    className="py-2 px-3 bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-800 dark:text-white border border-slate-200 dark:border-white/10 text-xs font-semibold rounded-xl cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>{isHindi ? 'अपलोड' : 'Upload'}</span>
-                  </button>
+                  {/* Title, Unboxed Meta & Action Buttons */}
+                  <div className="flex-1 min-w-0 lg:w-full flex flex-col justify-between gap-3.5">
+                    <div className="space-y-1 lg:text-center">
+                      <h4 className="text-sm font-semibold text-slate-900 dark:text-white tracking-tight">
+                        {isHindi ? 'क्लिप कवर थंबनेल' : 'Clip Cover'}
+                      </h4>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        {coverSource === 'custom'
+                          ? (isHindi ? 'कस्टम फोटो · 9:16' : 'Custom photo · 9:16')
+                          : coverSource === 'frame'
+                            ? `${isHindi ? 'वीडियो फ्रेम' : 'Video frame'} · ${formatDuration(Math.round(Math.max(0, scrubberTime - trimStart)))}`
+                            : (isHindi ? 'ऑटो फ्रेम · 9:16' : 'Auto frame · 9:16')}
+                      </p>
+                      {activeFilterId !== 'normal' && (
+                        <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                          {isHindi ? 'फ़िल्टर:' : 'Filter:'}{' '}
+                          {FILTER_PRESETS.find((f) => f.id === activeFilterId)?.name}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <button
+                        type="button"
+                        disabled={isPublishing}
+                        onClick={() => setFramePickerOpen(true)}
+                        className="min-h-[44px] w-full py-2.5 px-3.5 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] disabled:opacity-50 text-white text-xs font-semibold rounded-xl cursor-pointer flex items-center justify-center gap-2 whitespace-nowrap transition-all"
+                      >
+                        <Film className="w-4 h-4 shrink-0" />
+                        <span>{isHindi ? 'वीडियो से चुनें' : 'Choose from Video'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isPublishing}
+                        onClick={() => customThumbInputRef.current?.click()}
+                        className="min-h-[44px] w-full py-2.5 px-3.5 bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] disabled:opacity-50 text-slate-800 dark:text-white border border-slate-200 dark:border-white/10 text-xs font-semibold rounded-xl cursor-pointer flex items-center justify-center gap-2 whitespace-nowrap transition-colors"
+                      >
+                        <Upload className="w-4 h-4 shrink-0" />
+                        <span>{isHindi ? 'फोटो अपलोड करें' : 'Upload Photo'}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
+                {/* Inline Quick-Pick Filmstrip (1-tap frame change without opening modal) */}
+                {filmstripFrames.length > 0 && (
+                  <div className="pt-3.5 border-t border-slate-200/80 dark:border-white/10 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="font-medium">
+                        {isHindi ? 'तेज़ फ्रेम चुनें' : 'Quick frames'}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isPublishing}
+                        onClick={() => setFramePickerOpen(true)}
+                        className="text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer whitespace-nowrap"
+                      >
+                        {isHindi ? 'पूरा स्क्रबर' : 'Full scrubber'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-6 gap-1.5">
+                      {filmstripFrames.slice(0, 6).map((frameSrc, idx) => {
+                        const count = Math.min(6, filmstripFrames.length);
+                        const ratio = count === 1 ? 0 : idx / (count - 1);
+                        const targetTime = trimStart + ratio * Math.max(0.2, trimEnd - trimStart);
+                        const isNearSelected =
+                          coverSource === 'frame' && Math.abs(scrubberTime - targetTime) <= Math.max(0.6, (trimEnd - trimStart) / (count * 2));
+                        return (
+                          <button
+                            key={`${idx}-${frameSrc.length}`}
+                            type="button"
+                            disabled={isPublishing}
+                            onClick={() => captureFrameAtTime(targetTime)}
+                            className={`relative aspect-[9/16] rounded-lg overflow-hidden bg-slate-900 cursor-pointer transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                              isNearSelected
+                                ? 'ring-2 ring-blue-600 dark:ring-blue-400'
+                                : 'ring-1 ring-slate-200 dark:ring-white/10 hover:ring-blue-400'
+                            }`}
+                            aria-label={`${isHindi ? 'फ्रेम' : 'Frame'} ${idx + 1}`}
+                          >
+                            <img
+                              src={frameSrc}
+                              alt=""
+                              draggable={false}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {selectedSound && (
-                  <div className="pt-3 border-t border-slate-200 dark:border-white/10 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                  <div className="pt-3 border-t border-slate-200/80 dark:border-white/10 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                     <Music className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                     <span className="truncate font-medium">
                       {selectedSound.title} · {selectedSound.artist}
@@ -3104,7 +3522,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
             {publishError && !isPublishing && (
               <div
                 role="alert"
-                className="max-w-4xl mx-auto mb-2.5 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center justify-between gap-2"
+                className="max-w-5xl mx-auto mb-2.5 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center justify-between gap-2"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -3123,7 +3541,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
 
             {isPublishing ? (
               <div
-                className="max-w-4xl mx-auto flex items-center gap-3 py-1.5"
+                className="max-w-5xl mx-auto flex items-center gap-3 py-1.5"
                 role="progressbar"
                 aria-valuenow={uploadProgress}
                 aria-valuemin={0}
@@ -3140,10 +3558,13 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 </span>
               </div>
             ) : (
-              <div className="max-w-4xl mx-auto flex items-center justify-end gap-3">
+              <div className="max-w-5xl mx-auto flex items-center justify-end gap-3">
                 <button
                   type="button"
-                  onClick={() => setPhase('edit')}
+                  onClick={() => {
+                    setIsVideoPlaying(true);
+                    setPhase('edit');
+                  }}
                   className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-800 dark:text-white border border-slate-200 dark:border-white/10 font-semibold text-xs rounded-xl cursor-pointer"
                 >
                   {isHindi ? 'पीछे' : 'Back'}
@@ -3164,67 +3585,38 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       )}
 
       {/* ======================================================== */}
-      {/* MODAL: THUMBNAIL FRAME SCRUBBER                          */}
+      {/* MODAL: PRO THUMBNAIL FRAME SCRUBBER                      */}
       {/* ======================================================== */}
-      {framePickerOpen && (
-        <div className="fixed inset-0 z-60 bg-white dark:bg-[#090a0d] flex flex-col justify-between p-4 text-slate-900 dark:text-white">
-          <div className="flex items-center justify-between pt-safe pb-2 border-b border-slate-200 dark:border-white/10">
-            <h4 className="text-sm font-bold">
-              {isHindi ? 'थंबनेल फ़्रेम चुनें' : 'Choose Thumbnail Frame'}
-            </h4>
-            <button
-              type="button"
-              onClick={() => setFramePickerOpen(false)}
-              className="w-9 h-9 rounded-full bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-white flex items-center justify-center cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="relative flex-1 flex items-center justify-center my-4 overflow-hidden">
-            <div className="relative aspect-[9/16] max-h-[60vh] rounded-2xl overflow-hidden border-2 border-blue-500 bg-black shadow-2xl">
-              {thumbnailPreviewUrl && (
-                <img
-                  src={thumbnailPreviewUrl}
-                  alt="Scrubbed frame"
-                  className={`w-full h-full ${fitMode === 'cover' ? 'object-cover' : 'object-contain'}`}
-                />
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-4 pb-safe bg-slate-50 dark:bg-[#14171f] p-4 rounded-2xl border border-slate-200 dark:border-white/10 max-w-lg mx-auto w-full">
-            <div className="flex items-center justify-between text-xs font-semibold">
-              <span>{isHindi ? 'समय स्लाइडर' : 'Frame Scrubber'}</span>
-              <span className="text-blue-600 dark:text-blue-400 font-mono tabular-nums">
-                {scrubberTime.toFixed(1)}s / {videoDuration.toFixed(1)}s
-              </span>
-            </div>
-
-            <input
-              type="range"
-              min={0}
-              max={videoDuration}
-              step={0.1}
-              value={scrubberTime}
-              onChange={(e) => {
-                const time = parseFloat(e.target.value);
-                setScrubberTime(time);
-                captureFrameAtTime(time);
-              }}
-              className="w-full accent-blue-600 cursor-pointer h-2"
-            />
-
-            <button
-              type="button"
-              onClick={() => setFramePickerOpen(false)}
-              className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl cursor-pointer"
-            >
-              {isHindi ? 'यह फ़्रेम सेट करें' : 'Set as Cover Frame'}
-            </button>
-          </div>
-        </div>
-      )}
+      <ClipCoverPicker
+        isOpen={framePickerOpen}
+        videoUrl={previewUrl}
+        trimStart={trimStart}
+        trimEnd={trimEnd}
+        initialTime={scrubberTime}
+        initialPreviewUrl={thumbnailPreviewUrl}
+        initialFrames={filmstripFrames}
+        fitMode={fitMode}
+        filterCss={FILTER_PRESETS.find((f) => f.id === activeFilterId)?.filter || 'none'}
+        mirror={recordedNeedsMirror}
+        isHindi={isHindi}
+        onClose={() => setFramePickerOpen(false)}
+        onUploadCustom={() => customThumbInputRef.current?.click()}
+        onSave={({ blob, previewUrl: savedUrl, timeSec }) => {
+          setScrubberTime(timeSec);
+          if (blob && savedUrl) {
+            customThumbSelectedRef.current = true;
+            setCoverSource('frame');
+            setThumbnailBlob(blob);
+            setManagedThumbnailUrl(savedUrl);
+            addToast(isHindi ? 'कवर थंबनेल सेट हो गया!' : 'Cover thumbnail updated!', 'success');
+          } else if (savedUrl && savedUrl !== thumbnailPreviewUrl) {
+            customThumbSelectedRef.current = true;
+            setCoverSource('frame');
+            setManagedThumbnailUrl(savedUrl);
+          }
+          setFramePickerOpen(false);
+        }}
+      />
 
       {/* ======================================================== */}
       {/* MODAL: TEXT OVERLAY TYPOGRAPHY STUDIO                    */}
@@ -3369,14 +3761,39 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       {/* MODAL: MUSIC & SOUND TRACK SELECTOR                      */}
       {/* ======================================================== */}
       {soundModalOpen && (
-        <div className="fixed inset-0 z-60 si-shorts-studio bg-black/80 text-white flex flex-col justify-end md:justify-center md:p-4">
-          <div className="w-full max-w-lg mx-auto bg-[#111319] rounded-t-3xl md:rounded-2xl border border-white/15 p-5 pb-[max(2rem,env(safe-area-inset-bottom))] md:pb-5 space-y-4 max-h-[82vh] flex flex-col">
-            <div className="flex items-center justify-between pb-2 border-b border-white/10">
-              <div className="flex items-center gap-2">
-                <Music className="w-4 h-4 text-rose-400" />
-                <h4 className="text-sm font-bold text-white">
-                  {isHindi ? 'साउंड ट्रैक चुनें' : 'Sound Library'}
-                </h4>
+        <div
+          className="fixed inset-0 z-60 si-shorts-studio si-dark-surface bg-black/75 backdrop-blur-[2px] text-white flex flex-col justify-end md:justify-center md:p-4"
+          onClick={() => {
+            if (soundAudioRef.current) {
+              soundAudioRef.current.pause();
+              soundAudioRef.current.currentTime = 0;
+            }
+            setPlayingPreviewSoundId(null);
+            setSoundModalOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg mx-auto bg-[#14171f] text-white rounded-t-[24px] md:rounded-2xl border border-[#2a303d] shadow-[0_-12px_40px_rgba(0,0,0,0.6)] p-4 sm:p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] md:pb-5 space-y-3.5 max-h-[82dvh] flex flex-col"
+          >
+            {/* Mobile grab handle */}
+            <div className="md:hidden -mt-1.5 mb-0.5 flex justify-center shrink-0">
+              <div className="w-9 h-1 rounded-full bg-[#3a4252]" />
+            </div>
+
+            <div className="flex items-center justify-between pb-3 border-b border-[#252b37] shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
+                  <Music className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-[15px] font-bold text-white leading-tight">
+                    {isHindi ? 'साउंड ट्रैक चुनें' : 'Sound Library'}
+                  </h4>
+                  <p className="text-[11px] text-slate-400 leading-tight mt-0.5">
+                    {isHindi ? 'प्रीव्यू सुनें और अपनी क्लिप के लिए चुनें' : 'Preview and pick a track for your clip'}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -3388,33 +3805,35 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                   setPlayingPreviewSoundId(null);
                   setSoundModalOpen(false);
                 }}
-                className="si-studio-btn-surface w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer"
+                aria-label={isHindi ? 'बंद करें' : 'Close'}
+                className="si-studio-btn-surface w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <div className="relative shrink-0">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
               <input
                 type="text"
                 value={soundSearchQuery}
                 onChange={(e) => setSoundSearchQuery(e.target.value)}
                 placeholder={isHindi ? 'म्यूजिक, फनी मीम, वायरल बीट्स खोजें...' : 'Search tracks, artists, or moods...'}
-                className="w-full pl-9 pr-8 py-2.5 bg-[#1b1f29] border border-white/15 rounded-xl text-xs font-medium text-white placeholder-slate-400 focus:outline-none focus:border-rose-500"
+                className="w-full h-11 pl-10 pr-9 bg-[#1d222d] border border-[#2d3444] rounded-xl text-[13px] font-medium text-white placeholder-slate-400 focus:outline-none focus:border-rose-500 transition-colors"
               />
               {soundSearchQuery && (
                 <button
                   type="button"
                   onClick={() => setSoundSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-300 hover:text-white cursor-pointer"
+                  aria-label={isHindi ? 'खोज साफ़ करें' : 'Clear search'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-slate-300 hover:text-white cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1">
+            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1 shrink-0">
               {[
                 { key: 'All', label: isHindi ? 'सभी' : 'All' },
                 { key: 'Popular', label: isHindi ? 'पॉपुलर' : 'Popular' },
@@ -3434,7 +3853,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                       setSoundCategory(cat.key);
                       setSoundSearchQuery('');
                     }}
-                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                    className={`min-h-[34px] px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                       isActive ? 'si-studio-btn-accent' : 'si-studio-btn-surface'
                     }`}
                   >
@@ -3444,7 +3863,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
               })}
             </div>
 
-            <div className="overflow-y-auto space-y-2 flex-1 pr-1">
+            <div className="overflow-y-auto overscroll-contain space-y-2 flex-1 pr-0.5">
               {(() => {
                 const filteredSounds = librarySounds.filter((sound) => {
                   if (soundSearchQuery.trim()) {
@@ -3470,7 +3889,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
 
                 if (loadingSounds) {
                   return (
-                    <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
+                    <div className="py-12 flex flex-col items-center justify-center gap-2.5 text-slate-400">
                       <Loader2 className="w-6 h-6 animate-spin text-rose-500" />
                       <span className="text-xs font-medium">
                         {isHindi ? 'साउंड लोड हो रहे हैं...' : 'Loading sounds...'}
@@ -3499,17 +3918,18 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                   return (
                     <div
                       key={sound.soundId}
-                      className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
+                      className={`flex items-center justify-between gap-3 p-2.5 rounded-xl border transition-colors ${
                         isSelected
-                          ? 'bg-rose-500/15 border-rose-500/60'
-                          : 'bg-white/[0.04] border-white/10 hover:bg-white/[0.08]'
+                          ? 'bg-[#2a1920] border-rose-500/60'
+                          : 'bg-[#1b1f29] border-[#29303f] hover:bg-[#222734]'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 bg-slate-800">
+                        <div className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-[#262c3a]">
                           <img src={sound.coverUrl} alt="" className="w-full h-full object-cover" />
                           <button
                             type="button"
+                            aria-label={isPreviewPlaying ? 'Pause preview' : 'Play preview'}
                             onClick={() => {
                               if (isPreviewPlaying) {
                                 soundAudioRef.current?.pause();
@@ -3537,8 +3957,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                         </div>
 
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-white truncate">{sound.title}</p>
-                          <p className="text-[11px] text-slate-400 truncate font-mono tabular-nums">
+                          <p className="text-[13px] font-semibold text-white truncate">{sound.title}</p>
+                          <p className="text-[11px] text-slate-400 truncate tabular-nums mt-0.5">
                             {sound.artist} · {sound.duration}s
                           </p>
                         </div>
@@ -3557,8 +3977,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                           setSoundModalOpen(false);
                           addToast(`Selected: ${sound.title}`, 'success');
                         }}
-                        className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer shrink-0 ${
-                          isSelected ? 'si-studio-btn-accent' : 'si-studio-btn-surface'
+                        className={`min-h-[38px] min-w-[74px] px-3.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer shrink-0 transition-colors ${
+                          isSelected ? 'si-studio-btn-accent' : 'si-studio-btn-light'
                         }`}
                       >
                         {isSelected ? (isHindi ? 'चुना गया' : 'Selected') : (isHindi ? 'चुनें' : 'Use')}

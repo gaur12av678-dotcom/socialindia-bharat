@@ -217,7 +217,7 @@ export async function fetchLatestApkReleaseInfo(): Promise<AndroidAppUpdateConfi
     latestVersionName: '2.0.0',
     minSupportedVersionCode: 1,
     forceUpdate: false,
-    releaseNotes: 'Performance improvements, smooth offline playback, and stability fixes.',
+    releaseNotes: 'End-to-end encryption available, and bug and issue fixes.',
     apkUrl: customApkUrl || DEFAULT_RELEASE_APK_URL,
   };
 

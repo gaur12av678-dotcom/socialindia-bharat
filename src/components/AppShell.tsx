@@ -824,7 +824,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                                 key={n.notificationId}
                                 onClick={() => {
                                   setNotifDropdownOpen(false);
-                                  if (n.videoId) {
+                                  if (n.type === 'system' && n.title?.startsWith('Admin Alert:')) {
+                                    navigate('admin');
+                                  } else if (n.videoId) {
                                     navigate('watch', n.videoId);
                                   } else if (n.type === 'follow' && n.actorUsername && n.actorUsername !== 'team_socialindia') {
                                     navigate('creator', n.actorUsername);
@@ -1713,124 +1715,176 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         </aside>
 
         {/* CONTENT VIEWPORT */}
-        <main className={`flex-1 min-w-0 ${isChatPage ? 'pb-0 overflow-hidden' : isShortsPage ? 'pb-0 md:pb-8 overflow-hidden md:overflow-x-clip md:overflow-y-visible' : isWatchPage ? 'pb-0 md:pb-8 overflow-x-clip overflow-y-visible' : shouldHideBottomNav ? 'pb-0 md:pb-8 overflow-x-clip overflow-y-visible' : 'pb-20 md:pb-8 overflow-x-clip overflow-y-visible'}`}>
+        <main className={`flex-1 min-w-0 ${isChatPage ? 'pb-0 overflow-hidden' : isShortsPage ? 'pb-0 md:pb-8 overflow-hidden md:overflow-x-clip md:overflow-y-visible' : isWatchPage ? 'pb-0 md:pb-8 overflow-x-clip overflow-y-visible' : shouldHideBottomNav ? 'pb-0 md:pb-8 overflow-x-clip overflow-y-visible' : 'pb-16 md:pb-8 overflow-x-clip overflow-y-visible'}`}>
           {children}
         </main>
       </div>
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <nav className={`${shouldHideBottomNav ? 'hidden' : 'block md:hidden'} fixed bottom-0 pb-safe left-0 right-0 z-40 select-none transition-colors duration-200 ${
-        isShortsPage
-          ? 'border-t border-white/10 bg-[#080a0f]/98 text-white shadow-[0_-4px_16px_rgba(0,0,0,0.22)]'
-          : 'border-t border-slate-200/80 bg-white/98 text-slate-900 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] dark:border-slate-800/90 dark:bg-[#0e0f12]/98 dark:text-slate-100'
-      }`}>
-        <div className="mx-auto flex h-[68px] w-full max-w-2xl items-stretch justify-around gap-1 px-2 sm:px-3">
+      <nav
+        aria-label={isHindi ? 'मुख्य नेविगेशन' : 'Mobile navigation'}
+        className={`${shouldHideBottomNav ? 'hidden' : 'block md:hidden'} fixed bottom-0 left-0 right-0 pb-safe z-40 select-none backdrop-blur-md transition-colors duration-150 ${
+          isShortsPage
+            ? 'border-t border-white/10 bg-[#090a0d]/95 text-white'
+            : 'border-t border-slate-200/80 dark:border-white/[0.08] bg-white/95 dark:bg-[#0f0f0f]/95 text-slate-900 dark:text-slate-100'
+        }`}
+      >
+        <div className="mx-auto grid h-[56px] w-full max-w-xl grid-cols-5 items-stretch">
+          {(() => {
+            const isHomeActive = route.path === 'home' && !route.searchParams?.category;
+            const isClipsActive = route.path === 'shorts';
+            const isExploreActive = route.path === 'explore' || route.path === 'community';
+            const isYouActive =
+              route.path === 'profile-menu' || route.path === 'creator' || route.path === 'channel';
 
-          <button
-            onClick={handleHomeClick}
-            aria-current={route.path === 'home' && !route.searchParams?.category ? 'page' : undefined}
-            className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 pt-2 pb-1 text-[11px] font-semibold tracking-tight transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 active:scale-[0.97] ${
-              isShortsPage
-                ? 'text-white/65 hover:bg-white/10 hover:text-white'
-                : route.path === 'home' && !route.searchParams?.category
-                  ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/45 dark:text-blue-300'
-                  : 'text-slate-500 hover:bg-slate-100/80 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100'
-            }`}
-          >
-            <Home className={`h-[21px] w-[21px] transition-transform duration-200 ${
-              route.path === 'home' && !route.searchParams?.category && !isShortsPage
-                ? 'fill-blue-600/10 stroke-[2.5]'
-                : ''
-            }`} />
-            <span className="text-[11px] font-semibold leading-none">{t('nav_home', 'Home')}</span>
-          </button>
+            const inactiveTone = isShortsPage
+              ? 'text-white/60 hover:text-white'
+              : 'text-slate-500 dark:text-[#9ca3af] hover:text-slate-900 dark:hover:text-white';
+            const activeTone = isShortsPage
+              ? 'text-white'
+              : 'text-blue-600 dark:text-white';
+            const indicatorTone = isShortsPage
+              ? 'bg-white'
+              : 'bg-blue-600 dark:bg-white';
 
-          <button
-            onClick={() => navigate('clips')}
-            aria-current={route.path === 'shorts' ? 'page' : undefined}
-            className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 pt-2 pb-1 text-[11px] font-semibold tracking-tight transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 active:scale-[0.97] ${
-              isShortsPage
-                ? 'bg-white/10 text-white'
-                : route.path === 'shorts'
-                  ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/45 dark:text-blue-300'
-                  : 'text-slate-500 hover:bg-slate-100/80 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100'
-            }`}
-          >
-            <ShortsLogo className="h-6 w-6 transition-transform duration-200" />
-            <span className="text-[11px] font-semibold leading-none">{t('nav_shorts', 'Clips')}</span>
-          </button>
+            return (
+              <>
+                {/* Home */}
+                <button
+                  type="button"
+                  onClick={handleHomeClick}
+                  aria-current={isHomeActive ? 'page' : undefined}
+                  className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 h-full px-1 transition-colors duration-150 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 cursor-pointer ${
+                    isHomeActive ? activeTone : inactiveTone
+                  }`}
+                >
+                  {isHomeActive && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute top-0 left-1/2 -translate-x-1/2 w-5 h-[2.5px] rounded-b-full ${indicatorTone}`}
+                    />
+                  )}
+                  <span className="h-6 w-6 flex items-center justify-center">
+                    <Home className="w-[21px] h-[21px]" strokeWidth={isHomeActive ? 2.4 : 1.85} />
+                  </span>
+                  <span className={`text-[10.5px] leading-none truncate max-w-full ${isHomeActive ? 'font-bold' : 'font-medium'}`}>
+                    {t('nav_home', 'Home')}
+                  </span>
+                </button>
 
-          <button
-            onClick={() => triggerProtectedAction(() => setCreateActionSheetOpen(true))}
-            className={`group relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 pt-1.5 pb-1 text-[11px] font-semibold tracking-tight transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 active:scale-[0.97] ${
-              isShortsPage ? 'text-white' : 'text-blue-700 dark:text-blue-300'
-            }`}
-            aria-label={t('create_video', 'Create')}
-            title={t('create_video', 'Create')}
-          >
-            <div className={`flex h-8 w-8 items-center justify-center rounded-xl shadow-sm ring-1 transition-transform duration-200 group-hover:-translate-y-0.5 ${
-              isShortsPage
-                ? 'bg-white text-slate-900 ring-white/30'
-                : 'bg-blue-600 text-white ring-blue-700/10 dark:bg-blue-500'
-            }`}>
-              <Plus className="h-[18px] w-[18px] stroke-[3]" />
-            </div>
-            <span className="text-[11px] font-semibold leading-none">{t('create_video', 'Create')}</span>
-          </button>
+                {/* Clips */}
+                <button
+                  type="button"
+                  onClick={() => navigate('clips')}
+                  aria-current={isClipsActive ? 'page' : undefined}
+                  className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 h-full px-1 transition-colors duration-150 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 cursor-pointer ${
+                    isClipsActive ? activeTone : inactiveTone
+                  }`}
+                >
+                  {isClipsActive && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute top-0 left-1/2 -translate-x-1/2 w-5 h-[2.5px] rounded-b-full ${indicatorTone}`}
+                    />
+                  )}
+                  <span className="h-6 w-6 flex items-center justify-center">
+                    <ShortsLogo className="w-[22px] h-[22px]" />
+                  </span>
+                  <span className={`text-[10.5px] leading-none truncate max-w-full ${isClipsActive ? 'font-bold' : 'font-medium'}`}>
+                    {t('nav_shorts', 'Clips')}
+                  </span>
+                </button>
 
-          <button
-            type="button"
-            onClick={() => navigate('explore')}
-            aria-current={route.path === 'explore' || route.path === 'community' ? 'page' : undefined}
-            className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 pt-2 pb-1 text-[11px] font-semibold tracking-tight transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 active:scale-[0.97] ${
-              isShortsPage
-                ? 'text-white/65 hover:bg-white/10 hover:text-white'
-                : route.path === 'explore' || route.path === 'community'
-                  ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/45 dark:text-blue-300'
-                  : 'text-slate-500 hover:bg-slate-100/80 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100'
-            }`}
-          >
-            <Globe className={`h-[21px] w-[21px] transition-transform duration-200 ${
-              (route.path === 'explore' || route.path === 'community') && !isShortsPage
-                ? 'stroke-[2.4]'
-                : ''
-            }`} />
-            <span className="text-[11px] font-semibold leading-none">{isHindi ? 'एक्सप्लोर' : 'Explore'}</span>
-          </button>
+                {/* Create (+) */}
+                <button
+                  type="button"
+                  onClick={() => triggerProtectedAction(() => setCreateActionSheetOpen(true))}
+                  aria-label={t('create_video', 'Create')}
+                  title={t('create_video', 'Create')}
+                  className="flex items-center justify-center min-w-0 h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 cursor-pointer"
+                >
+                  <span
+                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-transform duration-150 active:scale-95 shadow-xs ${
+                      isShortsPage
+                        ? 'bg-white text-slate-950'
+                        : 'bg-slate-900 dark:bg-white text-white dark:text-[#0f0f0f]'
+                    }`}
+                  >
+                    <Plus className="w-5 h-5 stroke-[2.5]" />
+                  </span>
+                </button>
 
-          {/* You Tab */}
-          <button
-            onClick={() => navigate('profile-menu')}
-            aria-current={route.path === 'profile-menu' || route.path === 'creator' || route.path === 'channel' ? 'page' : undefined}
-            className={`relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 pt-2 pb-1 text-[11px] font-semibold tracking-tight transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 active:scale-[0.97] ${
-              isShortsPage
-                ? 'text-white/65 hover:bg-white/10 hover:text-white'
-                : route.path === 'profile-menu' || route.path === 'creator' || route.path === 'channel'
-                  ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/45 dark:text-blue-300'
-                  : 'text-slate-500 hover:bg-slate-100/80 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-100'
-            }`}
-          >
-            {activeUid ? (
-              <div className={`flex h-7 w-7 items-center justify-center overflow-hidden rounded-full transition-all ${
-                route.path === 'profile-menu' || (route.path === 'creator' && (!route.param || route.param === currentUserProfile?.username))
-                  ? 'ring-2 ring-blue-600 dark:ring-blue-400'
-                  : 'ring-1 ring-slate-300 dark:ring-slate-700'
-              }`}>
-                <UserAvatar
-                  key={`bot_${activeUid}`}
-                  uid={activeUid}
-                  fallbackPhotoURL={currentUserProfile?.photoURL}
-                  fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username}
-                  size="xs"
-                  className="h-full w-full text-[10px]"
-                />
-              </div>
-            ) : (
-              <UserIcon className="h-[21px] w-[21px]" />
-            )}
-            <span className="text-[11px] font-semibold leading-none">{isHindi ? 'आप' : 'You'}</span>
-          </button>
+                {/* Explore */}
+                <button
+                  type="button"
+                  onClick={() => navigate('explore')}
+                  aria-current={isExploreActive ? 'page' : undefined}
+                  className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 h-full px-1 transition-colors duration-150 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 cursor-pointer ${
+                    isExploreActive ? activeTone : inactiveTone
+                  }`}
+                >
+                  {isExploreActive && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute top-0 left-1/2 -translate-x-1/2 w-5 h-[2.5px] rounded-b-full ${indicatorTone}`}
+                    />
+                  )}
+                  <span className="h-6 w-6 flex items-center justify-center">
+                    <Globe className="w-[21px] h-[21px]" strokeWidth={isExploreActive ? 2.4 : 1.85} />
+                  </span>
+                  <span className={`text-[10.5px] leading-none truncate max-w-full ${isExploreActive ? 'font-bold' : 'font-medium'}`}>
+                    {isHindi ? 'एक्सप्लोर' : 'Explore'}
+                  </span>
+                </button>
 
+                {/* You */}
+                <button
+                  type="button"
+                  onClick={() => navigate('profile-menu')}
+                  aria-current={isYouActive ? 'page' : undefined}
+                  className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 h-full px-1 transition-colors duration-150 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 cursor-pointer ${
+                    isYouActive ? activeTone : inactiveTone
+                  }`}
+                >
+                  {isYouActive && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute top-0 left-1/2 -translate-x-1/2 w-5 h-[2.5px] rounded-b-full ${indicatorTone}`}
+                    />
+                  )}
+                  <span className="h-6 w-6 flex items-center justify-center">
+                    {activeUid ? (
+                      <span
+                        className={`w-6 h-6 rounded-full overflow-hidden flex items-center justify-center transition-shadow ${
+                          isYouActive
+                            ? isShortsPage
+                              ? 'ring-2 ring-white'
+                              : 'ring-2 ring-blue-600 dark:ring-white'
+                            : isShortsPage
+                              ? 'ring-1 ring-white/30'
+                              : 'ring-1 ring-slate-300/80 dark:ring-white/20'
+                        }`}
+                      >
+                        <UserAvatar
+                          key={`bot_${activeUid}`}
+                          uid={activeUid}
+                          fallbackPhotoURL={currentUserProfile?.photoURL}
+                          fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username}
+                          size="xs"
+                          className="h-full w-full text-[10px]"
+                        />
+                      </span>
+                    ) : (
+                      <UserIcon className="w-[21px] h-[21px]" strokeWidth={isYouActive ? 2.4 : 1.85} />
+                    )}
+                  </span>
+                  <span className={`text-[10.5px] leading-none truncate max-w-full ${isYouActive ? 'font-bold' : 'font-medium'}`}>
+                    {isHindi ? 'आप' : 'You'}
+                  </span>
+                </button>
+              </>
+            );
+          })()}
         </div>
       </nav>
 

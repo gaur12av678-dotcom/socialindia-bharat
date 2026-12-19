@@ -156,6 +156,7 @@ export const NotificationsPage: React.FC = () => {
   };
 
   const getNotificationDestination = (n: Notification): boolean => {
+    if (n.type === 'system' && n.title?.startsWith('Admin Alert:')) return true;
     if (n.videoId) return true;
     if (n.type === 'follow' && n.actorUsername && n.actorUsername !== 'team_socialindia') return true;
     if (
@@ -174,7 +175,9 @@ export const NotificationsPage: React.FC = () => {
       void markNotificationAsRead(n.notificationId);
     }
 
-    if (n.videoId) {
+    if (n.type === 'system' && n.title?.startsWith('Admin Alert:')) {
+      navigate('admin');
+    } else if (n.videoId) {
       navigate('watch', n.videoId);
     } else if (n.type === 'follow' && n.actorUsername && n.actorUsername !== 'team_socialindia') {
       navigate('creator', n.actorUsername);

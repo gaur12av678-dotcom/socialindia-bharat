@@ -1,3 +1,16 @@
+import {
+  ALL_FORMATS,
+  BlobSource,
+  BufferTarget,
+  Conversion,
+  Input,
+  Mp4OutputFormat,
+  Output,
+} from 'mediabunny';
+
+export const MAX_CLIP_DURATION_SECONDS = 180; // 3 minutes max Clip duration
+export const RECORDER_DURATION_OPTIONS = [30, 60, 90] as const;
+
 export interface ClipOverlayExportItem {
   id: string;
   text: string;
@@ -193,6 +206,32 @@ function drawClipOverlays(
   }
 }
 
+export function hasTrimEdits(opts: {
+  trimStart: number;
+  trimEnd: number;
+  videoDuration: number;
+}): boolean {
+  return (
+    opts.trimStart > 0.2 ||
+    (opts.videoDuration > 0 && opts.trimEnd < opts.videoDuration - 0.25)
+  );
+}
+
+export function hasVisualOrAudioBakeEdits(opts: {
+  cssFilter: string;
+  playbackSpeed: number;
+  videoVolume: number;
+  mirrorHorizontally?: boolean;
+  overlays: ClipOverlayExportItem[];
+}): boolean {
+  const hasFilter = Boolean(opts.cssFilter && opts.cssFilter !== 'none');
+  const hasSpeed = Math.abs(opts.playbackSpeed - 1) > 0.05;
+  const hasOverlays = opts.overlays.length > 0;
+  const hasVolumeChange = opts.videoVolume < 98;
+  const hasMirror = Boolean(opts.mirrorHorizontally);
+  return hasFilter || hasSpeed || hasOverlays || hasVolumeChange || hasMirror;
+}
+
 /**
  * Checks whether the creator applied non-metadata visual/audio/trim edits
  * that benefit from baking into a final rendered 9:16 MP4/WebM clip.
@@ -209,15 +248,176 @@ export function hasBakeableClipEdits(opts: {
   mirrorHorizontally?: boolean;
   overlays: ClipOverlayExportItem[];
 }): boolean {
-  const isTrimmed =
-    opts.trimStart > 0.2 ||
-    (opts.videoDuration > 0 && opts.trimEnd < opts.videoDuration - 0.25);
-  const hasFilter = Boolean(opts.cssFilter && opts.cssFilter !== 'none');
-  const hasSpeed = Math.abs(opts.playbackSpeed - 1) > 0.05;
-  const hasOverlays = opts.overlays.length > 0;
-  const hasVolumeChange = opts.videoVolume < 98;
-  const hasMirror = Boolean(opts.mirrorHorizontally);
-  return isTrimmed || hasFilter || hasSpeed || hasOverlays || hasVolumeChange || hasMirror;
+  return hasTrimEdits(opts) || hasVisualOrAudioBakeEdits(opts);
+}
+
+function sanitizeClipBaseName(name: string): string {
+  const clean = (name || 'clip').replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  return clean || 'clip';
+}
+
+function getEvenClipDimensions(
+  width: number,
+  height: number,
+  maxLongSide: number
+): { width?: number; height?: number } {
+  if (!width || !height) return {};
+  const longSide = Math.max(width, height);
+  if (longSide <= maxLongSide) return {};
+  const scale = maxLongSide / longSide;
+  return {
+    width: Math.max(2, Math.floor((width * scale) / 2) * 2),
+    height: Math.max(2, Math.floor((height * scale) / 2) * 2),
+  };
+}
+
+/**
+ * Fast real file trimmer using mediabunny (lossless stream-copy first, WebCodecs transcode fallback).
+ * Cuts and discards anything outside [startSec, endSec] so long gallery videos become <= 3:00 before upload.
+ */
+export async function trimClipFileFast(opts: {
+  file: File;
+  startSec: number;
+  endSec: number;
+  sourceDuration?: number;
+  onProgress?: (percent: number) => void;
+}): Promise<{ file: File; trimmed: boolean }> {
+  const safeStart = Math.max(0, Number.isFinite(opts.startSec) ? opts.startSec : 0);
+  const rawMaxEnd =
+    opts.sourceDuration && Number.isFinite(opts.sourceDuration) && opts.sourceDuration > 0
+      ? opts.sourceDuration
+      : opts.endSec;
+  const safeEnd = Math.min(
+    rawMaxEnd,
+    Math.max(safeStart + 0.5, Number.isFinite(opts.endSec) ? opts.endSec : MAX_CLIP_DURATION_SECONDS)
+  );
+  const targetLen = safeEnd - safeStart;
+  if (targetLen < 0.4) {
+    return { file: opts.file, trimmed: false };
+  }
+
+  const baseName = sanitizeClipBaseName(opts.file.name);
+  const input = new Input({
+    source: new BlobSource(opts.file),
+    formats: ALL_FORMATS,
+  });
+
+  try {
+    // 1. Fast lossless stream-copy MP4 trim (~0.5–2s)
+    try {
+      const copyOutput = new Output({
+        format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
+        target: new BufferTarget(),
+      });
+      const copyConversion = await Conversion.init({
+        input,
+        output: copyOutput,
+        trim: { start: safeStart, end: safeEnd },
+      });
+      if (copyConversion.isValid) {
+        copyConversion.onProgress = (progress) => {
+          opts.onProgress?.(Math.min(99, Math.max(1, Math.round(progress * 100))));
+        };
+        await copyConversion.execute();
+        const buf = copyOutput.target.buffer;
+        if (buf && buf.byteLength > 1024) {
+          opts.onProgress?.(100);
+          return {
+            file: new File([buf], `${baseName}_clip.mp4`, { type: 'video/mp4' }),
+            trimmed: true,
+          };
+        }
+      }
+    } catch {
+      // Fall through to WebCodecs transcode if stream-copy isn't supported for this container/codec
+    }
+
+    // 2. WebCodecs MP4 transcode trim (handles WebM/MKV/incompatible codecs faster than realtime)
+    if (typeof VideoEncoder !== 'undefined') {
+      try {
+        const videoTrack = await input.getPrimaryVideoTrack().catch(() => null);
+        const displayWidth = videoTrack?.displayWidth || 720;
+        const displayHeight = videoTrack?.displayHeight || 1280;
+        const audioBitrate = 96_000;
+        const maxSingleBytes = 85 * 1024 * 1024;
+        const videoBitrate = Math.min(
+          3_000_000,
+          Math.max(500_000, Math.floor((maxSingleBytes * 8) / Math.max(1, targetLen)) - audioBitrate)
+        );
+        const maxLongSide = videoBitrate < 800_000 ? 854 : 1280;
+        const dims = getEvenClipDimensions(displayWidth, displayHeight, maxLongSide);
+
+        const encodeOutput = new Output({
+          format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
+          target: new BufferTarget(),
+        });
+        const encodeConversion = await Conversion.init({
+          input,
+          output: encodeOutput,
+          trim: { start: safeStart, end: safeEnd },
+          video: {
+            codec: 'avc',
+            bitrate: videoBitrate,
+            forceTranscode: true,
+            ...dims,
+          },
+          audio: {
+            codec: 'aac',
+            bitrate: audioBitrate,
+          },
+        });
+        if (encodeConversion.isValid) {
+          encodeConversion.onProgress = (progress) => {
+            opts.onProgress?.(Math.min(99, Math.max(1, Math.round(progress * 100))));
+          };
+          await encodeConversion.execute();
+          const buf = encodeOutput.target.buffer;
+          if (buf && buf.byteLength > 1024) {
+            opts.onProgress?.(100);
+            return {
+              file: new File([buf], `${baseName}_clip.mp4`, { type: 'video/mp4' }),
+              trimmed: true,
+            };
+          }
+        }
+      } catch {
+        // Ignore and let caller decide fallback
+      }
+    }
+
+    return { file: opts.file, trimmed: false };
+  } finally {
+    try {
+      input.dispose();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/**
+ * Safety net: if client-side trimming was not supported on an older browser,
+ * apply Cloudinary start/end offsets so excess minutes are never streamed.
+ */
+export function applyCloudinaryTrimTransform(
+  rawUrl: string,
+  startSec: number,
+  endSec: number
+): string {
+  if (!rawUrl || !rawUrl.includes('res.cloudinary.com') || !rawUrl.includes('/video/upload/')) {
+    return rawUrl;
+  }
+  const marker = '/video/upload/';
+  const idx = rawUrl.indexOf(marker);
+  if (idx === -1) return rawUrl;
+  const afterUpload = rawUrl.slice(idx + marker.length);
+  const firstSegment = afterUpload.split('/')[0] || '';
+  if (!/^v\d+$/.test(firstSegment) && afterUpload.includes('/') && /(?:^|,)so_|(?:^|,)eo_/.test(firstSegment)) {
+    return rawUrl;
+  }
+  const safeStart = Math.max(0, Number(startSec.toFixed(1)));
+  const safeEnd = Math.max(safeStart + 0.5, Number(endSec.toFixed(1)));
+  return `${rawUrl.slice(0, idx + marker.length)}so_${safeStart},eo_${safeEnd}/${afterUpload}`;
 }
 
 /**
@@ -259,7 +459,7 @@ export async function renderEditedClipFile(opts: RenderEditedClipOptions): Promi
     const chunks: Blob[] = [];
 
     const startSec = Math.max(0, opts.trimStart);
-    const endSec = Math.max(startSec + 0.25, opts.trimEnd || opts.videoDuration || 15);
+    const endSec = Math.max(startSec + 0.25, opts.trimEnd || opts.videoDuration || 30);
     const expectedRealMs = Math.max(
       1500,
       ((endSec - startSec) / Math.max(0.5, opts.playbackSpeed || 1)) * 1000
@@ -287,7 +487,7 @@ export async function renderEditedClipFile(opts: RenderEditedClipOptions): Promi
       resolve(opts.originalFile);
     };
 
-    const hardTimeout = window.setTimeout(failToOriginal, expectedRealMs + 8000);
+    const hardTimeout = window.setTimeout(failToOriginal, expectedRealMs + 15000);
 
     const mimeCandidates = [
       'video/webm;codecs=vp9,opus',

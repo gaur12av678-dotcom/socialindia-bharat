@@ -336,59 +336,121 @@ export function extractVideoThumbnail(url: string): string | null {
   return null;
 }
 
-// Helper to capture a real frame from a video file using HTML5 Canvas
-export function captureFrameFromVideoFile(file: File, seekTimeSeconds: number = 1.5): Promise<{ blob: Blob; dataUrl: string } | null> {
+// Helper to capture a real frame from a video file using HTML5 Canvas (fast mobile-safe downscale & decoder cleanup)
+export function captureFrameFromVideoFile(file: File, seekTimeSeconds: number = 0.5): Promise<{ blob: Blob; dataUrl: string } | null> {
   return new Promise((resolve) => {
+    let settled = false;
+    let blobUrl = '';
+    let video: HTMLVideoElement | null = null;
+    let seekFallbackTimer: number | undefined;
+    let hardTimeout: number | undefined;
+
+    const cleanup = () => {
+      if (seekFallbackTimer !== undefined) window.clearTimeout(seekFallbackTimer);
+      if (hardTimeout !== undefined) window.clearTimeout(hardTimeout);
+      if (video) {
+        try {
+          video.onloadedmetadata = null;
+          video.onloadeddata = null;
+          video.onseeked = null;
+          video.onerror = null;
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+        } catch {
+          // ignore
+        }
+        video = null;
+      }
+      if (blobUrl) {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {
+          // ignore
+        }
+        blobUrl = '';
+      }
+    };
+
+    const finish = (result: { blob: Blob; dataUrl: string } | null) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+
+    const extractFromElement = (el: HTMLVideoElement) => {
+      if (settled || el.readyState < 2 || !el.videoWidth || !el.videoHeight) return;
+      try {
+        const maxSide = 960;
+        const scale = Math.min(1, maxSide / Math.max(el.videoWidth, el.videoHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(2, Math.round(el.videoWidth * scale));
+        canvas.height = Math.max(2, Math.round(el.videoHeight * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          finish(null);
+          return;
+        }
+        ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        canvas.toBlob(
+          (blob) => {
+            if (blob) {
+              finish({ blob, dataUrl });
+            } else {
+              finish(null);
+            }
+          },
+          'image/jpeg',
+          0.85
+        );
+      } catch (canvasErr) {
+        console.error('Canvas frame extraction failed:', canvasErr);
+        finish(null);
+      }
+    };
+
     try {
-      const video = document.createElement('video');
+      video = document.createElement('video');
       video.preload = 'auto';
       video.muted = true;
       video.playsInline = true;
-      video.crossOrigin = 'anonymous';
-      const blobUrl = URL.createObjectURL(file);
-      video.src = blobUrl;
+      blobUrl = URL.createObjectURL(file);
+
+      hardTimeout = window.setTimeout(() => {
+        if (video && video.readyState >= 2) {
+          extractFromElement(video);
+        } else {
+          finish(null);
+        }
+      }, 3500);
 
       video.onloadedmetadata = () => {
-        // Seek to safe position (either 1.5s or 25% of duration)
-        const duration = video.duration || 5;
-        const targetTime = Math.min(seekTimeSeconds, Math.max(0.5, duration * 0.2));
-        video.currentTime = targetTime;
+        if (!video || settled) return;
+        const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 3;
+        const targetTime = Math.min(seekTimeSeconds, Math.max(0.15, duration * 0.12));
+        try {
+          video.currentTime = targetTime;
+        } catch {
+          // Wait for loadeddata fallback
+        }
+        seekFallbackTimer = window.setTimeout(() => {
+          if (video && !settled && video.readyState >= 2) {
+            extractFromElement(video);
+          }
+        }, 900);
       };
 
       video.onseeked = () => {
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = video.videoWidth || 1280;
-          canvas.height = video.videoHeight || 720;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            URL.revokeObjectURL(blobUrl);
-            return resolve(null);
-          }
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-          canvas.toBlob((blob) => {
-            URL.revokeObjectURL(blobUrl);
-            if (blob) {
-              resolve({ blob, dataUrl });
-            } else {
-              resolve(null);
-            }
-          }, 'image/jpeg', 0.9);
-        } catch (canvasErr) {
-          console.error('Canvas frame extraction failed:', canvasErr);
-          URL.revokeObjectURL(blobUrl);
-          resolve(null);
-        }
+        if (video) extractFromElement(video);
       };
 
-      video.onerror = () => {
-        URL.revokeObjectURL(blobUrl);
-        resolve(null);
-      };
+      video.onerror = () => finish(null);
+      video.src = blobUrl;
     } catch (err) {
       console.error('Frame capture setup error:', err);
-      resolve(null);
+      finish(null);
     }
   });
 }

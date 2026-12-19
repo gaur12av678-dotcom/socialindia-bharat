@@ -3230,6 +3230,28 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             <span className="text-[9px] font-extrabold text-white">{isAutoplay ? 'ON' : 'OFF'}</span>
           </button>
 
+          {(video.captions?.length || 0) > 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                keepControlsVisible(3600);
+                toggleCaptionsSetting();
+              }}
+              className={`sm:hidden h-10 px-2.5 rounded-full active:scale-95 text-[11px] font-black border backdrop-blur-[2px] shadow-[0_2px_8px_rgba(0,0,0,0.5)] transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                isCaptionsOn
+                  ? 'bg-[#2563eb] text-white border-blue-400/60'
+                  : 'bg-black/45 hover:bg-black/70 text-white border-white/15'
+              }`}
+              title={isCaptionsOn ? 'Subtitles: ON' : 'Subtitles: OFF'}
+              aria-label="Toggle Captions"
+              aria-pressed={isCaptionsOn}
+            >
+              <Subtitles className="w-4 h-4" />
+              <span>CC</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={(e) => {
@@ -3488,6 +3510,26 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 relative">
+            {(video.captions?.length || 0) > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  keepControlsVisible(3600);
+                  toggleCaptionsSetting();
+                }}
+                className={`hidden sm:flex px-2 py-1.5 rounded-lg transition-colors cursor-pointer items-center gap-1 text-white shadow-md ${
+                  isCaptionsOn ? 'bg-[#2563eb] hover:bg-blue-700' : 'bg-black/55 hover:bg-black/90'
+                }`}
+                title={isCaptionsOn ? 'Turn Captions OFF' : 'Turn Captions ON'}
+                aria-label="Toggle Captions"
+                aria-pressed={isCaptionsOn}
+              >
+                <Subtitles className="w-4 h-4" />
+                <span className="text-[10px] font-black">CC</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={(e) => {
@@ -3567,21 +3609,21 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             {/* Drag Handle (mobile sheet only) */}
             {useMobileSheetPortal && (
               <div className="pt-2.5 pb-1 shrink-0 flex justify-center">
-                <div className="w-9 h-1 rounded-full bg-white/25" />
+                <div className="w-9 h-1 rounded-full bg-neutral-600" />
               </div>
             )}
 
             {playerSubMenu === 'main' && (
               <div className="flex flex-col min-h-0 flex-1">
                 {/* Clean Header */}
-                <div className="flex items-center justify-between px-4 sm:px-3.5 py-2.5 sm:py-2 border-b border-white/[0.08] shrink-0">
-                  <span className="text-[15px] sm:text-[13px] font-semibold tracking-tight text-white">
+                <div className="flex items-center justify-between px-4 sm:px-3.5 py-2.5 sm:py-2 border-b border-neutral-800 shrink-0">
+                  <span className="text-[15px] sm:text-[13px] font-semibold tracking-tight text-neutral-50">
                     {isHindi ? 'सेटिंग्स' : 'Settings'}
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowPlayerMenu(false)}
-                    className="w-8 h-8 sm:w-7 sm:h-7 -mr-1 rounded-full flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                    className="w-8 h-8 sm:w-7 sm:h-7 -mr-1 rounded-full flex items-center justify-center text-neutral-400 hover:text-neutral-50 hover:bg-neutral-800 transition-colors cursor-pointer"
                     aria-label={t('close', 'Close')}
                   >
                     <XIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
@@ -3589,16 +3631,16 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 </div>
 
                 {/* Settings Rows */}
-                <div className="overflow-y-auto overscroll-contain p-1.5 sm:p-1.5 space-y-0.5">
+                <div className="overflow-y-auto overscroll-contain p-1.5 space-y-0.5">
                   {/* 1. Quality */}
                   <button
                     type="button"
                     onClick={() => setPlayerSubMenu('quality')}
-                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 text-neutral-100 hover:bg-neutral-800 active:bg-neutral-700 transition-colors cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Sliders className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
-                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-neutral-50 truncate">
                         {t('player_quality', 'Quality')}
                       </span>
                     </div>
@@ -3612,11 +3654,11 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   <button
                     type="button"
                     onClick={() => setPlayerSubMenu('speed')}
-                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 text-neutral-100 hover:bg-neutral-800 active:bg-neutral-700 transition-colors cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Gauge className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
-                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-neutral-50 truncate">
                         {t('player_speed', 'Playback speed')}
                       </span>
                     </div>
@@ -3632,21 +3674,21 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                     role="switch"
                     aria-checked={isAutoplay}
                     onClick={toggleAutoplaySetting}
-                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 text-neutral-100 hover:bg-neutral-800 active:bg-neutral-700 transition-colors cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <PlayCircle className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
-                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-neutral-50 truncate">
                         {isHindi ? 'ऑटो-प्ले' : 'Autoplay'}
                       </span>
                     </div>
                     <div
                       className={`relative inline-flex h-[22px] w-10 sm:h-[18px] sm:w-8 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
-                        isAutoplay ? 'bg-[#2563eb]' : 'bg-white/25'
+                        isAutoplay ? 'bg-blue-600' : 'bg-neutral-600'
                       }`}
                     >
                       <span
-                        className={`inline-block h-[18px] w-[18px] sm:h-[14px] sm:w-[14px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                        className={`inline-block h-[18px] w-[18px] sm:h-[14px] sm:w-[14px] rounded-full bg-neutral-50 shadow-sm transition-transform duration-200 ${
                           isAutoplay ? 'translate-x-[18px] sm:translate-x-[14px]' : 'translate-x-0'
                         }`}
                       />
@@ -3659,21 +3701,21 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                     role="switch"
                     aria-checked={isCaptionsOn}
                     onClick={toggleCaptionsSetting}
-                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 text-neutral-100 hover:bg-neutral-800 active:bg-neutral-700 transition-colors cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Subtitles className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
-                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-neutral-50 truncate">
                         {t('player_captions', 'Captions')}
                       </span>
                     </div>
                     <div
                       className={`relative inline-flex h-[22px] w-10 sm:h-[18px] sm:w-8 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
-                        isCaptionsOn ? 'bg-[#2563eb]' : 'bg-white/25'
+                        isCaptionsOn ? 'bg-blue-600' : 'bg-neutral-600'
                       }`}
                     >
                       <span
-                        className={`inline-block h-[18px] w-[18px] sm:h-[14px] sm:w-[14px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                        className={`inline-block h-[18px] w-[18px] sm:h-[14px] sm:w-[14px] rounded-full bg-neutral-50 shadow-sm transition-transform duration-200 ${
                           isCaptionsOn ? 'translate-x-[18px] sm:translate-x-[14px]' : 'translate-x-0'
                         }`}
                       />
@@ -3686,21 +3728,21 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                     role="switch"
                     aria-checked={isLooping}
                     onClick={toggleLoop}
-                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 text-neutral-100 hover:bg-neutral-800 active:bg-neutral-700 transition-colors cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Repeat className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
-                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-neutral-50 truncate">
                         {t('player_loop', 'Loop video')}
                       </span>
                     </div>
                     <div
                       className={`relative inline-flex h-[22px] w-10 sm:h-[18px] sm:w-8 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
-                        isLooping ? 'bg-[#2563eb]' : 'bg-white/25'
+                        isLooping ? 'bg-blue-600' : 'bg-neutral-600'
                       }`}
                     >
                       <span
-                        className={`inline-block h-[18px] w-[18px] sm:h-[14px] sm:w-[14px] rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                        className={`inline-block h-[18px] w-[18px] sm:h-[14px] sm:w-[14px] rounded-full bg-neutral-50 shadow-sm transition-transform duration-200 ${
                           isLooping ? 'translate-x-[18px] sm:translate-x-[14px]' : 'translate-x-0'
                         }`}
                       />
@@ -3717,11 +3759,11 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                       if (unlockPillTimerRef.current) clearTimeout(unlockPillTimerRef.current);
                       unlockPillTimerRef.current = setTimeout(() => setShowUnlockPill(false), 3000);
                     }}
-                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 text-neutral-100 hover:bg-neutral-800 active:bg-neutral-700 transition-colors cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Lock className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
-                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-neutral-50 truncate">
                         {isHindi ? 'स्क्रीन लॉक करें' : 'Lock screen'}
                       </span>
                     </div>
@@ -3731,11 +3773,11 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   <button
                     type="button"
                     onClick={() => setPlayerSubMenu('ambient')}
-                    className="hidden sm:flex w-full min-h-[38px] px-2.5 rounded-xl items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
+                    className="hidden sm:flex w-full min-h-[38px] px-2.5 rounded-xl items-center justify-between gap-3 text-neutral-100 hover:bg-neutral-800 active:bg-neutral-700 transition-colors cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Sun className="w-4 h-4 text-neutral-300 shrink-0" />
-                      <span className="text-[12.5px] font-medium text-white truncate">
+                      <span className="text-[12.5px] font-medium text-neutral-50 truncate">
                         {t('player_ambient_mode', 'Ambient mode')}
                       </span>
                     </div>
@@ -3746,17 +3788,17 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   </button>
 
                   {/* Divider */}
-                  <div className="my-1.5 mx-2 border-t border-white/[0.08]" />
+                  <div className="my-1.5 mx-2 border-t border-neutral-800" />
 
                   {/* 8. Watch Later */}
                   <button
                     type="button"
                     onClick={() => setIsSavedWatchLater(!isSavedWatchLater)}
-                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 text-neutral-100 hover:bg-neutral-800 active:bg-neutral-700 transition-colors cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Clock className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
-                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-neutral-50 truncate">
                         {isSavedWatchLater
                           ? (isHindi ? 'वॉच लेटर में सहेजा गया' : 'Saved to Watch later')
                           : (isHindi ? 'बाद में देखें' : 'Save to Watch later')}
@@ -3769,11 +3811,11 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   <button
                     type="button"
                     onClick={handleCopyLink}
-                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 hover:bg-white/[0.07] active:bg-white/[0.12] transition-colors cursor-pointer text-left"
+                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center justify-between gap-3 text-neutral-100 hover:bg-neutral-800 active:bg-neutral-700 transition-colors cursor-pointer text-left"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <Copy className="w-[18px] h-[18px] sm:w-4 sm:h-4 text-neutral-300 shrink-0" />
-                      <span className="text-[14px] sm:text-[12.5px] font-medium text-white truncate">
+                      <span className="text-[14px] sm:text-[12.5px] font-medium text-neutral-50 truncate">
                         {isHindi ? 'वीडियो लिंक कॉपी करें' : 'Copy video link'}
                       </span>
                     </div>
@@ -3797,7 +3839,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                         window.dispatchEvent(event);
                       }
                     }}
-                    className="w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center gap-3 hover:bg-rose-500/10 active:bg-rose-500/15 text-rose-400 transition-colors cursor-pointer text-left"
+                    className="si-danger-row w-full min-h-[48px] sm:min-h-[38px] px-3 sm:px-2.5 rounded-xl flex items-center gap-3 hover:bg-rose-500/15 active:bg-rose-500/20 text-rose-400 transition-colors cursor-pointer text-left"
                   >
                     <Flag className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />
                     <span className="text-[14px] sm:text-[12.5px] font-medium">
@@ -3811,16 +3853,16 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             {/* Sub-menu: Quality */}
             {playerSubMenu === 'quality' && (
               <div className="flex flex-col min-h-0 flex-1">
-                <div className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-2 border-b border-white/[0.08] shrink-0">
+                <div className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-2 border-b border-neutral-800 shrink-0">
                   <button
                     type="button"
                     onClick={() => setPlayerSubMenu('main')}
-                    className="w-9 h-9 sm:w-7 sm:h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                    className="w-9 h-9 sm:w-7 sm:h-7 rounded-full hover:bg-neutral-800 flex items-center justify-center text-neutral-300 hover:text-neutral-50 transition-colors cursor-pointer"
                     aria-label={isHindi ? 'वापस' : 'Back'}
                   >
                     <ArrowLeftIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
-                  <span className="text-[15px] sm:text-[13px] font-semibold text-white">
+                  <span className="text-[15px] sm:text-[13px] font-semibold text-neutral-50">
                     {t('player_quality', 'Quality')}
                   </span>
                 </div>
@@ -3847,9 +3889,9 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                           }
                           setPlayerSubMenu('main');
                         }}
-                        className="w-full min-h-[46px] sm:min-h-[36px] px-3.5 sm:px-3 rounded-xl hover:bg-white/[0.07] active:bg-white/[0.12] flex items-center justify-between transition-colors cursor-pointer text-left"
+                        className="w-full min-h-[46px] sm:min-h-[36px] px-3.5 sm:px-3 rounded-xl hover:bg-neutral-800 active:bg-neutral-700 flex items-center justify-between transition-colors cursor-pointer text-left"
                       >
-                        <span className={`text-[14px] sm:text-[12.5px] ${isActive ? 'font-semibold text-white' : 'font-normal text-neutral-300'}`}>
+                        <span className={`text-[14px] sm:text-[12.5px] ${isActive ? 'font-semibold text-neutral-50' : 'font-normal text-neutral-300'}`}>
                           {q === 'Auto' ? (isHindi ? 'ऑटो (अनुशंसित)' : 'Auto (Recommended)') : q}
                         </span>
                         {isActive && <Check className="w-4 h-4 text-blue-400 shrink-0" />}
@@ -3863,16 +3905,16 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             {/* Sub-menu: Playback Speed */}
             {playerSubMenu === 'speed' && (
               <div className="flex flex-col min-h-0 flex-1">
-                <div className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-2 border-b border-white/[0.08] shrink-0">
+                <div className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-2 border-b border-neutral-800 shrink-0">
                   <button
                     type="button"
                     onClick={() => setPlayerSubMenu('main')}
-                    className="w-9 h-9 sm:w-7 sm:h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                    className="w-9 h-9 sm:w-7 sm:h-7 rounded-full hover:bg-neutral-800 flex items-center justify-center text-neutral-300 hover:text-neutral-50 transition-colors cursor-pointer"
                     aria-label={isHindi ? 'वापस' : 'Back'}
                   >
                     <ArrowLeftIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
-                  <span className="text-[15px] sm:text-[13px] font-semibold text-white">
+                  <span className="text-[15px] sm:text-[13px] font-semibold text-neutral-50">
                     {t('player_speed', 'Playback speed')}
                   </span>
                 </div>
@@ -3888,9 +3930,9 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                           handleSpeedChange(s);
                           setPlayerSubMenu('main');
                         }}
-                        className="w-full min-h-[46px] sm:min-h-[36px] px-3.5 sm:px-3 rounded-xl hover:bg-white/[0.07] active:bg-white/[0.12] flex items-center justify-between transition-colors cursor-pointer text-left"
+                        className="w-full min-h-[46px] sm:min-h-[36px] px-3.5 sm:px-3 rounded-xl hover:bg-neutral-800 active:bg-neutral-700 flex items-center justify-between transition-colors cursor-pointer text-left"
                       >
-                        <span className={`text-[14px] sm:text-[12.5px] ${isActive ? 'font-semibold text-white' : 'font-normal text-neutral-300'}`}>
+                        <span className={`text-[14px] sm:text-[12.5px] ${isActive ? 'font-semibold text-neutral-50' : 'font-normal text-neutral-300'}`}>
                           {s === 1 ? (isHindi ? 'सामान्य (1x)' : 'Normal') : `${s}x`}
                         </span>
                         {isActive && <Check className="w-4 h-4 text-blue-400 shrink-0" />}
@@ -3904,16 +3946,16 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             {/* Sub-menu: Ambient Mode */}
             {playerSubMenu === 'ambient' && (
               <div className="flex flex-col min-h-0 flex-1">
-                <div className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-2 border-b border-white/[0.08] shrink-0">
+                <div className="flex items-center gap-2 px-3 sm:px-2.5 py-2.5 sm:py-2 border-b border-neutral-800 shrink-0">
                   <button
                     type="button"
                     onClick={() => setPlayerSubMenu('main')}
-                    className="w-9 h-9 sm:w-7 sm:h-7 rounded-full hover:bg-white/10 flex items-center justify-center text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                    className="w-9 h-9 sm:w-7 sm:h-7 rounded-full hover:bg-neutral-800 flex items-center justify-center text-neutral-300 hover:text-neutral-50 transition-colors cursor-pointer"
                     aria-label={isHindi ? 'वापस' : 'Back'}
                   >
                     <ArrowLeftIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
-                  <span className="text-[15px] sm:text-[13px] font-semibold text-white">
+                  <span className="text-[15px] sm:text-[13px] font-semibold text-neutral-50">
                     {t('player_ambient_mode', 'Ambient mode')}
                   </span>
                 </div>
@@ -3924,10 +3966,10 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                     role="switch"
                     aria-checked={isAmbientMode}
                     onClick={toggleAmbientMode}
-                    className="w-full p-3 bg-white/[0.04] hover:bg-white/[0.07] rounded-xl border border-white/[0.08] flex items-center justify-between gap-3 cursor-pointer text-left transition-colors"
+                    className="w-full p-3 bg-[#1e1e22] hover:bg-[#25252b] rounded-xl border border-neutral-800 flex items-center justify-between gap-3 cursor-pointer text-left transition-colors"
                   >
                     <div className="space-y-0.5">
-                      <p className="text-[13px] font-medium text-white">
+                      <p className="text-[13px] font-medium text-neutral-50">
                         {isHindi ? 'अम्बिएंट लाइटिंग' : 'Ambient lighting'}
                       </p>
                       <p className="text-[11px] text-neutral-400 leading-snug">
@@ -3938,11 +3980,11 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                     </div>
                     <div
                       className={`relative inline-flex h-[20px] w-9 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
-                        isAmbientMode ? 'bg-[#2563eb]' : 'bg-white/25'
+                        isAmbientMode ? 'bg-blue-600' : 'bg-neutral-600'
                       }`}
                     >
                       <span
-                        className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                        className={`inline-block h-4 w-4 rounded-full bg-neutral-50 shadow-sm transition-transform duration-200 ${
                           isAmbientMode ? 'translate-x-4' : 'translate-x-0'
                         }`}
                       />
@@ -3966,8 +4008,8 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                             onClick={() => handleAmbientIntensityChange(item.id as 'subtle' | 'balanced' | 'ultra')}
                             className={`py-2 px-2 rounded-lg text-[12px] border transition-colors cursor-pointer ${
                               ambientIntensity === item.id
-                                ? 'bg-blue-600/20 border-blue-500/50 text-white font-semibold'
-                                : 'bg-white/[0.04] border-white/[0.08] text-neutral-300 hover:bg-white/[0.08]'
+                                ? 'bg-blue-600/25 border-blue-500/60 text-neutral-50 font-semibold'
+                                : 'bg-[#1e1e22] border-neutral-800 text-neutral-300 hover:bg-[#27272d]'
                             }`}
                           >
                             {item.label}
@@ -4006,7 +4048,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                     animate={{ y: 0 }}
                     exit={{ y: '100%' }}
                     transition={{ type: 'spring', stiffness: 420, damping: 38 }}
-                    className="relative z-10 w-full max-w-lg bg-[#161618] border-t border-white/10 rounded-t-[20px] max-h-[80dvh] flex flex-col overflow-hidden text-white select-none shadow-[0_-12px_40px_rgba(0,0,0,0.65)] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+                    className="si-dark-surface relative z-10 w-full max-w-lg bg-[#161618] border-t border-neutral-800 rounded-t-[20px] max-h-[80dvh] flex flex-col overflow-hidden text-neutral-50 select-none shadow-[0_-12px_40px_rgba(0,0,0,0.65)] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
                   >
                     {menuInnerContent}
                   </motion.div>
@@ -4031,7 +4073,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.96, y: 10 }}
                   transition={{ duration: 0.16, ease: 'easeOut' }}
-                  className={`absolute z-50 bg-[#161618]/95 backdrop-blur-xl border border-white/15 text-white select-none shadow-2xl overflow-hidden flex flex-col max-h-[85%] ${
+                  className={`si-dark-surface absolute z-50 bg-[#161618]/98 backdrop-blur-xl border border-neutral-700/80 text-neutral-50 select-none shadow-2xl overflow-hidden flex flex-col max-h-[85%] ${
                     isFullscreen
                       ? 'bottom-14 right-4 w-72 rounded-2xl'
                       : 'w-72 rounded-2xl ' +

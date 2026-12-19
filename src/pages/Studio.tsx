@@ -5,13 +5,18 @@ import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { videoService, MAX_VIDEO_SIZE_BYTES, MAX_VIDEO_SIZE_LABEL } from '../services/videoService';
 import { Video, SoundTrack, VideoPurchase, User } from '../types';
-import { parseVideoUrl, extractVideoThumbnail, formatViews, formatDuration, formatTimeAgo, captureFrameFromVideoFile, parseDateMs } from '../utils/videoUtils';
+import { parseVideoUrl, extractVideoThumbnail, formatViews, formatDuration, formatTimeAgo, captureFrameFromVideoFile, parseDateMs, getVideoFileDuration } from '../utils/videoUtils';
 import { categoriesList } from './Home';
 import { soundService } from '../services/soundService';
 import { paidVideoService } from '../services/paidVideoService';
 import { SoundLibraryModal } from '../components/SoundLibraryModal';
 import { useTranslation } from '../i18n';
 import { markCreatorHasUploaded, rewardVideoUploadPoints } from '../utils/creatorEncouragement';
+import {
+  MAX_CLIP_DURATION_SECONDS,
+  trimClipFileFast,
+  applyCloudinaryTrimTransform,
+} from '../utils/clipExport';
 import { 
   LayoutDashboard, 
   ArrowLeft,
@@ -245,9 +250,33 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadStageText, setUploadStageText] = useState('');
   const [publishError, setPublishError] = useState<string | null>(null);
+  const [sourceDuration, setSourceDuration] = useState(0);
+  const [clipTrimStart, setClipTrimStart] = useState(0);
+  const [clipTrimEnd, setClipTrimEnd] = useState(MAX_CLIP_DURATION_SECONDS);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const thumbnailInputRef = useRef<HTMLInputElement>(null);
+  const modalPreviewVideoRef = useRef<HTMLVideoElement>(null);
+  const uploadModeRef = useRef<'video' | 'short'>(uploadMode);
+  const isShortRef = useRef<boolean>(isShort);
+
+  useEffect(() => {
+    uploadModeRef.current = uploadMode;
+    isShortRef.current = isShort;
+  }, [uploadMode, isShort]);
+
+  useEffect(() => {
+    if (sourceDuration <= 0 || editingVideo) return;
+    if (isShort && sourceDuration > MAX_CLIP_DURATION_SECONDS) {
+      const clampedStart = Math.max(0, Math.min(clipTrimStart, sourceDuration - MAX_CLIP_DURATION_SECONDS));
+      const clampedEnd = Math.min(sourceDuration, clampedStart + MAX_CLIP_DURATION_SECONDS);
+      if (clampedStart !== clipTrimStart) setClipTrimStart(clampedStart);
+      if (clampedEnd !== clipTrimEnd) setClipTrimEnd(clampedEnd);
+      setDuration(Math.max(1, Math.round(clampedEnd - clampedStart)));
+    } else if (!isShort) {
+      setDuration(Math.max(1, Math.round(sourceDuration)));
+    }
+  }, [isShort, sourceDuration, editingVideo]);
 
   // Prevent accidental page reload or closing while upload is actively running
   useEffect(() => {
@@ -831,6 +860,9 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
     setPublishError(null);
     setSelectedVideoFile(file);
     setVideoFileName(file.name);
+    setSourceDuration(0);
+    setClipTrimStart(0);
+    setClipTrimEnd(MAX_CLIP_DURATION_SECONDS);
 
     // Auto-fill title from filename if empty
     if (!title.trim()) {
@@ -841,25 +873,75 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
     const localBlobUrl = URL.createObjectURL(file);
     setVideoPreviewUrl(localBlobUrl);
 
-    // Extract duration & auto-detect Shorts
-    const tempVideo = document.createElement('video');
-    tempVideo.preload = 'metadata';
-    tempVideo.src = localBlobUrl;
-    tempVideo.onloadedmetadata = () => {
-      if (Number.isFinite(tempVideo.duration) && tempVideo.duration > 0) {
-        setDuration(Math.round(tempVideo.duration));
-      }
-      if (tempVideo.videoHeight > tempVideo.videoWidth) {
-        setIsShort(true);
+    // Extract duration & auto-detect Shorts using a single metadata probe
+    const applyDetectedDuration = (realDuration: number) => {
+      const safeReal = Math.max(1, realDuration);
+      setSourceDuration(safeReal);
+      const activeShort = uploadModeRef.current === 'short' || isShortRef.current;
+      if (activeShort && safeReal > MAX_CLIP_DURATION_SECONDS + 0.5) {
+        setClipTrimStart(0);
+        setClipTrimEnd(MAX_CLIP_DURATION_SECONDS);
+        setDuration(MAX_CLIP_DURATION_SECONDS);
+        addToast(
+          isHindi
+            ? 'क्लिप्स की अधिकतम सीमा 3:00 मिनट है — केवल 3 मिनट तक ही लिया जाएगा, बाकी हट जाएगा।'
+            : 'Clips are limited to 3:00 max — remaining video will be trimmed automatically.',
+          'info'
+        );
+      } else {
+        setClipTrimStart(0);
+        setClipTrimEnd(safeReal);
+        setDuration(Math.round(safeReal));
       }
     };
 
+    const tempVideo = document.createElement('video');
+    tempVideo.preload = 'metadata';
+    tempVideo.muted = true;
+    tempVideo.playsInline = true;
+    const disposeTempVideo = () => {
+      try {
+        tempVideo.onloadedmetadata = null;
+        tempVideo.onerror = null;
+        tempVideo.pause();
+        tempVideo.removeAttribute('src');
+        tempVideo.load();
+      } catch {
+        // ignore
+      }
+    };
+    tempVideo.onloadedmetadata = () => {
+      const vertical = tempVideo.videoHeight > tempVideo.videoWidth;
+      const metaDur = Number.isFinite(tempVideo.duration) ? tempVideo.duration : 0;
+      disposeTempVideo();
+      if (uploadModeRef.current === 'short') {
+        setIsShort(true);
+      } else if (vertical && (metaDur <= 0 || metaDur <= MAX_CLIP_DURATION_SECONDS)) {
+        setIsShort(true);
+        setUploadMode('short');
+      }
+      if (metaDur > 0) {
+        applyDetectedDuration(metaDur);
+      } else {
+        getVideoFileDuration(file)
+          .then(applyDetectedDuration)
+          .catch(() => {});
+      }
+    };
+    tempVideo.onerror = () => {
+      disposeTempVideo();
+      getVideoFileDuration(file)
+        .then(applyDetectedDuration)
+        .catch(() => {});
+    };
+    tempVideo.src = localBlobUrl;
+
     // Auto-capture real frame from video for thumbnail preview locally
     if (!selectedThumbFile && !thumbnailUrl) {
-      captureFrameFromVideoFile(file, 1.5).then((captured) => {
+      captureFrameFromVideoFile(file, 0.5).then((captured) => {
         if (captured) {
-          setThumbnailPreviewUrl(captured.dataUrl);
-          setCapturedThumbBlob(captured.blob);
+          setThumbnailPreviewUrl((prev) => prev || captured.dataUrl);
+          setCapturedThumbBlob((prev) => prev || captured.blob);
           setIsAutoCapturedThumb(true);
         }
       }).catch(console.error);
@@ -938,29 +1020,74 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
       let finalThumbnailUrl = thumbnailUrl;
       let publishedVideo: Video | null = null;
 
-      // 1. Upload Video File if newly selected
+      // 1. Upload Video File if newly selected (auto-trim Clips > 3:00 first)
       if (selectedVideoFile) {
         hasNewVideoUpload = true;
-        setUploadProgress(1);
-        setUploadStageText(isHindi ? 'वीडियो अपलोड हो रहा है... 1%' : 'Uploading video... 1%');
-        const uploadRes = await videoService.uploadVideo(selectedVideoFile, (progress) => {
-          setUploadProgress((prev) => {
-            const next = Math.max(prev, Math.min(100, progress));
-            setUploadStageText(
-              next >= 100
-                ? (isHindi ? 'वीडियो प्रोसेस हो रहा है...' : 'Processing video...')
-                : (isHindi ? `वीडियो अपलोड हो रहा है... ${next}%` : `Uploading video... ${next}%`)
-            );
-            return next;
+        let fileToUpload: File = selectedVideoFile;
+        let needsTrimFallback = false;
+        const needsClipTrim =
+          isShort &&
+          sourceDuration > MAX_CLIP_DURATION_SECONDS + 0.5;
+        const trimStartSec = needsClipTrim ? Math.max(0, clipTrimStart) : 0;
+        const trimEndSec = needsClipTrim
+          ? Math.min(sourceDuration, Math.max(trimStartSec + 1, clipTrimEnd))
+          : sourceDuration;
+
+        if (needsClipTrim) {
+          setUploadProgress(1);
+          setUploadStageText(isHindi ? 'क्लिप को 3:00 मिनट तक ट्रिम किया जा रहा है...' : 'Trimming Clip to 3:00 max...');
+          const trimRes = await trimClipFileFast({
+            file: selectedVideoFile,
+            startSec: trimStartSec,
+            endSec: trimEndSec,
+            sourceDuration,
+            onProgress: (pct) => {
+              setUploadProgress((prev) => Math.max(prev, Math.min(35, Math.round(pct * 0.35))));
+            },
           });
-        });
+          fileToUpload = trimRes.file;
+          finalFileSizeBytes = trimRes.file.size;
+          needsTrimFallback = !trimRes.trimmed;
+        }
+
+        const progressOffset = needsClipTrim ? 35 : 0;
+        const progressSpan = needsClipTrim ? 65 : 100;
+        setUploadProgress((prev) => Math.max(prev, Math.max(1, progressOffset)));
+        setUploadStageText(isHindi ? `वीडियो अपलोड हो रहा है... ${Math.max(1, progressOffset)}%` : `Uploading video... ${Math.max(1, progressOffset)}%`);
+        const uploadRes = await videoService.uploadVideo(
+          fileToUpload,
+          (progress) => {
+            const mapped = progressOffset + Math.round((progress / 100) * progressSpan);
+            setUploadProgress((prev) => {
+              const next = Math.max(prev, Math.min(100, mapped));
+              setUploadStageText(
+                next >= 100
+                  ? (isHindi ? 'वीडियो प्रोसेस हो रहा है...' : 'Processing video...')
+                  : (isHindi ? `वीडियो अपलोड हो रहा है... ${next}%` : `Uploading video... ${next}%`)
+              );
+              return next;
+            });
+          },
+          isShort ? { allowMultiPart: false } : undefined
+        );
         finalVideoUrl = uploadRes.videoUrl;
-        if (Array.isArray(uploadRes.videoParts) && uploadRes.videoParts.length > 1) {
+        if (needsTrimFallback) {
+          finalVideoUrl = applyCloudinaryTrimTransform(finalVideoUrl, trimStartSec, trimEndSec);
+        }
+        if (!isShort && Array.isArray(uploadRes.videoParts) && uploadRes.videoParts.length > 1) {
           finalVideoParts = uploadRes.videoParts;
           finalVideoPartDurations = uploadRes.videoPartDurations;
         }
-        if (typeof uploadRes.duration === 'number' && Number.isFinite(uploadRes.duration) && uploadRes.duration > 0) {
+        if (needsClipTrim) {
+          finalDuration = Math.min(
+            MAX_CLIP_DURATION_SECONDS,
+            Math.max(1, Math.round(trimEndSec - trimStartSec))
+          );
+        } else if (typeof uploadRes.duration === 'number' && Number.isFinite(uploadRes.duration) && uploadRes.duration > 0) {
           finalDuration = Math.round(uploadRes.duration);
+        }
+        if (isShort && finalDuration > 0) {
+          finalDuration = Math.min(MAX_CLIP_DURATION_SECONDS, finalDuration);
         }
         if (typeof uploadRes.bytes === 'number' && Number.isFinite(uploadRes.bytes) && uploadRes.bytes > 0) {
           finalFileSizeBytes = Math.round(uploadRes.bytes);
@@ -1169,6 +1296,9 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
     setUploadProgress(0);
     setUploadStageText('');
     setPublishError(null);
+    setSourceDuration(0);
+    setClipTrimStart(0);
+    setClipTrimEnd(MAX_CLIP_DURATION_SECONDS);
   };
 
   // Auto-open upload modal when navigating from header/homepage upload buttons or sound usage
@@ -2917,8 +3047,11 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                       <div className="space-y-4">
                         <div className="relative rounded-3xl overflow-hidden border-2 border-blue-500/40 bg-black max-w-xl mx-auto shadow-2xl flex items-center justify-center group" style={{ aspectRatio: isShort ? '9/16' : '16/9', maxHeight: isShort ? '360px' : '300px' }}>
                           <video 
+                            ref={modalPreviewVideoRef}
                             src={videoPreviewUrl} 
                             className="w-full h-full object-contain" 
+                            preload="auto"
+                            autoPlay
                             controls
                             muted
                             playsInline
@@ -2935,6 +3068,42 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                             </button>
                           )}
                         </div>
+
+                        {isShort && sourceDuration > MAX_CLIP_DURATION_SECONDS + 0.5 && (
+                          <div className="max-w-xl mx-auto p-4 bg-amber-50/90 dark:bg-amber-950/30 rounded-2xl border border-amber-200 dark:border-amber-800/60 space-y-2">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <p className="text-xs font-black text-amber-900 dark:text-amber-200">
+                                {isHindi
+                                  ? `क्लिप अधिकतम 3:00 तक ट्रिम होगी (${formatDuration(Math.round(sourceDuration))} से)`
+                                  : `Clip auto-trimmed to 3:00 max (from ${formatDuration(Math.round(sourceDuration))})`}
+                              </p>
+                              <span className="text-xs font-mono font-bold text-amber-800 dark:text-amber-300 tabular-nums">
+                                {formatDuration(Math.round(clipTrimStart))} – {formatDuration(Math.round(clipTrimEnd))}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={Math.max(0, Math.floor(sourceDuration - MAX_CLIP_DURATION_SECONDS))}
+                              step={1}
+                              value={Math.round(clipTrimStart)}
+                              onChange={(e) => {
+                                const nextStart = Math.max(0, parseInt(e.target.value, 10) || 0);
+                                const nextEnd = Math.min(sourceDuration, nextStart + MAX_CLIP_DURATION_SECONDS);
+                                setClipTrimStart(nextStart);
+                                setClipTrimEnd(nextEnd);
+                                setDuration(Math.max(1, Math.round(nextEnd - nextStart)));
+                                if (modalPreviewVideoRef.current) modalPreviewVideoRef.current.currentTime = nextStart;
+                              }}
+                              className="w-full accent-amber-600 cursor-pointer"
+                            />
+                            <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90 font-medium">
+                              {isHindi
+                                ? '3:00 के बाद का बाकी वीडियो अपने-आप हटा दिया जाएगा।'
+                                : 'Remaining footage outside this 3:00 window will be discarded on publish.'}
+                            </p>
+                          </div>
+                        )}
 
                         {/* File Details Summary Card */}
                         <div className="max-w-xl mx-auto p-4 bg-slate-50 dark:bg-slate-900/80 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between flex-wrap gap-2">
@@ -3726,42 +3895,57 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
 
       {/* MOBILE BOTTOM NAVIGATION */}
       {!isAdminInspect && (
-        <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex items-center justify-around">
-          {[
-            { id: 'dashboard', label: isHindi ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard },
-            { id: 'content', label: isHindi ? 'कंटेंट' : 'Content', icon: Play, badge: videos.length },
-            { id: 'analytics', label: isHindi ? 'एनालिटिक्स' : 'Analytics', icon: BarChart3 },
-            { id: 'comments', label: isHindi ? 'कमेंट्स' : 'Comments', icon: MessageSquare, badge: studioComments.filter(c => !c.parentCommentId).length },
-            ...(isUserMonetized ? [{ id: 'earn', label: isHindi ? 'कमाई' : 'Earn', icon: DollarSign }] : []),
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => {
-                  setActiveTab(tab.id as any);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`flex-1 py-1 px-1 flex flex-col items-center justify-center gap-0.5 rounded-lg transition-colors cursor-pointer relative ${
-                  isActive
-                    ? 'text-[#065fd4] dark:text-blue-400 font-semibold'
-                    : 'text-slate-500 dark:text-slate-400 font-medium hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <div className="relative">
-                  <Icon className={`w-5 h-5 ${isActive && tab.id === 'content' ? 'fill-current' : ''}`} />
-                  {typeof tab.badge === 'number' && tab.badge > 0 && (
-                    <span className="absolute -top-1 -right-2 px-1 bg-[#065fd4] text-white text-[9px] font-semibold rounded-full min-w-[14px] text-center tabular-nums">
-                      {tab.badge > 99 ? '99+' : tab.badge}
-                    </span>
+        <nav
+          aria-label={isHindi ? 'स्टूडियो नेविगेशन' : 'Studio navigation'}
+          className="md:hidden fixed bottom-0 left-0 right-0 pb-safe z-40 select-none bg-white/95 dark:bg-[#0f0f0f]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-white/[0.08]"
+        >
+          <div className="mx-auto flex h-[56px] w-full max-w-xl items-stretch">
+            {[
+              { id: 'dashboard', label: isHindi ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard },
+              { id: 'content', label: isHindi ? 'कंटेंट' : 'Content', icon: Play, badge: videos.length },
+              { id: 'analytics', label: isHindi ? 'एनालिटिक्स' : 'Analytics', icon: BarChart3 },
+              { id: 'comments', label: isHindi ? 'कमेंट्स' : 'Comments', icon: MessageSquare, badge: studioComments.filter(c => !c.parentCommentId).length },
+              ...(isUserMonetized ? [{ id: 'earn', label: isHindi ? 'कमाई' : 'Earn', icon: DollarSign }] : []),
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  type="button"
+                  key={tab.id}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => {
+                    setActiveTab(tab.id as any);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`relative flex-1 min-w-0 h-full px-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-150 active:scale-[0.95] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${
+                    isActive
+                      ? 'text-blue-600 dark:text-white'
+                      : 'text-slate-500 dark:text-[#9ca3af] hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-0 left-1/2 -translate-x-1/2 w-5 h-[2.5px] rounded-b-full bg-blue-600 dark:bg-white"
+                    />
                   )}
-                </div>
-                <span className="text-[10px] leading-tight truncate">{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
+                  <span className="relative h-6 w-6 flex items-center justify-center">
+                    <Icon className="w-[20px] h-[20px]" strokeWidth={isActive ? 2.35 : 1.85} />
+                    {typeof tab.badge === 'number' && tab.badge > 0 && (
+                      <span className="absolute -top-0.5 -right-2 px-1 bg-blue-600 text-white text-[9px] font-bold rounded-full min-w-[14px] h-[14px] flex items-center justify-center tabular-nums leading-none">
+                        {tab.badge > 99 ? '99+' : tab.badge}
+                      </span>
+                    )}
+                  </span>
+                  <span className={`text-[10.5px] leading-none truncate max-w-full ${isActive ? 'font-bold' : 'font-medium'}`}>
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
       )}
 
     </div>
