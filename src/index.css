@@ -1317,50 +1317,110 @@ html.dark .si-shorts-studio button.si-studio-btn-accent :is(span, svg) {
 }
 
 /* ============================================
-   DARK OVERLAY SURFACE LOCK
-   (Video player settings sheet/popover & studio modals
-   stay crisp & high-contrast even when app is in light mode)
+   HIGH-CONTRAST COMMENTS SORT CHIPS
+   (Immune to global light-mode [class*="bg-white"] rules)
    ============================================ */
-html.light .si-dark-surface input,
-html.light .si-dark-surface textarea,
-html.light .si-dark-surface select,
-html:not(.dark) .si-dark-surface input,
-html:not(.dark) .si-dark-surface textarea,
-html:not(.dark) .si-dark-surface select {
-  color: #f8fafc !important;
-  -webkit-text-fill-color: #f8fafc !important;
+html:not(.dark) button.si-comment-sort-active {
+  background-color: #0f0f0f !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  border-color: #0f0f0f !important;
 }
-
-html.light .si-dark-surface input::placeholder,
-html.light .si-dark-surface textarea::placeholder,
-html:not(.dark) .si-dark-surface input::placeholder,
-html:not(.dark) .si-dark-surface textarea::placeholder {
-  color: #94a3b8 !important;
-  -webkit-text-fill-color: #94a3b8 !important;
+html:not(.dark) button.si-comment-sort-active:hover {
+  background-color: #272727 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
 }
-
-html:not(.dark) .si-dark-surface :is(button, a, [role="button"], [role="switch"], [role="menuitem"]),
-html:not(.dark) .si-dark-surface .text-white {
-  -webkit-text-fill-color: currentColor !important;
+html.dark button.si-comment-sort-active {
+  background-color: #ffffff !important;
+  color: #0f0f0f !important;
+  -webkit-text-fill-color: #0f0f0f !important;
+  border-color: #ffffff !important;
 }
-
-html:not(.dark) .si-dark-surface :is(button, [role="switch"], [role="menuitem"]):not(.si-studio-btn-accent):not(.si-studio-btn-primary):not(.si-studio-btn-light):hover {
-  background-color: rgba(255, 255, 255, 0.08) !important;
-  border-color: rgba(255, 255, 255, 0.14) !important;
+html.dark button.si-comment-sort-active:hover {
+  background-color: #e5e5e5 !important;
+  color: #0f0f0f !important;
+  -webkit-text-fill-color: #0f0f0f !important;
+}
+html:not(.dark) button.si-comment-sort-inactive {
+  background-color: #f2f2f2 !important;
+  color: #0f0f0f !important;
+  -webkit-text-fill-color: #0f0f0f !important;
+}
+html:not(.dark) button.si-comment-sort-inactive:hover {
+  background-color: #e5e5e5 !important;
+  color: #0f0f0f !important;
+}
+html.dark button.si-comment-sort-inactive {
+  background-color: #272727 !important;
+  color: #f1f1f1 !important;
+  -webkit-text-fill-color: #f1f1f1 !important;
+}
+html.dark button.si-comment-sort-inactive:hover {
+  background-color: #3f3f3f !important;
   color: #ffffff !important;
 }
 
-html:not(.dark) .si-dark-surface :is(button, [role="switch"], [role="menuitem"]):not(.si-studio-btn-accent):not(.si-studio-btn-primary):not(.si-studio-btn-light):hover :is(span, svg, i) {
+/* ============================================
+   THEME-AWARE SOUND LIBRARY BUTTONS
+   (Follow Light / Dark appearance cleanly)
+   ============================================ */
+html:not(.dark) button.si-music-chip-active,
+html.dark button.si-music-chip-active {
+  background-color: #e11d48 !important;
+  border-color: #e11d48 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+html:not(.dark) button.si-music-btn-use {
+  background-color: #0f172a !important;
+  border-color: #0f172a !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+html:not(.dark) button.si-music-btn-use:hover {
+  background-color: #1e293b !important;
+  color: #ffffff !important;
+}
+html.dark button.si-music-btn-use {
+  background-color: #f8fafc !important;
+  border-color: #f8fafc !important;
+  color: #0f172a !important;
+  -webkit-text-fill-color: #0f172a !important;
+}
+html.dark button.si-music-btn-use:hover {
+  background-color: #e2e8f0 !important;
+  color: #0f172a !important;
+}
+html:not(.dark) button.si-music-btn-selected,
+html.dark button.si-music-btn-selected {
+  background-color: #e11d48 !important;
+  border-color: #e11d48 !important;
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
+/* ============================================
+   THEME-AWARE PLAYER SETTINGS MENU HOVERS
+   (Neutral slate hover in Light mode, dark hover in Dark mode)
+   ============================================ */
+html:not(.dark) .si-theme-menu :is(button, [role="switch"], [role="menuitem"]):not(.si-danger-row):hover {
+  background-color: #f1f5f9 !important;
+  border-color: transparent !important;
+  color: #0f172a !important;
+}
+html:not(.dark) .si-theme-menu :is(button, [role="switch"], [role="menuitem"]):not(.si-danger-row):hover :is(span, svg) {
   color: inherit !important;
   -webkit-text-fill-color: currentColor !important;
 }
-
-html:not(.dark) .si-dark-surface button.si-danger-row:hover {
+html:not(.dark) .si-theme-menu button.si-danger-row:hover {
+  background-color: #fff1f2 !important;
+  border-color: transparent !important;
+  color: #e11d48 !important;
+}
+html.dark .si-theme-menu button.si-danger-row:hover {
   background-color: rgba(244, 63, 94, 0.14) !important;
   border-color: transparent !important;
   color: #fda4af !important;
 }
-
-
-
 

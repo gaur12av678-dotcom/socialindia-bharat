@@ -345,7 +345,9 @@ const ShortVideoMedia = React.memo(React.forwardRef<ShortVideoMediaHandle, {
   useEffect(() => {
     isMountedRef.current = true;
     const onStopEvent = (e: Event) => {
-      const unload = (e as CustomEvent<StopAllMediaDetail>).detail?.unload !== false;
+      const detail = (e as CustomEvent<StopAllMediaDetail>).detail;
+      if (detail?.skipOrigin === 'shorts-mount') return;
+      const unload = detail?.unload !== false;
       stopShortMedia(unload);
     };
     const onUnloadStop = () => {
@@ -1304,7 +1306,11 @@ export const Shorts: React.FC = () => {
   const optionsButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    stopAllMediaPlayback({ unload: true });
+    stopAllMediaPlayback({
+      unload: true,
+      excludeContainer: playerStageRef.current,
+      skipOrigin: 'shorts-mount',
+    });
     return () => {
       stopAllMediaPlayback({ unload: true });
       if (swipeAnimTimerRef.current) window.clearTimeout(swipeAnimTimerRef.current);
@@ -1727,7 +1733,10 @@ export const Shorts: React.FC = () => {
           const next = dedupeList(ranked.slice(0, 8));
           shortsRef.current = next;
           setShorts(next);
-          if (!userNavigatedRef.current) setCurrentIndex(0);
+          if (!userNavigatedRef.current) {
+            setCurrentIndex(0);
+            if (!isDocumentBackgrounded()) setIsPlaying(true);
+          }
         }
       } else {
         const offlineShortMap = await getOfflineShortMap();
@@ -1833,7 +1842,9 @@ export const Shorts: React.FC = () => {
 
   useEffect(() => {
     const onStopEvent = (e: Event) => {
-      const unload = (e as CustomEvent<StopAllMediaDetail>).detail?.unload !== false;
+      const detail = (e as CustomEvent<StopAllMediaDetail>).detail;
+      if (detail?.skipOrigin === 'shorts-mount') return;
+      const unload = detail?.unload !== false;
       stopAllClipMediaImmediately(unload);
       setIsPlaying(false);
     };

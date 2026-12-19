@@ -102,6 +102,7 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
   const { isHindi } = useTranslation();
   const videoRef = useRef<HTMLVideoElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const youtubeHostRef = useRef<HTMLDivElement>(null);
   const driveIframeRef = useRef<HTMLIFrameElement>(null);
   const playerRef = useRef<HTMLDivElement>(null);
   const visibilityRatioRef = useRef(0);
@@ -145,10 +146,20 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
         : getOptimizedVideoStreamUrl(activeRawSrc, { isShort: isClip })
       : parsedMedia.embedUrl;
 
-  const sendYouTubeCommand = (func: 'playVideo' | 'pauseVideo' | 'mute' | 'unMute') => {
+  const applyVideoAudioState = (video: HTMLVideoElement | null, shouldMute: boolean) => {
+    if (!video) return;
+    video.muted = shouldMute;
+    video.defaultMuted = shouldMute;
+    video.volume = shouldMute ? 0 : 1;
+  };
+
+  const sendYouTubeCommand = (
+    func: 'playVideo' | 'pauseVideo' | 'mute' | 'unMute' | 'setVolume',
+    args: Array<string | number> = []
+  ) => {
     try {
       iframeRef.current?.contentWindow?.postMessage(
-        JSON.stringify({ event: 'command', func, args: [] }),
+        JSON.stringify({ event: 'command', func, args }),
         '*'
       );
     } catch {
@@ -176,12 +187,18 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
     stoppedGloballyRef.current = false;
     claimMediaPlaybackSession(playbackOwnerRef.current, {
       video: videoRef.current,
+      ytHost: youtubeHostRef.current,
       driveIframe: driveIframeRef.current,
       extraElements: [],
     });
 
     if (mediaTypeRef.current === 'youtube') {
-      sendYouTubeCommand(globalExploreMuted ? 'mute' : 'unMute');
+      if (globalExploreMuted) {
+        sendYouTubeCommand('mute');
+      } else {
+        sendYouTubeCommand('unMute');
+        sendYouTubeCommand('setVolume', [100]);
+      }
       sendYouTubeCommand('playVideo');
       if (isMountedRef.current) {
         setMuted(globalExploreMuted);
@@ -194,7 +211,7 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
     if (!video || !isMountedRef.current) return;
 
     autoplayFallbackMutedRef.current = false;
-    video.muted = globalExploreMuted;
+    applyVideoAudioState(video, globalExploreMuted);
     setMuted(globalExploreMuted);
 
     try {
@@ -203,6 +220,9 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
         video.pause();
         return;
       }
+      if (!globalExploreMuted && !autoplayFallbackMutedRef.current) {
+        applyVideoAudioState(video, false);
+      }
       setPlaying(true);
     } catch (error) {
       if (!isMountedRef.current || stoppedGloballyRef.current) return;
@@ -210,12 +230,12 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
       if (!globalExploreMuted && errName === 'NotAllowedError') {
         try {
           autoplayFallbackMutedRef.current = true;
-          video.muted = true;
+          applyVideoAudioState(video, true);
           setMuted(true);
           await video.play();
           if (!isMountedRef.current || stoppedGloballyRef.current) {
             video.pause();
-            video.muted = true;
+            applyVideoAudioState(video, true);
             return;
           }
           setPlaying(true);
@@ -241,9 +261,14 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
       autoplayFallbackMutedRef.current = false;
       setMuted(nextMuted);
       if (mediaTypeRef.current === 'youtube') {
-        sendYouTubeCommand(nextMuted ? 'mute' : 'unMute');
+        if (nextMuted) {
+          sendYouTubeCommand('mute');
+        } else {
+          sendYouTubeCommand('unMute');
+          sendYouTubeCommand('setVolume', [100]);
+        }
       } else if (videoRef.current) {
-        videoRef.current.muted = nextMuted;
+        applyVideoAudioState(videoRef.current, nextMuted);
       }
     };
 
@@ -269,8 +294,9 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
         setMuted(false);
         if (mediaTypeRef.current === 'youtube') {
           sendYouTubeCommand('unMute');
+          sendYouTubeCommand('setVolume', [100]);
         } else if (videoRef.current) {
-          videoRef.current.muted = false;
+          applyVideoAudioState(videoRef.current, false);
         }
       }
     };
@@ -464,6 +490,18 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
     e.stopPropagation();
     if (e.type === 'pointerdown') return;
     const nextMuted = !muted;
+    autoplayFallbackMutedRef.current = false;
+    setMuted(nextMuted);
+    if (mediaTypeRef.current === 'youtube') {
+      if (nextMuted) {
+        sendYouTubeCommand('mute');
+      } else {
+        sendYouTubeCommand('unMute');
+        sendYouTubeCommand('setVolume', [100]);
+      }
+    } else if (videoRef.current) {
+      applyVideoAudioState(videoRef.current, nextMuted);
+    }
     broadcastExploreMute(nextMuted);
   };
 
@@ -481,7 +519,10 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
       className="relative mb-3 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-black select-none cursor-pointer"
     >
       {parsedMedia.type === 'youtube' && youtubeFeedEmbedUrl ? (
-        <div className={`relative w-full ${isClip ? 'aspect-[9/16] max-h-[min(78vh,680px)] mx-auto' : 'aspect-video'}`}>
+        <div
+          ref={youtubeHostRef}
+          className={`relative w-full ${isClip ? 'aspect-[9/16] max-h-[min(78vh,680px)] mx-auto' : 'aspect-video'}`}
+        >
           <iframe
             ref={iframeRef}
             src={youtubeFeedEmbedUrl}
@@ -489,14 +530,25 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
             allow="autoplay; encrypted-media; picture-in-picture"
             onLoad={() => {
               if (!isMountedRef.current || stoppedGloballyRef.current || document.hidden) return;
-              sendYouTubeCommand(globalExploreMuted ? 'mute' : 'unMute');
+              if (globalExploreMuted) {
+                sendYouTubeCommand('mute');
+              } else {
+                sendYouTubeCommand('unMute');
+                sendYouTubeCommand('setVolume', [100]);
+              }
               if (
                 visibilityRatioRef.current >= 0.55 &&
                 !userPausedRef.current &&
                 (activeExplorePlayerId === null || activeExplorePlayerId === playerIdRef.current)
               ) {
-                claimMediaPlaybackSession(playbackOwnerRef.current);
+                claimMediaPlaybackSession(playbackOwnerRef.current, {
+                  ytHost: youtubeHostRef.current,
+                });
                 pauseAllExplorePlayersExcept(playerIdRef.current);
+                if (!globalExploreMuted) {
+                  sendYouTubeCommand('unMute');
+                  sendYouTubeCommand('setVolume', [100]);
+                }
                 sendYouTubeCommand('playVideo');
                 setPlaying(true);
               }
@@ -529,9 +581,17 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
           onWaiting={() => setIsBuffering(true)}
           onCanPlay={() => setIsBuffering(false)}
           onLoadedData={() => setIsBuffering(false)}
-          onPlaying={() => setIsBuffering(false)}
-          onPlay={() => {
+          onPlaying={(event) => {
+            setIsBuffering(false);
+            if (!globalExploreMuted && !autoplayFallbackMutedRef.current) {
+              applyVideoAudioState(event.currentTarget, false);
+            }
+          }}
+          onPlay={(event) => {
             setPlaying(true);
+            if (!globalExploreMuted && !autoplayFallbackMutedRef.current) {
+              applyVideoAudioState(event.currentTarget, false);
+            }
             pauseAllExplorePlayersExcept(playerIdRef.current);
           }}
           onPause={() => {

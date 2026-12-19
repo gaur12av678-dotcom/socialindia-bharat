@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Info,
@@ -17,7 +18,19 @@ import {
 } from 'lucide-react';
 import { Comment, User, Video } from '../types';
 import { UserAvatar } from './UserAvatar';
-import { formatTimeAgo, formatViews } from '../utils/videoUtils';
+import { formatTimeAgo } from '../utils/videoUtils';
+
+const formatCompactCount = (count?: number): string => {
+  const safe = Number(count || 0);
+  if (!Number.isFinite(safe) || safe <= 0) return '0';
+  if (safe >= 1_000_000) {
+    return `${(safe / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  }
+  if (safe >= 1_000) {
+    return `${(safe / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  }
+  return String(Math.round(safe));
+};
 
 export type CommentSortMode = 'top' | 'newest';
 
@@ -377,8 +390,8 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
         onClick={() => setSortMode('top')}
         className={`min-h-[34px] px-3.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
           sortMode === 'top'
-            ? 'bg-[#0f0f0f] text-white dark:bg-white dark:text-[#0f0f0f]'
-            : 'bg-[#f2f2f2] text-[#0f0f0f] hover:bg-[#e5e5e5] dark:bg-[#272727] dark:text-[#f1f1f1] dark:hover:bg-[#3f3f3f]'
+            ? 'si-comment-sort-active'
+            : 'si-comment-sort-inactive'
         }`}
       >
         {isHindi ? 'टॉप' : 'Top'}
@@ -388,8 +401,8 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
         onClick={() => setSortMode('newest')}
         className={`min-h-[34px] px-3.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
           sortMode === 'newest'
-            ? 'bg-[#0f0f0f] text-white dark:bg-white dark:text-[#0f0f0f]'
-            : 'bg-[#f2f2f2] text-[#0f0f0f] hover:bg-[#e5e5e5] dark:bg-[#272727] dark:text-[#f1f1f1] dark:hover:bg-[#3f3f3f]'
+            ? 'si-comment-sort-active'
+            : 'si-comment-sort-inactive'
         }`}
       >
         {isHindi ? 'नए' : 'Newest'}
@@ -561,7 +574,7 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
                           <ThumbsUp className={`w-[16px] h-[16px] ${isLiked ? 'fill-current' : ''}`} strokeWidth={1.8} />
                           {(comm.likesCount || 0) > 0 && (
                             <span className="text-[12px] font-normal tabular-nums text-[#606060] dark:text-[#aaaaaa]">
-                              {formatViews(comm.likesCount)}
+                              {formatCompactCount(comm.likesCount)}
                             </span>
                           )}
                         </button>
@@ -763,7 +776,7 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
                                       <ThumbsUp className={`w-3.5 h-3.5 ${replyLiked ? 'fill-current' : ''}`} strokeWidth={1.8} />
                                       {(reply.likesCount || 0) > 0 && (
                                         <span className="text-[11px] tabular-nums text-[#606060] dark:text-[#aaaaaa]">
-                                          {formatViews(reply.likesCount)}
+                                          {formatCompactCount(reply.likesCount)}
                                         </span>
                                       )}
                                     </button>
@@ -824,20 +837,31 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
     );
   };
 
+  useEffect(() => {
+    if (!isSheet || !isOpen || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isSheet, isOpen]);
+
+  const totalCommentsCount = Math.max(Number(video.commentsCount || 0), comments.length);
+
   // ========================================================
   // MODE 1: MOBILE YOUTUBE-STYLE BOTTOM SHEET (BELOW PLAYER)
   // ========================================================
   if (isSheet) {
-    if (!isOpen) return null;
+    if (!isOpen || typeof document === 'undefined') return null;
 
     const clampedTop = Math.max(180, Math.min(topOffsetPx, Math.round(window.innerHeight * 0.48)));
 
-    return (
+    return createPortal(
       <div
-        className="md:hidden fixed inset-x-0 bottom-0 z-50 flex flex-col bg-white dark:bg-[#0f0f0f] text-[#0f0f0f] dark:text-[#f1f1f1] shadow-[0_-8px_32px_rgba(0,0,0,0.45)] border-t border-black/10 dark:border-white/10"
+        className="md:hidden fixed inset-x-0 bottom-0 z-[130] flex flex-col bg-white dark:bg-[#0f0f0f] text-[#0f0f0f] dark:text-[#f1f1f1] shadow-[0_-8px_32px_rgba(0,0,0,0.28)] dark:shadow-[0_-8px_32px_rgba(0,0,0,0.65)] border-t border-black/10 dark:border-white/10"
         style={{
           top: `${clampedTop}px`,
-          transform: `translateY(${dragOffsetY}px)`,
+          transform: dragOffsetY > 0 ? `translateY(${dragOffsetY}px)` : undefined,
           transition: isDragging ? 'none' : 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
           paddingBottom: viewportBottomInset > 0 ? `${viewportBottomInset}px` : undefined,
         }}
@@ -851,22 +875,24 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
           onPointerMove={handleHeaderPointerMove}
           onPointerUp={handleHeaderPointerUp}
           onPointerCancel={handleHeaderPointerUp}
-          className="shrink-0 px-4 pt-2 pb-3 border-b border-black/[0.08] dark:border-white/[0.08] space-y-3 select-none touch-none"
+          className="shrink-0 px-4 pt-2 pb-3 border-b border-black/[0.08] dark:border-white/[0.08] space-y-3 select-none touch-none bg-white dark:bg-[#0f0f0f]"
         >
           {/* Centered Grab Handle */}
           <div className="flex justify-center">
             <div className="w-10 h-1 rounded-full bg-black/20 dark:bg-white/25" />
           </div>
 
-          {/* Header Row: Comments + (i) + X */}
+          {/* Header Row: Comments + count + (i) + X */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-baseline gap-2 min-w-0">
               <h3 className="text-[20px] font-bold tracking-tight text-[#0f0f0f] dark:text-white leading-none">
                 {isHindi ? 'कमेंट्स' : 'Comments'}
               </h3>
-              <span className="text-[13px] font-normal text-[#606060] dark:text-[#aaaaaa] tabular-nums">
-                {formatViews(video.commentsCount)}
-              </span>
+              {totalCommentsCount > 0 && (
+                <span className="text-[14px] font-normal text-[#606060] dark:text-[#aaaaaa] tabular-nums">
+                  {formatCompactCount(totalCommentsCount)}
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-0.5 shrink-0">
@@ -902,7 +928,7 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
         </div>
 
         {/* Scrollable Comments List */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-1">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-1 bg-white dark:bg-[#0f0f0f]">
           {renderThreadBody()}
         </div>
 
@@ -936,7 +962,14 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
+                <UserAvatar
+                  uid={currentUserUid}
+                  fallbackPhotoURL={currentUserProfile?.photoURL}
+                  fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username || 'You'}
+                  size="sm"
+                  className="w-8 h-8 shrink-0 text-xs"
+                />
                 <input
                   ref={bottomInputRef}
                   type="text"
@@ -969,7 +1002,8 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
             </form>
           )}
         </div>
-      </div>
+      </div>,
+      document.body
     );
   }
 
@@ -982,7 +1016,7 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4">
           <h3 className="text-[19px] font-bold tracking-tight text-[#0f0f0f] dark:text-white tabular-nums">
-            {formatViews(video.commentsCount)} {isHindi ? 'कमेंट्स' : video.commentsCount === 1 ? 'Comment' : 'Comments'}
+            {formatCompactCount(totalCommentsCount)} {isHindi ? 'कमेंट्स' : totalCommentsCount === 1 ? 'Comment' : 'Comments'}
           </h3>
           {renderSortRow()}
         </div>

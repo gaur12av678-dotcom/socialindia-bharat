@@ -579,6 +579,7 @@ export const STOP_ALL_MEDIA_EVENT = 'socialindia:stop-all-media';
 
 export interface StopAllMediaDetail {
   unload?: boolean;
+  skipOrigin?: string;
 }
 
 const managedAudioInstances = new Set<HTMLMediaElement>();
@@ -807,29 +808,44 @@ export function isMediaPlaybackOwner(ownerToken: symbol): boolean {
   return activePlaybackOwnerToken === ownerToken;
 }
 
-export function stopAllMediaPlayback(options?: { unload?: boolean }): void {
+export function stopAllMediaPlayback(options?: {
+  unload?: boolean;
+  excludeContainer?: HTMLElement | null;
+  skipOrigin?: string;
+}): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
   const unload = options?.unload !== false;
-  activePlaybackOwnerToken = null;
+  const excludeContainer = options?.excludeContainer || null;
+  const skipOrigin = options?.skipOrigin;
+
+  if (!skipOrigin) {
+    activePlaybackOwnerToken = null;
+  }
 
   try {
-    window.dispatchEvent(new CustomEvent<StopAllMediaDetail>(STOP_ALL_MEDIA_EVENT, { detail: { unload } }));
+    window.dispatchEvent(
+      new CustomEvent<StopAllMediaDetail>(STOP_ALL_MEDIA_EVENT, {
+        detail: { unload, skipOrigin },
+      })
+    );
   } catch {}
 
   try {
     document.querySelectorAll('video, audio').forEach((el) => {
+      if (excludeContainer && excludeContainer.contains(el)) return;
       silenceAndPauseMediaElement(el as HTMLMediaElement, unload);
     });
   } catch {}
 
   if (managedAudioInstances.size > 0) {
     managedAudioInstances.forEach((media) => {
+      if (excludeContainer && excludeContainer.contains(media)) return;
       silenceAndPauseMediaElement(media, unload);
     });
   }
 
-  stopEmbeddedPlayerIframes(unload);
+  stopEmbeddedPlayerIframes(unload, excludeContainer ? { ytHost: excludeContainer } : undefined);
 
   try {
     if ('mediaSession' in navigator && navigator.mediaSession) {

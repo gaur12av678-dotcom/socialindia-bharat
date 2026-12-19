@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   RotateCcw,
@@ -3760,9 +3761,9 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
       {/* ======================================================== */}
       {/* MODAL: MUSIC & SOUND TRACK SELECTOR                      */}
       {/* ======================================================== */}
-      {soundModalOpen && (
+      {soundModalOpen && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-60 si-shorts-studio si-dark-surface bg-black/75 backdrop-blur-[2px] text-white flex flex-col justify-end md:justify-center md:p-4"
+          className="fixed inset-0 z-[150] bg-black/50 dark:bg-black/75 backdrop-blur-[2px] flex flex-col justify-end md:justify-center md:p-4"
           onClick={() => {
             if (soundAudioRef.current) {
               soundAudioRef.current.pause();
@@ -3774,23 +3775,23 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg mx-auto bg-[#14171f] text-white rounded-t-[24px] md:rounded-2xl border border-[#2a303d] shadow-[0_-12px_40px_rgba(0,0,0,0.6)] p-4 sm:p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] md:pb-5 space-y-3.5 max-h-[82dvh] flex flex-col"
+            className="w-full max-w-lg mx-auto bg-white dark:bg-[#14171f] text-slate-900 dark:text-white rounded-t-[24px] md:rounded-2xl border border-slate-200 dark:border-[#2a303d] shadow-[0_-12px_40px_rgba(0,0,0,0.18)] dark:shadow-[0_-12px_40px_rgba(0,0,0,0.6)] p-4 sm:p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] md:pb-5 space-y-3.5 max-h-[82dvh] flex flex-col"
           >
             {/* Mobile grab handle */}
             <div className="md:hidden -mt-1.5 mb-0.5 flex justify-center shrink-0">
-              <div className="w-9 h-1 rounded-full bg-[#3a4252]" />
+              <div className="w-9 h-1 rounded-full bg-slate-300 dark:bg-[#3a4252]" />
             </div>
 
-            <div className="flex items-center justify-between pb-3 border-b border-[#252b37] shrink-0">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#252b37] shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
+                <div className="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 dark:bg-rose-500/15 dark:border-rose-500/30 dark:text-rose-400 flex items-center justify-center">
                   <Music className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-[15px] font-bold text-white leading-tight">
+                  <h4 className="text-[15px] font-bold text-slate-900 dark:text-white leading-tight">
                     {isHindi ? 'साउंड ट्रैक चुनें' : 'Sound Library'}
                   </h4>
-                  <p className="text-[11px] text-slate-400 leading-tight mt-0.5">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
                     {isHindi ? 'प्रीव्यू सुनें और अपनी क्लिप के लिए चुनें' : 'Preview and pick a track for your clip'}
                   </p>
                 </div>
@@ -3806,7 +3807,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                   setSoundModalOpen(false);
                 }}
                 aria-label={isHindi ? 'बंद करें' : 'Close'}
-                className="si-studio-btn-surface w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 dark:bg-[#1b1f29] dark:hover:bg-[#252b38] dark:border-white/15 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3819,14 +3820,14 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                 value={soundSearchQuery}
                 onChange={(e) => setSoundSearchQuery(e.target.value)}
                 placeholder={isHindi ? 'म्यूजिक, फनी मीम, वायरल बीट्स खोजें...' : 'Search tracks, artists, or moods...'}
-                className="w-full h-11 pl-10 pr-9 bg-[#1d222d] border border-[#2d3444] rounded-xl text-[13px] font-medium text-white placeholder-slate-400 focus:outline-none focus:border-rose-500 transition-colors"
+                className="w-full h-11 pl-10 pr-9 bg-slate-100 border border-slate-200 text-slate-900 placeholder:text-slate-500 dark:bg-[#1d222d] dark:border-[#2d3444] dark:text-white dark:placeholder:text-slate-400 rounded-xl text-[13px] font-medium focus:outline-none focus:border-rose-500 transition-colors"
               />
               {soundSearchQuery && (
                 <button
                   type="button"
                   onClick={() => setSoundSearchQuery('')}
                   aria-label={isHindi ? 'खोज साफ़ करें' : 'Clear search'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-slate-300 hover:text-white cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -3854,7 +3855,9 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                       setSoundSearchQuery('');
                     }}
                     className={`min-h-[34px] px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                      isActive ? 'si-studio-btn-accent' : 'si-studio-btn-surface'
+                      isActive
+                        ? 'si-music-chip-active'
+                        : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700 dark:bg-[#1b1f29] dark:hover:bg-[#252b38] dark:border-white/15 dark:text-slate-200'
                     }`}
                   >
                     {cat.label}
@@ -3889,7 +3892,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
 
                 if (loadingSounds) {
                   return (
-                    <div className="py-12 flex flex-col items-center justify-center gap-2.5 text-slate-400">
+                    <div className="py-12 flex flex-col items-center justify-center gap-2.5 text-slate-500 dark:text-slate-400">
                       <Loader2 className="w-6 h-6 animate-spin text-rose-500" />
                       <span className="text-xs font-medium">
                         {isHindi ? 'साउंड लोड हो रहे हैं...' : 'Loading sounds...'}
@@ -3900,9 +3903,9 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
 
                 if (filteredSounds.length === 0) {
                   return (
-                    <div className="py-12 flex flex-col items-center justify-center gap-2 text-center text-slate-400 px-4">
-                      <Music className="w-8 h-8 text-slate-500" />
-                      <p className="text-xs font-semibold text-slate-300">
+                    <div className="py-12 flex flex-col items-center justify-center gap-2 text-center text-slate-500 dark:text-slate-400 px-4">
+                      <Music className="w-8 h-8 text-slate-400 dark:text-slate-500" />
+                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {soundSearchQuery.trim()
                           ? (isHindi ? `"${soundSearchQuery}" से कोई साउंड नहीं मिला` : `No sounds matching "${soundSearchQuery}"`)
                           : (isHindi ? 'अभी कोई म्यूज़िक उपलब्ध नहीं है' : 'No music tracks available yet')}
@@ -3920,12 +3923,12 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                       key={sound.soundId}
                       className={`flex items-center justify-between gap-3 p-2.5 rounded-xl border transition-colors ${
                         isSelected
-                          ? 'bg-[#2a1920] border-rose-500/60'
-                          : 'bg-[#1b1f29] border-[#29303f] hover:bg-[#222734]'
+                          ? 'bg-rose-50 border-rose-300 dark:bg-[#2a1920] dark:border-rose-500/60'
+                          : 'bg-slate-50 border-slate-200 hover:bg-slate-100 dark:bg-[#1b1f29] dark:border-[#29303f] dark:hover:bg-[#222734]'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-[#262c3a]">
+                        <div className="relative w-12 h-12 rounded-lg overflow-hidden shrink-0 bg-slate-200 dark:bg-[#262c3a]">
                           <img src={sound.coverUrl} alt="" className="w-full h-full object-cover" />
                           <button
                             type="button"
@@ -3957,8 +3960,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                         </div>
 
                         <div className="min-w-0">
-                          <p className="text-[13px] font-semibold text-white truncate">{sound.title}</p>
-                          <p className="text-[11px] text-slate-400 truncate tabular-nums mt-0.5">
+                          <p className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">{sound.title}</p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums mt-0.5">
                             {sound.artist} · {sound.duration}s
                           </p>
                         </div>
@@ -3978,7 +3981,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
                           addToast(`Selected: ${sound.title}`, 'success');
                         }}
                         className={`min-h-[38px] min-w-[74px] px-3.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer shrink-0 transition-colors ${
-                          isSelected ? 'si-studio-btn-accent' : 'si-studio-btn-light'
+                          isSelected ? 'si-music-btn-selected' : 'si-music-btn-use'
                         }`}
                       >
                         {isSelected ? (isHindi ? 'चुना गया' : 'Selected') : (isHindi ? 'चुनें' : 'Use')}
@@ -3989,7 +3992,8 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
               })()}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
