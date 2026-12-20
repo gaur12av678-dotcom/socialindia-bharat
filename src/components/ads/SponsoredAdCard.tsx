@@ -78,6 +78,17 @@ export const SponsoredAdCard: React.FC<SponsoredAdCardProps> = ({
   const displayTitle = ad.headline || ad.title || socialVideo?.title || 'Promoted Content';
   const displayAuthor = ad.creatorUsername || socialVideo?.creatorDisplayName || ad.sponsorName || 'Promoter';
 
+  const openExternalAdUrl = (url?: string) => {
+    if (!url || !/^https?:\/\//i.test(url)) return;
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
   // Click on Thumbnail or Title -> Open Video directly
   const handleMediaOrTitleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -88,18 +99,21 @@ export const SponsoredAdCard: React.FC<SponsoredAdCardProps> = ({
     if (targetVidId) {
       navigate('watch', targetVidId);
     } else {
-      // Fallback to Ad Details info page if no direct video ID
-      navigate('ad-info', ad.adId);
+      openExternalAdUrl(ad.ctaUrl);
     }
   };
 
-  // Click on "Learn More" -> Open SocialIndia Ad Center Info Page
+  // Click on "Learn More" -> Open target video or advertiser link
   const handleLearnMoreClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (ad.adId) {
       adService.recordAdClick(ad.adId);
     }
-    navigate('ad-info', ad.adId);
+    if (targetVidId) {
+      navigate('watch', targetVidId);
+    } else {
+      openExternalAdUrl(ad.ctaUrl);
+    }
   };
 
   // SIDEBAR COMPACT LAYOUT (FOR WATCH PAGE)

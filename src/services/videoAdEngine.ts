@@ -134,7 +134,7 @@ const pickCampaignAd = (campaigns: AdCampaign[], skipAfterSeconds: number): Play
     headline: picked.headline || picked.title || picked.name || 'Sponsored Promotion',
     description: picked.description,
     ctaText: picked.ctaText || 'Learn More',
-    ctaUrl: picked.ctaUrl || `#/ad-info/${picked.adId}`,
+    ctaUrl: picked.ctaUrl || '',
     mediaUrl,
     mediaType: directVid ? 'video' : 'image',
     durationSeconds: Math.max(5, Math.min(30, Number(picked.duration) || 15)),

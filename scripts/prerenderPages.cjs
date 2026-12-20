@@ -86,7 +86,6 @@ const sharedNavHtml = `
       <a href="/about" style="color:#0f172a;text-decoration:none;">About</a>
       <a href="/faq" style="color:#0f172a;text-decoration:none;">FAQ</a>
       <a href="/downloads" style="color:#0f172a;text-decoration:none;">Downloads</a>
-      <a href="/gopro" style="color:#0f172a;text-decoration:none;">Go Pro</a>
     </nav>
   </header>
 `;
@@ -109,10 +108,6 @@ const sharedFooterHtml = `
         <strong style="display:block;margin-bottom:8px;color:#0f172a;">Products &amp; Growth</strong>
         <div style="display:flex;flex-direction:column;gap:6px;">
           <a href="/downloads" style="color:#2563eb;text-decoration:none;">Download App (APK &amp; PWA)</a>
-          <a href="/gopro" style="color:#2563eb;text-decoration:none;">SocialIndia Pro</a>
-          <a href="/advertising" style="color:#2563eb;text-decoration:none;">Advertising</a>
-          <a href="/adinfo" style="color:#2563eb;text-decoration:none;">Ad Transparency Center</a>
-          <a href="/developers" style="color:#2563eb;text-decoration:none;">Developer Portal</a>
         </div>
       </div>
       <div>
@@ -130,7 +125,6 @@ const sharedFooterHtml = `
         <div style="display:flex;flex-direction:column;gap:6px;">
           <a href="/privacy" style="color:#2563eb;text-decoration:none;">Privacy Policy</a>
           <a href="/terms" style="color:#2563eb;text-decoration:none;">Terms of Service</a>
-          <a href="/refund" style="color:#2563eb;text-decoration:none;">Refund Policy</a>
           <a href="/guidelines" style="color:#2563eb;text-decoration:none;">Community Guidelines</a>
         </div>
       </div>
@@ -211,7 +205,7 @@ const pages = [
         <li><strong>Regional &amp; Cultural Conversations:</strong> Discover trending topics across Indian cities, languages, entertainment, technology, and cricket.</li>
       </ul>
       <h2>Safe &amp; Welcoming Community Standards</h2>
-      <p>Every member contributes to making SocialIndia respectful and constructive. Review our <a href="/guidelines">Community Guidelines</a> or visit <a href="/trending">Trending Videos</a> and <a href="/clips">SocialIndia Clips</a>.</p>
+      <p>Every member contributes to making SocialIndia respectful and constructive. Visit <a href="/trending">Trending Videos</a> and <a href="/clips">SocialIndia Clips</a>.</p>
     `
   },
   {
@@ -307,7 +301,7 @@ const pages = [
       <h2>How do I unlock creator monetization?</h2>
       <p>Monetization unlocks when your channel reaches 500 followers and at least 1,000 views on any single video. Manage your channel in <a href="/studio">Creator Studio</a>.</p>
       <h2>Is SocialIndia free to use?</h2>
-      <p>Yes. Watching videos, exploring Clips, sharing photos and videos, and chatting with people are completely free for all users. Optional creator perks are available on <a href="/gopro">SocialIndia Pro</a>.</p>
+      <p>Yes. Watching videos, exploring Clips, sharing photos and videos, and chatting with people are completely free for all users.</p>
       <p>Need more assistance? Visit the <a href="/help">Help Center</a> or <a href="/contact">Contact Us</a>.</p>
     `
   },
@@ -330,8 +324,6 @@ const pages = [
       <ul>
         <li><strong>Common Questions:</strong> Browse answers about uploads, points, monetization, and accounts in our <a href="/faq">FAQ</a> and <a href="/help">Help Center</a>.</li>
         <li><strong>Formal Grievances &amp; Takedowns:</strong> For copyright notices, privacy requests, or safety complaints, submit the <a href="/grievance">Grievance Redressal</a> form to generate a complaint tracking ID.</li>
-        <li><strong>Brand Advertising:</strong> Promote your business or app on SocialIndia via <a href="/advertising">SocialIndia Advertising</a>.</li>
-        <li><strong>Developer &amp; Embed Inquiries:</strong> Check metadata and canonical URL guides in our <a href="/developers">Developer Portal</a>.</li>
       </ul>
     `
   },
@@ -355,73 +347,7 @@ const pages = [
         <li>Harassment, impersonation, privacy leaks, or non-consensual content reports.</li>
         <li>Account suspension appeals and monetization or payout review requests.</li>
       </ul>
-      <p>Before submitting, please review our <a href="/guidelines">Community Guidelines</a>, <a href="/privacy">Privacy Policy</a>, and <a href="/terms">Terms of Service</a>.</p>
-    `
-  },
-  {
-    path: 'advertising',
-    title: 'Advertise on SocialIndia – Brand Promotions',
-    description: 'Promote your brand with video ads, sponsored feed cards, and creator collaborations reaching audiences across India on SocialIndia.',
-    schema: {
-      '@type': 'WebPage',
-      'name': 'SocialIndia Advertising',
-      'url': `${SITE_URL}/advertising`
-    },
-    heading: 'SocialIndia Advertising & Brand Promotions',
-    content: `
-      <p>Promote your brand, mobile app, e-commerce store, or creator launch with native video advertisements, sponsored feed cards, and creator campaigns tailored for Indian audiences.</p>
-      <h2>Why Advertise with SocialIndia?</h2>
-      <ul>
-        <li><strong>Nationwide Bharat Reach:</strong> Connect with engaged viewers across Tier 1 metros as well as fast-growing Tier 2 and Tier 3 cities across India.</li>
-        <li><strong>Non-Intrusive Native Placements:</strong> Run campaigns across home feeds, watch pages, and community discovery without disrupting viewer experience.</li>
-        <li><strong>Transparent Performance Tracking:</strong> Monitor campaign impressions, clicks, and engagement directly from your advertiser campaign dashboard.</li>
-        <li><strong>Creator-First Ecosystem:</strong> Ad revenue helps support Indian creators who publish original videos, Clips, and educational content.</li>
-      </ul>
-      <p>Learn about our advertising disclosure standards in the <a href="/adinfo">Ad Transparency Center</a>, review billing rules in our <a href="/refund">Refund Policy</a>, or <a href="/contact">contact our team</a> to start a campaign.</p>
-    `
-  },
-  {
-    path: 'adinfo',
-    title: 'Ad Transparency Center – SocialIndia',
-    description: 'Learn how ads work on SocialIndia, how sponsored content is labeled, and how user privacy is respected.',
-    schema: {
-      '@type': 'WebPage',
-      'name': 'SocialIndia Ad Transparency Center',
-      'url': `${SITE_URL}/adinfo`
-    },
-    heading: 'SocialIndia Ad Transparency & Standards',
-    content: `
-      <p>SocialIndia is committed to honest, clear, and user-respecting advertising across the entire platform. Every sponsored video, brand promotion, or feed placement is visibly labeled so viewers always know when content is paid advertising.</p>
-      <h2>Our Core Advertising Standards</h2>
-      <ul>
-        <li><strong>Clear Sponsored Labeling:</strong> All promoted cards and in-stream ads display clear sponsored badges and advertiser attribution.</li>
-        <li><strong>Privacy-Respecting Delivery:</strong> Advertising operates strictly within the commitments described in our <a href="/privacy">Privacy Policy</a>.</li>
-        <li><strong>Strict Safety Review:</strong> Misleading claims, financial scams, phishing links, counterfeit goods, and unsafe promotions are prohibited under our <a href="/guidelines">Community Guidelines</a>.</li>
-        <li><strong>Ad-Free Viewing Option:</strong> Viewers who prefer an uninterrupted experience can upgrade to <a href="/gopro">SocialIndia Pro</a>.</li>
-      </ul>
-      <p>Interested in promoting your business responsibly across Bharat? Visit <a href="/advertising">SocialIndia Advertising</a> or report an ad concern via <a href="/grievance">Grievance Redressal</a>.</p>
-    `
-  },
-  {
-    path: 'gopro',
-    title: 'SocialIndia Pro – Creator Tools & Perks',
-    description: 'Upgrade to SocialIndia Pro for verified channel badges, ad-free viewing, priority support, and advanced Creator Studio tools.',
-    schema: {
-      '@type': 'WebPage',
-      'name': 'SocialIndia Pro Subscription',
-      'url': `${SITE_URL}/gopro`
-    },
-    heading: 'SocialIndia Pro – Creator Tools & Verified Perks',
-    content: `
-      <p>Unlock enhanced creator capabilities and an uninterrupted viewing experience with SocialIndia Pro. Designed for growing Indian creators, educators, independent journalists, musicians, and brands.</p>
-      <h2>What Is Included in SocialIndia Pro</h2>
-      <ul>
-        <li><strong>Verified Creator Badge Eligibility:</strong> Stand out in search results, watch pages, comments, and community threads with verified channel credibility.</li>
-        <li><strong>Ad-Free Streaming Experience:</strong> Watch long-form videos and explore <a href="/clips">SocialIndia Clips</a> without sponsored interruptions.</li>
-        <li><strong>Advanced Creator Studio Insights:</strong> Track audience performance, watch engagement, and monetization readiness inside <a href="/studio">Creator Studio</a>.</li>
-        <li><strong>Priority Creator Support:</strong> Faster assistance for channel verification reviews and technical account questions.</li>
-      </ul>
-      <p>Review membership billing and cancellation rules on our <a href="/refund">Refund Policy</a> and <a href="/terms">Terms of Service</a> pages, or check common questions in our <a href="/faq">FAQ</a>.</p>
+      <p>Before submitting, please review our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.</p>
     `
   },
   {
@@ -450,28 +376,6 @@ const pages = [
         <li><strong>Create &amp; Chat on the Go:</strong> Upload Clips, post in the <a href="/community">Community Feed</a>, and message creators or friends directly from mobile.</li>
       </ul>
       <p>Need help installing or managing offline downloads? Visit our <a href="/help">Help Center</a>, read our <a href="/faq">FAQ</a>, or explore <a href="/trending">Trending Videos</a>.</p>
-    `
-  },
-  {
-    path: 'developers',
-    title: 'Developer Portal & Embeds – SocialIndia',
-    description: 'Explore SocialIndia developer resources, canonical video links, metadata standards, and platform embed workflows.',
-    schema: {
-      '@type': 'WebPage',
-      'name': 'SocialIndia Developer Portal',
-      'url': `${SITE_URL}/developers`
-    },
-    heading: 'SocialIndia Developer Portal & Embeds',
-    content: `
-      <p>Build web integrations, creator tools, and rich link previews for SocialIndia content using clean canonical URLs, structured Schema.org markup, and responsive embed workflows.</p>
-      <h2>Platform URL &amp; Metadata Standards</h2>
-      <ul>
-        <li><strong>Canonical Video &amp; Clip Routes:</strong> Share and reference long-form videos via <code>/watch/&lt;videoId&gt;</code> and vertical Clips via <code>/clips/&lt;videoId&gt;</code>.</li>
-        <li><strong>Creator Channel Handles:</strong> Every creator profile resolves cleanly through handle routing (<code>/@username</code>) with OpenGraph preview tags.</li>
-        <li><strong>Structured Data &amp; Discovery:</strong> Every public video and page exposes OpenGraph, Twitter Card, and Schema.org <code>VideoObject</code> JSON-LD metadata for rich social and search indexing.</li>
-        <li><strong>Progressive Web App Compatibility:</strong> Supports standard Web App Manifest and offline media caching for modern mobile and desktop browsers.</li>
-      </ul>
-      <p>Have a technical integration question or partnership proposal? Reach out via <a href="/contact">Contact Us</a> or read <a href="/about">About SocialIndia</a>.</p>
     `
   },
   {
@@ -542,28 +446,6 @@ const pages = [
     `
   },
   {
-    path: 'refund',
-    title: 'Refund & Cancellation Policy – SocialIndia',
-    description: 'Read the SocialIndia Refund and Cancellation Policy for Pro subscriptions, paid video unlocks, and advertising campaigns.',
-    schema: {
-      '@type': 'WebPage',
-      'name': 'SocialIndia Refund Policy',
-      'url': `${SITE_URL}/refund`
-    },
-    heading: 'SocialIndia Refund & Cancellation Policy',
-    content: `
-      <p>This Refund &amp; Cancellation Policy outlines how billing, cancellations, and refund requests are handled across <a href="/gopro">SocialIndia Pro</a> memberships, paid video unlocks, wallet deposits, and <a href="/advertising">SocialIndia Advertising</a> campaigns.</p>
-      <h2>Refund Eligibility &amp; Review Process</h2>
-      <ul>
-        <li><strong>Duplicate or Failed Charges:</strong> If your UPI or payment method was debited multiple times or an unlock failed to activate, we verify the transaction ID and issue a prompt refund.</li>
-        <li><strong>Subscription Cancellations:</strong> Users can cancel recurring <a href="/gopro">SocialIndia Pro</a> preferences before the next billing cycle from their account settings without penalty.</li>
-        <li><strong>Advertising Balance:</strong> Unspent balances for paused or unapproved ad campaigns are reviewed in accordance with campaign terms.</li>
-      </ul>
-      <h2>How to Request Billing Help</h2>
-      <p>Send your registered email, username, and payment reference ID to <a href="mailto:socialindia.ib@gmail.com">socialindia.ib@gmail.com</a> or visit <a href="/contact">Contact Us</a>. Policy disputes can also be logged in <a href="/grievance">Grievance Redressal</a>.</p>
-    `
-  },
-  {
     path: 'terms',
     title: 'Terms of Service – SocialIndia',
     description: 'Review the SocialIndia Terms of Service covering user content, creator responsibilities, prohibited conduct, and account rules.',
@@ -574,7 +456,7 @@ const pages = [
     },
     heading: 'SocialIndia Terms of Service',
     content: `
-      <p>Welcome to SocialIndia. By creating an account or accessing our website and mobile application, you agree to these Terms of Service alongside our <a href="/privacy">Privacy Policy</a> and <a href="/guidelines">Community Guidelines</a>.</p>
+      <p>Welcome to SocialIndia. By creating an account or accessing our website and mobile application, you agree to these Terms of Service alongside our <a href="/privacy">Privacy Policy</a>.</p>
       <h2>User Content &amp; Intellectual Property</h2>
       <p>You retain full ownership of the original videos, Clips, photos, captions, and posts you upload to SocialIndia. By publishing content publicly, you grant SocialIndia a non-exclusive license to host, stream, format thumbnails, and display your content to viewers across the platform.</p>
       <h2>Creator Accounts, Monetization &amp; Conduct</h2>
@@ -626,7 +508,7 @@ const pages = [
         <li><strong>Monetization &amp; Payouts:</strong> Track progress toward the 500-follower and 1,000-view monetization milestone and manage UPI withdrawal requests.</li>
         <li><strong>Captions &amp; Sound Library:</strong> Enhance accessibility and creativity with subtitles and curated background audio tracks.</li>
       </ul>
-      <p>Need tips on getting started? Read our <a href="/faq">FAQ</a>, browse the <a href="/help">Help Center</a>, or explore <a href="/gopro">SocialIndia Pro</a>.</p>
+      <p>Need tips on getting started? Read our <a href="/faq">FAQ</a> or browse the <a href="/help">Help Center</a>.</p>
     `
   }
 ];
@@ -874,16 +756,18 @@ for (const v of seedVideos) {
 for (const sampleId of ['sample-short-1', 'sample-short-2']) {
   const watchDir = path.join(distDir, 'watch', sampleId);
   fs.mkdirSync(watchDir, { recursive: true });
+  const sampleUrl = `${SITE_URL}/watch/${sampleId}`;
 
   const sampleHtml = applyMetaAndRoot(templateHtml, {
     title: 'Video Removed – SocialIndia',
     description: 'This sample video is no longer available on SocialIndia.',
-    pageUrl: `${SITE_URL}/`,
+    pageUrl: sampleUrl,
+    canonicalUrl: sampleUrl,
     robots: 'noindex, nofollow',
     jsonLdObject: buildSubpageJsonLd({
       '@type': 'WebPage',
       'name': 'Video Removed – SocialIndia',
-      'url': `${SITE_URL}/`
+      'url': sampleUrl
     }),
     heading: 'Video Removed or Not Available',
     content: `
@@ -895,4 +779,41 @@ for (const sampleId of ['sample-short-1', 'sample-short-2']) {
   fs.writeFileSync(path.join(watchDir, 'index.html'), sampleHtml, 'utf8');
 }
 
-console.log(`Successfully pre-rendered homepage, ${generatedCount} static routes, ${videoPrerenderCount} video/clip routes, and 2 noindex sample routes into dist/!`);
+// 5. Prerender explicit noindex, nofollow pages for permanently removed routes so Google drops them instead of flagging Soft 404
+const removedRoutes = [
+  'adinfo',
+  'ad-info',
+  'advertising',
+  'gopro',
+  'pro',
+  'refund',
+  'developers'
+];
+
+for (const removedPath of removedRoutes) {
+  const removedDir = path.join(distDir, removedPath);
+  fs.mkdirSync(removedDir, { recursive: true });
+  const removedUrl = `${SITE_URL}/${removedPath}`;
+
+  const removedHtml = applyMetaAndRoot(templateHtml, {
+    title: 'Page Removed – SocialIndia',
+    description: 'This page has been permanently removed from SocialIndia.',
+    pageUrl: removedUrl,
+    canonicalUrl: removedUrl,
+    robots: 'noindex, nofollow',
+    jsonLdObject: buildSubpageJsonLd({
+      '@type': 'WebPage',
+      'name': 'Page Removed – SocialIndia',
+      'url': removedUrl
+    }),
+    heading: 'This page has been removed',
+    content: `
+      <p>The page you requested is no longer available on SocialIndia.</p>
+      <p><a href="/" style="color:#2563eb;font-weight:600;">Go to SocialIndia Home</a> &middot; <a href="/trending" style="color:#2563eb;font-weight:600;">Browse Trending Videos</a></p>
+    `
+  });
+
+  fs.writeFileSync(path.join(removedDir, 'index.html'), removedHtml, 'utf8');
+}
+
+console.log(`Successfully pre-rendered homepage, ${generatedCount} static routes, ${videoPrerenderCount} video/clip routes, 2 noindex sample routes, and ${removedRoutes.length} noindex removed routes into dist/!`);

@@ -97,42 +97,6 @@ export const ROUTE_SEO_META: Record<string, RouteSeoMeta> = {
       'Submit a formal content, privacy, or safety grievance to the SocialIndia Grievance & Support Team and receive a tracking ID.',
     canonicalPath: 'grievance',
   },
-  advertising: {
-    title: 'Advertise on SocialIndia – Brand Promotions',
-    description:
-      'Promote your brand with video ads, sponsored feed cards, and creator collaborations reaching audiences across India on SocialIndia.',
-    canonicalPath: 'advertising',
-  },
-  adinfo: {
-    title: 'Ad Transparency Center – SocialIndia',
-    description:
-      'Learn how ads work on SocialIndia, how sponsored content is labeled, and how user privacy is respected.',
-    canonicalPath: 'adinfo',
-  },
-  'ad-info': {
-    title: 'Ad Transparency Center – SocialIndia',
-    description:
-      'Learn how ads work on SocialIndia, how sponsored content is labeled, and how user privacy is respected.',
-    canonicalPath: 'adinfo',
-  },
-  ad: {
-    title: 'Ad Transparency Center – SocialIndia',
-    description:
-      'Learn how ads work on SocialIndia, how sponsored content is labeled, and how user privacy is respected.',
-    canonicalPath: 'adinfo',
-  },
-  gopro: {
-    title: 'SocialIndia Pro – Creator Tools & Perks',
-    description:
-      'Upgrade to SocialIndia Pro for verified channel badges, ad-free viewing, priority support, and advanced Creator Studio tools.',
-    canonicalPath: 'gopro',
-  },
-  pro: {
-    title: 'SocialIndia Pro – Creator Tools & Perks',
-    description:
-      'Upgrade to SocialIndia Pro for verified channel badges, ad-free viewing, priority support, and advanced Creator Studio tools.',
-    canonicalPath: 'gopro',
-  },
   downloads: {
     title: 'Download SocialIndia App – Android APK & PWA',
     description:
@@ -163,12 +127,6 @@ export const ROUTE_SEO_META: Record<string, RouteSeoMeta> = {
       'Download the official SocialIndia Android APK. Watch videos, explore Clips, connect with creators, and chat across India.',
     canonicalPath: 'download-app',
   },
-  developers: {
-    title: 'Developer Portal & Embeds – SocialIndia',
-    description:
-      'Explore SocialIndia developer resources, canonical video links, metadata standards, and platform embed workflows.',
-    canonicalPath: 'developers',
-  },
   guidelines: {
     title: 'Community Guidelines & Safety – SocialIndia',
     description:
@@ -186,12 +144,6 @@ export const ROUTE_SEO_META: Record<string, RouteSeoMeta> = {
     description:
       'Review the SocialIndia Terms of Service covering user content, creator responsibilities, prohibited conduct, and account rules.',
     canonicalPath: 'terms',
-  },
-  refund: {
-    title: 'Refund & Cancellation Policy – SocialIndia',
-    description:
-      'Read the SocialIndia Refund and Cancellation Policy for Pro subscriptions, paid video unlocks, and advertising campaigns.',
-    canonicalPath: 'refund',
   },
   language: {
     title: 'Language Settings – SocialIndia',
@@ -335,6 +287,49 @@ export const ROUTE_SEO_META: Record<string, RouteSeoMeta> = {
     title: 'Reset Password – SocialIndia',
     description: DEFAULT_DESCRIPTION,
     canonicalPath: 'reset-password',
+    noIndex: true,
+  },
+  // Removed routes (ensure crawlers receive noindex, nofollow after hydration)
+  adinfo: {
+    title: 'Page Removed – SocialIndia',
+    description: 'This page has been permanently removed from SocialIndia.',
+    canonicalPath: 'adinfo',
+    noIndex: true,
+  },
+  'ad-info': {
+    title: 'Page Removed – SocialIndia',
+    description: 'This page has been permanently removed from SocialIndia.',
+    canonicalPath: 'ad-info',
+    noIndex: true,
+  },
+  advertising: {
+    title: 'Page Removed – SocialIndia',
+    description: 'This page has been permanently removed from SocialIndia.',
+    canonicalPath: 'advertising',
+    noIndex: true,
+  },
+  gopro: {
+    title: 'Page Removed – SocialIndia',
+    description: 'This page has been permanently removed from SocialIndia.',
+    canonicalPath: 'gopro',
+    noIndex: true,
+  },
+  pro: {
+    title: 'Page Removed – SocialIndia',
+    description: 'This page has been permanently removed from SocialIndia.',
+    canonicalPath: 'pro',
+    noIndex: true,
+  },
+  refund: {
+    title: 'Page Removed – SocialIndia',
+    description: 'This page has been permanently removed from SocialIndia.',
+    canonicalPath: 'refund',
+    noIndex: true,
+  },
+  developers: {
+    title: 'Page Removed – SocialIndia',
+    description: 'This page has been permanently removed from SocialIndia.',
+    canonicalPath: 'developers',
     noIndex: true,
   },
 };

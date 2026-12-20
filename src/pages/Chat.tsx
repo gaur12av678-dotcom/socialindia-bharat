@@ -70,12 +70,6 @@ import {
 import { VoiceMessageBubble, VoiceRecorderBar } from '../components/chat/VoiceNoteComponents';
 import { ChatMediaLightbox, ChatMediaItem } from '../components/chat/ChatMediaLightbox';
 import { ChatImageMessage } from '../components/chat/ChatImageMessage';
-import { ChatVaultModal } from '../components/chat/ChatVaultModal';
-import {
-  E2EE_VAULT_LOCKED_EVENT,
-  E2EEBackupStatus,
-  getE2EEBackupStatus,
-} from '../utils/messageCrypto';
 import {
   downloadChatMedia,
   shareChatMedia,
@@ -240,36 +234,9 @@ export const ChatPage: React.FC = () => {
   } | null>(null);
   const [showBgModal, setShowBgModal] = useState(false);
   const [showChatInfoModal, setShowChatInfoModal] = useState(false);
-  const [showVaultModal, setShowVaultModal] = useState(false);
-  const [vaultStatus, setVaultStatus] = useState<E2EEBackupStatus>('missing');
   const [showChatSearch, setShowChatSearch] = useState(false);
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [chatSearchMatchIdx, setChatSearchMatchIdx] = useState(0);
-
-  useEffect(() => {
-    const uid = currentUser?.uid;
-    if (!uid) return;
-    let active = true;
-    void getE2EEBackupStatus(uid).then((st) => {
-      if (!active) return;
-      setVaultStatus(st);
-      if (st === 'locked') {
-        setShowVaultModal(true);
-      }
-    });
-    const onLocked = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ uid?: string }>).detail;
-      if (!detail?.uid || detail.uid === uid) {
-        setVaultStatus('locked');
-        setShowVaultModal(true);
-      }
-    };
-    window.addEventListener(E2EE_VAULT_LOCKED_EVENT, onLocked);
-    return () => {
-      active = false;
-      window.removeEventListener(E2EE_VAULT_LOCKED_EVENT, onLocked);
-    };
-  }, [currentUser?.uid]);
 
   // Voice recording & web microphone availability states
   const isAndroidApp = useMemo(() => isAndroidApkWebView(), []);
@@ -2745,6 +2712,7 @@ export const ChatPage: React.FC = () => {
     return unreadBySender[session.userId] ?? 0;
   };
   const unreadChatsCount = activeSessionsList.filter(s => getSessionUnreadCount(s) > 0).length;
+  const groupsCount = activeSessionsList.filter(s => Boolean(s.isGroup)).length;
   const filteredSessions = activeSessionsList.filter(s =>
     s.displayName.toLowerCase().includes(searchQuery.toLowerCase()) ||
     s.username.toLowerCase().includes(searchQuery.toLowerCase())
@@ -2883,44 +2851,23 @@ export const ChatPage: React.FC = () => {
       <div className={`w-full md:w-[340px] lg:w-[360px] shrink-0 overflow-hidden border-r border-slate-200/80 dark:border-white/[0.07] flex flex-col h-full bg-white dark:bg-[#0e1116] ${isCurrentSession && selectedUserId ? 'hidden md:flex' : 'flex'}`}>
         
         {/* Search header bar */}
-        <div className="px-3.5 pt-3.5 pb-3 border-b border-slate-200/70 dark:border-white/[0.07] space-y-3 shrink-0">
+        <div className="px-3.5 pt-3.5 pb-0 border-b border-slate-200/80 dark:border-white/[0.08] space-y-2.5 shrink-0">
           <div className="flex items-center gap-2">
             <button
               onClick={() => navigate('home')}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/[0.06] rounded-xl text-slate-600 dark:text-slate-300 shrink-0 cursor-pointer transition-colors"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/[0.06] rounded-lg text-slate-600 dark:text-slate-300 shrink-0 cursor-pointer transition-colors"
               title={isHindi ? 'होम पर वापस जाएं' : 'Back to Home'}
               aria-label={isHindi ? 'होम पर वापस जाएं' : 'Back to Home'}
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <h1 className="min-w-0 flex-1 truncate font-bold text-base tracking-tight text-slate-900 dark:text-white">
+            <h1 className="min-w-0 flex-1 truncate font-semibold text-[16px] tracking-tight text-slate-950 dark:text-white">
               {isHindi ? 'संदेश' : 'Messages'}
             </h1>
             <button
               type="button"
-              onClick={() => setShowVaultModal(true)}
-              className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition-colors cursor-pointer shrink-0 ${
-                vaultStatus === 'protected'
-                  ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-400 dark:hover:bg-emerald-500/25'
-                  : vaultStatus === 'locked'
-                    ? 'bg-amber-50 text-amber-600 hover:bg-amber-100 dark:bg-amber-500/15 dark:text-amber-400 dark:hover:bg-amber-500/25'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.06] dark:text-slate-300 dark:hover:bg-white/[0.12]'
-              }`}
-              title={
-                vaultStatus === 'protected'
-                  ? (isHindi ? 'एन्क्रिप्टेड बैकअप लॉक सक्रिय' : 'Encrypted backup locked')
-                  : vaultStatus === 'locked'
-                    ? (isHindi ? 'चैट अनलॉक करें' : 'Unlock encrypted backup')
-                    : (isHindi ? 'चैट एन्क्रिप्शन बैकअप सुरक्षित करें' : 'Protect chat backup')
-              }
-              aria-label={isHindi ? 'चैट एन्क्रिप्शन बैकअप' : 'Encrypted chat backup'}
-            >
-              <Shield className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
               onClick={() => setShowCreateGroup(true)}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-blue-50 dark:bg-blue-500/15 px-3 py-1.5 text-xs font-semibold text-blue-600 hover:bg-blue-100 dark:text-blue-400 dark:hover:bg-blue-500/25 transition-colors cursor-pointer"
+              className="h-9 inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 dark:border-white/[0.1] bg-white dark:bg-white/[0.04] px-3 text-xs font-medium text-slate-800 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-white/[0.09] transition-colors cursor-pointer shrink-0"
               title={isHindi ? 'नया ग्रुप बनाएं' : 'New group'}
             >
               <Plus className="h-3.5 w-3.5" />
@@ -2929,19 +2876,19 @@ export const ChatPage: React.FC = () => {
           </div>
           
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               placeholder={t('chat_search_placeholder', 'Search conversations...')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-9 py-2.5 bg-slate-100/90 dark:bg-[#161b22] border border-slate-200/70 dark:border-white/[0.07] rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:bg-white dark:focus:bg-[#1a2029] focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 placeholder-slate-400 dark:placeholder-slate-500 transition-colors"
+              className="w-full h-9 pl-9 pr-8 bg-slate-100/80 dark:bg-white/[0.05] border border-transparent focus:border-slate-300 dark:focus:border-white/[0.18] rounded-lg text-[13px] text-slate-900 dark:text-white focus:outline-none focus:bg-white dark:focus:bg-[#161b22] placeholder-slate-400 dark:placeholder-slate-500 transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer transition-colors"
                 aria-label={isHindi ? 'खोज साफ़ करें' : 'Clear search'}
               >
                 <X className="w-3.5 h-3.5" />
@@ -2949,19 +2896,19 @@ export const ChatPage: React.FC = () => {
             )}
           </div>
 
-          {/* Segmented filter tabs */}
+          {/* Clean underline filter tabs */}
           <div
-            className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#161b22] border border-slate-200/60 dark:border-white/[0.05]"
+            className="flex items-center gap-4 pt-0.5 overflow-x-auto no-scrollbar"
             role="tablist"
             aria-label={isHindi ? 'चैट फ़िल्टर' : 'Chat filters'}
           >
             {(
               [
                 { id: 'all', label: isHindi ? 'सभी' : 'All' },
-                { id: 'unread', label: isHindi ? 'अपठित' : 'Unread', badge: unreadChatsCount },
-                { id: 'groups', label: isHindi ? 'ग्रुप्स' : 'Groups' },
+                { id: 'unread', label: isHindi ? 'अपठित' : 'Unread', count: unreadChatsCount, accent: true },
+                { id: 'groups', label: isHindi ? 'ग्रुप्स' : 'Groups', count: groupsCount },
                 { id: 'direct', label: isHindi ? 'डायरेक्ट' : 'Direct' },
-              ] as Array<{ id: 'all' | 'unread' | 'groups' | 'direct'; label: string; badge?: number }>
+              ] as Array<{ id: 'all' | 'unread' | 'groups' | 'direct'; label: string; count?: number; accent?: boolean }>
             ).map(tab => {
               const active = chatFilter === tab.id;
               return (
@@ -2971,24 +2918,32 @@ export const ChatPage: React.FC = () => {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setChatFilter(tab.id)}
-                  className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                  className={`relative shrink-0 inline-flex items-center gap-1.5 pb-2.5 pt-1 text-[13px] transition-colors cursor-pointer whitespace-nowrap focus:outline-none ${
                     active
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      ? 'font-semibold text-slate-950 dark:text-white'
+                      : 'font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                   }`}
                 >
-                  <span className="truncate">{tab.label}</span>
-                  {typeof tab.badge === 'number' && tab.badge > 0 && (
+                  <span>{tab.label}</span>
+                  {typeof tab.count === 'number' && tab.count > 0 && (
                     <span
-                      className={`inline-flex min-w-[16px] h-4 px-1 items-center justify-center rounded-md text-[10px] font-bold tabular-nums ${
-                        active
-                          ? 'bg-white/25 text-white'
-                          : 'bg-blue-600 text-white'
+                      className={`text-[11px] font-medium tabular-nums leading-none ${
+                        tab.accent
+                          ? 'text-blue-600 dark:text-blue-400 font-semibold'
+                          : active
+                            ? 'text-slate-600 dark:text-slate-300'
+                            : 'text-slate-400 dark:text-slate-500'
                       }`}
                     >
-                      {tab.badge}
+                      {tab.count}
                     </span>
                   )}
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-x-0 bottom-0 h-[2px] rounded-full transition-opacity duration-150 ${
+                      active ? 'bg-slate-900 dark:bg-white opacity-100' : 'opacity-0'
+                    }`}
+                  />
                 </button>
               );
             })}
@@ -5487,23 +5442,6 @@ export const ChatPage: React.FC = () => {
             if (target) handleReplyToMessage(target);
           }}
           onToast={addToast}
-        />
-      )}
-
-      {/* Zero-Knowledge Passphrase Backup Vault Modal */}
-      {currentUser?.uid && (
-        <ChatVaultModal
-          isOpen={showVaultModal}
-          uid={currentUser.uid}
-          isHindi={isHindi}
-          onClose={() => setShowVaultModal(false)}
-          onStatusChange={setVaultStatus}
-          onUnlocked={() => {
-            addToast(
-              isHindi ? 'एन्क्रिप्टेड चैट अनलॉक हो गई!' : 'Encrypted chats unlocked!',
-              'success'
-            );
-          }}
         />
       )}
 

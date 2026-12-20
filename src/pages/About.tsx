@@ -10,16 +10,16 @@ export const AboutPage: React.FC = () => {
 
   const footerSections = isHindi
     ? [
-        { title: 'प्लेटफ़ॉर्म', links: [['होम', 'home'], ['ट्रेंडिंग', 'trending'], ['क्लिप्स', 'shorts'], ['कम्युनिटी', 'community'], ['डाउनलोड्स', 'downloads'], ['प्रो बनें', 'gopro']] },
+        { title: 'प्लेटफ़ॉर्म', links: [['होम', 'home'], ['ट्रेंडिंग', 'trending'], ['क्लिप्स', 'shorts'], ['कम्युनिटी', 'community'], ['डाउनलोड्स', 'downloads']] },
         { title: 'सहायता', links: [['संपर्क करें', 'contact'], ['सामान्य प्रश्न', 'faq'], ['शिकायत निवारण', 'grievance'], ['मदद', 'help']] },
-        { title: 'कंपनी', links: [['हमारे बारे में', 'about'], ['विज्ञापन', 'advertising'], ['विज्ञापन जानकारी', 'adinfo'], ['डेवलपर्स', 'developers']] },
-        { title: 'कानूनी व समुदाय', links: [['गोपनीयता नीति', 'privacy'], ['उपयोग की शर्तें', 'terms'], ['रिफ़ंड नीति', 'refund'], ['कम्युनिटी दिशानिर्देश', 'guidelines']] },
+        { title: 'कंपनी', links: [['हमारे बारे में', 'about']] },
+        { title: 'कानूनी व समुदाय', links: [['गोपनीयता नीति', 'privacy'], ['उपयोग की शर्तें', 'terms'], ['कम्युनिटी दिशानिर्देश', 'guidelines']] },
       ]
     : [
-        { title: 'Platform', links: [['Home', 'home'], ['Trending', 'trending'], ['Clips', 'shorts'], ['Community', 'community'], ['Downloads', 'downloads'], ['Go Pro', 'gopro']] },
+        { title: 'Platform', links: [['Home', 'home'], ['Trending', 'trending'], ['Clips', 'shorts'], ['Community', 'community'], ['Downloads', 'downloads']] },
         { title: 'Support', links: [['Contact', 'contact'], ['FAQ', 'faq'], ['Grievance Redressal', 'grievance'], ['Help', 'help']] },
-        { title: 'Company', links: [['About', 'about'], ['Advertising', 'advertising'], ['Ad Info', 'adinfo'], ['Developers', 'developers']] },
-        { title: 'Legal & Community', links: [['Privacy Policy', 'privacy'], ['Terms of Use', 'terms'], ['Refund Policy', 'refund'], ['Community Guidelines', 'guidelines']] },
+        { title: 'Company', links: [['About', 'about']] },
+        { title: 'Legal & Community', links: [['Privacy Policy', 'privacy'], ['Terms of Use', 'terms'], ['Community Guidelines', 'guidelines']] },
       ];
 
   return (

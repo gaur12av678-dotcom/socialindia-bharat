@@ -17,7 +17,6 @@ import {
   HelpCircle,
   MessageSquare,
   Search,
-  FileText,
   ChevronRight,
   Pencil,
   CheckCircle2,
@@ -323,12 +322,6 @@ export const MobileMenu: React.FC = () => {
                 icon={<MessageSquare className="w-5 h-5 stroke-[1.75]" />}
                 label={isHindi ? 'फ़ीडबैक भेजें' : 'Send feedback'}
                 onClick={() => navigate('feedback')}
-                insetDivider
-              />
-              <MenuRow
-                icon={<FileText className="w-5 h-5 stroke-[1.75]" />}
-                label={isHindi ? 'कम्युनिटी दिशानिर्देश' : 'Community guidelines'}
-                onClick={() => navigate('guidelines')}
               />
             </div>
           </div>
@@ -657,12 +650,6 @@ export const MobileMenu: React.FC = () => {
             icon={<MessageSquare className="w-5 h-5 stroke-[1.75]" />}
             label={isHindi ? 'फ़ीडबैक भेजें' : 'Send feedback'}
             onClick={() => navigate('feedback')}
-            insetDivider
-          />
-          <MenuRow
-            icon={<FileText className="w-5 h-5 stroke-[1.75]" />}
-            label={isHindi ? 'कम्युनिटी दिशानिर्देश' : 'Community guidelines'}
-            onClick={() => navigate('guidelines')}
           />
         </section>
 

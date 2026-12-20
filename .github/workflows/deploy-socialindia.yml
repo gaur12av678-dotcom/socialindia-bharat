@@ -188,6 +188,20 @@ jobs:
                     { "key": "X-Robots-Tag", "value": "all" },
                     { "key": "Cache-Control", "value": "public, max-age=300, must-revalidate" }
                   ]
+                },
+                {
+                  "source": "/@(adinfo|ad-info|advertising|gopro|pro|refund|developers)",
+                  "headers": [
+                    { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+                    { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+                  ]
+                },
+                {
+                  "source": "/@(adinfo|ad-info|advertising|gopro|pro|refund|developers)/**",
+                  "headers": [
+                    { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+                    { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+                  ]
                 }
               ],
               "rewrites": [

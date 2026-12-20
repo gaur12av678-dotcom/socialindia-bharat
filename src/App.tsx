@@ -17,12 +17,11 @@ import {
 import { installGlobalMediaLifecycleListeners, stopAllMediaPlayback } from './utils/videoUtils';
 import { isAndroidApkWebView } from './utils/mediaDownloadShare';
 
-// Eager Welcome, SignIn, Home, Downloads, Chat, and AdInfoPage for 0ms boot & instant auth navigation
+// Eager Welcome, SignIn, Home, Downloads, and Chat for 0ms boot & instant auth navigation
 import { WelcomePage } from './pages/Welcome';
 import { SignInPage } from './pages/SignIn';
 import { Home } from './pages/Home';
 import { Downloads } from './pages/Downloads';
-import { AdInfoPage } from './pages/AdInfo';
 import { ChatPage } from './pages/Chat';
 import { GetAppPage } from './pages/GetApp';
 
@@ -98,8 +97,6 @@ const HelpPage = lazyWithRetry(() => import('./pages/Help').then(m => ({ default
 const FeedbackPage = lazyWithRetry(() => import('./pages/Feedback').then(m => ({ default: m.FeedbackPage })));
 const AboutPage = lazyWithRetry(() => import('./pages/About').then(m => ({ default: m.AboutPage })));
 const UploadPage = lazyWithRetry(() => import('./pages/Upload').then(m => ({ default: m.UploadPage })));
-const AdvertisingPage = lazyWithRetry(() => import('./pages/Advertising').then(m => ({ default: m.AdvertisingPage })));
-const GoProPage = lazyWithRetry(() => import('./pages/GoPro').then(m => ({ default: m.GoProPage })));
 const NotificationsPage = lazyWithRetry(() => import('./pages/Notifications').then(m => ({ default: m.NotificationsPage })));
 const MobileMenu = lazyWithRetry(() => import('./pages/MobileMenu').then(m => ({ default: m.MobileMenu })));
 const CommunityPage = lazyWithRetry(() => import('./pages/Community').then(m => ({ default: m.CommunityPage })));
@@ -108,11 +105,9 @@ const OnboardingPage = lazyWithRetry(() => import('./pages/Onboarding').then(m =
 // Standalone policy components
 const PrivacyPolicyPage = lazyWithRetry(() => import('./pages/PrivacyPolicy').then(m => ({ default: m.PrivacyPolicyPage })));
 const TermsPage = lazyWithRetry(() => import('./pages/Terms').then(m => ({ default: m.TermsPage })));
-const RefundPolicyPage = lazyWithRetry(() => import('./pages/RefundPolicy').then(m => ({ default: m.RefundPolicyPage })));
 const FAQPage = lazyWithRetry(() => import('./pages/FAQ').then(m => ({ default: m.FAQPage })));
 const ContactUsPage = lazyWithRetry(() => import('./pages/ContactUs').then(m => ({ default: m.ContactUsPage })));
 const GrievancePage = lazyWithRetry(() => import('./pages/Grievance').then(m => ({ default: m.GrievancePage })));
-const DevelopersPage = lazyWithRetry(() => import('./pages/Developers').then(m => ({ default: m.DevelopersPage })));
 const LanguageSettingsPage = lazyWithRetry(() => import('./pages/LanguageSettings').then(m => ({ default: m.LanguageSettingsPage })));
 const CommunityGuidelinesPage = lazyWithRetry(() => import('./pages/CommunityGuidelines').then(m => ({ default: m.CommunityGuidelinesPage })));
 
@@ -369,10 +364,11 @@ function MainAppContent() {
         (route.param === 'sample-short-1' || route.param === 'sample-short-2');
 
       if (isRemovedSample) {
+        const sampleUrl = `${SITE_URL}/watch/${encodeURIComponent(route.param || '')}`;
         applySeoMetadata({
           title: 'Video Removed – SocialIndia',
           description: 'This sample video is no longer available on SocialIndia.',
-          canonicalUrl: `${SITE_URL}/`,
+          canonicalUrl: sampleUrl,
           noIndex: true,
         });
         return;
@@ -441,17 +437,12 @@ function MainAppContent() {
       'about',
       'privacy',
       'terms',
-      'refund',
       'faq',
       'contact',
       'grievance',
-      'developers',
       'language',
       'guidelines',
       'help',
-      'adinfo',
-      'ad-info',
-      'ad',
       'download-app',
       'get-app',
       'apk',
@@ -504,9 +495,6 @@ function MainAppContent() {
   if (route.path === 'terms') {
     return <Suspense fallback={<RouteFallback />}><TermsPage /></Suspense>;
   }
-  if (route.path === 'refund') {
-    return <Suspense fallback={<RouteFallback />}><RefundPolicyPage /></Suspense>;
-  }
   if (route.path === 'faq') {
     return <Suspense fallback={<RouteFallback />}><FAQPage /></Suspense>;
   }
@@ -516,9 +504,6 @@ function MainAppContent() {
   if (route.path === 'grievance') {
     return <Suspense fallback={<RouteFallback />}><GrievancePage /></Suspense>;
   }
-  if (route.path === 'developers') {
-    return <Suspense fallback={<RouteFallback />}><DevelopersPage /></Suspense>;
-  }
   if (route.path === 'language') {
     return <Suspense fallback={<RouteFallback />}><LanguageSettingsPage /></Suspense>;
   }
@@ -527,9 +512,6 @@ function MainAppContent() {
   }
   if (route.path === 'help') {
     return <Suspense fallback={<RouteFallback />}><HelpPage /></Suspense>;
-  }
-  if (route.path === 'adinfo' || route.path === 'ad-info' || route.path === 'ad') {
-    return <AdInfoPage />;
   }
   if (
     route.path === 'download-app' ||
@@ -702,19 +684,43 @@ function MainAppContent() {
       case 'community':
       case 'posts':
         return <CommunityPage />;
-      case 'advertising':
-        return <AdvertisingPage />;
-      case 'adinfo':
-      case 'ad-info':
-      case 'ad':
-        return <AdInfoPage />;
-      case 'gopro':
-      case 'pro':
-        return <GoProPage />;
       case 'help':
         return <HelpPage />;
       case 'feedback':
         return <FeedbackPage />;
+      case 'adinfo':
+      case 'ad-info':
+      case 'advertising':
+      case 'gopro':
+      case 'pro':
+      case 'refund':
+      case 'developers':
+        return (
+          <div className="max-w-lg mx-auto px-4 py-20 text-center space-y-4">
+            <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
+              This page has been removed
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              The page you requested is no longer available on SocialIndia.
+            </p>
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => navigate('home')}
+                className="h-9 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer transition-colors"
+              >
+                Go to Home
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('trending')}
+                className="h-9 px-4 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] text-xs font-medium cursor-pointer transition-colors"
+              >
+                Explore Trending
+              </button>
+            </div>
+          </div>
+        );
       default:
         return <Home />;
     }

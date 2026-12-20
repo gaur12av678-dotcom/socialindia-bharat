@@ -65,8 +65,7 @@ import {
   Play,
   ShieldCheck,
   Clock,
-  Subtitles,
-  ExternalLink
+  Subtitles
 } from 'lucide-react';
 import { commentService } from '../services/commentService';
 import { Comment } from '../types';
@@ -155,7 +154,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
     studioProfile?.role === 'admin'
   );
 
-  // Navigation tab inside Studio (Active DASHBOARD tab matching reference mockup)
+  // Navigation tab inside Studio
   const [activeTab, setActiveTab] = useState<'dashboard' | 'content' | 'analytics' | 'comments' | 'earn'>('dashboard');
 
   useEffect(() => {
@@ -172,6 +171,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
   const [perfHoveredIdx, setPerfHoveredIdx] = useState<number | null>(null);
   const perfDropdownRef = useRef<HTMLDivElement>(null);
   const [showVideoCatalog, setShowVideoCatalog] = useState(false);
+  const [spotlightMode, setSpotlightMode] = useState<'leading' | 'latest'>('leading');
 
   useEffect(() => {
     if (!perfMenuOpen) return;
@@ -782,7 +782,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
   };
 
   useEffect(() => {
-    if (activeTab === 'comments') {
+    if (activeTab === 'comments' || (activeTab === 'dashboard' && videos.length > 0 && studioComments.length === 0)) {
       loadStudioComments();
     }
   }, [activeTab, videos]);
@@ -1347,67 +1347,20 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
   return (
     <div className={isAdminInspect ? 'space-y-5 select-none' : 'p-4 md:p-6 space-y-5 max-w-7xl mx-auto pb-28 md:pb-16 select-none'}>
 
-      {/* STUDIO TOP BAR */}
-      <div className="bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3.5 sm:px-5 flex items-center justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-3 min-w-0">
-          {isAdminInspect && (
-            <button
-              onClick={() => onBackFromInspect?.()}
-              className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-              title="Back to User List"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-          )}
-          <UserAvatar
-            uid={studioUid}
-            fallbackPhotoURL={studioProfile?.photoURL}
-            fallbackDisplayName={studioProfile?.displayName || studioProfile?.username || 'Channel'}
-            size="md"
-            className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full shrink-0 ring-1 ring-slate-200 dark:ring-slate-700"
-          />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">
-                {studioProfile?.displayName || studioProfile?.username || 'Creator Studio'}
-              </h1>
-              <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-semibold uppercase tracking-wide shrink-0">
-                Studio
-              </span>
-              {isAdminInspect && (
-                <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[10px] font-semibold shrink-0 border border-blue-200/70 dark:border-blue-800/60">
-                  Admin Inspect · Read Only
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
-              @{studioProfile?.username || 'creator'} · {(studioProfile?.followersCount || stats.followers || 0).toLocaleString()} {isHindi ? 'फॉलोअर्स' : 'followers'} · {videos.length} {isHindi ? 'वीडियो' : 'videos'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
+      {isAdminInspect && (
+        <div className="flex items-center gap-2.5">
           <button
-            onClick={() => navigate('creator', studioProfile?.username || studioUid)}
-            className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+            onClick={() => onBackFromInspect?.()}
+            className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+            title="Back to User List"
           >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>{isHindi ? 'चैनल देखें' : 'View channel'}</span>
+            <ArrowLeft className="w-4 h-4" />
           </button>
-          {!isAdminInspect && (
-            <button
-              onClick={() => {
-                resetForm();
-                setPublishModalOpen(true);
-              }}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-[#2563EB] hover:bg-[#1d4ed8] text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer shadow-xs"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>{isHindi ? 'अपलोड' : 'Create'}</span>
-            </button>
-          )}
+          <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[10px] font-semibold shrink-0 border border-blue-200/70 dark:border-blue-800/60">
+            Admin Inspect · Read Only
+          </span>
         </div>
-      </div>
+      )}
 
       {/* CLEAN UNDERLINE TAB NAVIGATION */}
       <div className="border-b border-slate-200 dark:border-slate-800 flex items-center gap-1 sm:gap-2 overflow-x-auto scrollbar-none">
@@ -1455,207 +1408,376 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
         <div className="space-y-5">
 
           {/* DASHBOARD OVERVIEW VIEW */}
-          {activeTab === 'dashboard' && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          {activeTab === 'dashboard' && (() => {
+            const totalPublished = stats.totalVideos || videos.length;
+            const totalViews = stats.totalViews || 0;
+            const totalLikes = stats.totalLikes || 0;
+            const totalComments = stats.totalComments || 0;
+            const totalFollowers = stats.followers || 0;
+            const avgViewsPerVideo = totalPublished > 0 ? Math.round(totalViews / totalPublished) : 0;
+            const estWatchHours = (totalViews * 0.04).toFixed(1);
+            const totalInteractions = totalLikes + totalComments;
 
-              {/* Left Column (2 Cols): 4 KPI Cards + Recent Performance Chart */}
-              <div className="lg:col-span-2 space-y-5">
+            const latestVideo =
+              [...videos].sort((a, b) => parseDateMs(b.createdAt) - parseDateMs(a.createdAt))[0] || null;
+            const spotlightVideo =
+              spotlightMode === 'leading'
+                ? recentPerfData.topVideoInRange || latestVideo
+                : latestVideo;
 
-                {/* 4 KPI Cards */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-                  {[
-                    {
-                      label: 'Videos',
-                      value: (stats.totalVideos || videos.length).toLocaleString(),
-                      sub: 'Total published',
-                      badge: dashboardGrowth.videos,
-                      icon: Play,
-                    },
-                    {
-                      label: 'Views',
-                      value: formatViews(stats.totalViews || 0),
-                      sub: 'Last 28 days',
-                      badge: dashboardGrowth.views,
-                      icon: Eye,
-                    },
-                    {
-                      label: 'Likes',
-                      value: (stats.totalLikes || 0).toLocaleString(),
-                      sub: 'Across all content',
-                      badge: dashboardGrowth.likes,
-                      icon: Heart,
-                    },
-                    {
-                      label: 'Followers',
-                      value: (stats.followers || 0).toLocaleString(),
-                      sub: 'Channel audience',
-                      badge: dashboardGrowth.followers,
-                      icon: Users,
-                    },
-                  ].map((kpi) => {
-                    const KpiIcon = kpi.icon;
-                    return (
-                      <div
-                        key={kpi.label}
-                        className="bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 p-4 rounded-xl flex flex-col justify-between gap-2.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                            <KpiIcon className="w-3.5 h-3.5 text-slate-400" />
-                            {kpi.label}
+            const topLevelComments = [...studioComments]
+              .filter((c) => !c.parentCommentId)
+              .sort((a, b) => parseDateMs(b.createdAt) - parseDateMs(a.createdAt));
+            const repliedParentIds = new Set(
+              studioComments
+                .filter((c) => Boolean(c.parentCommentId) && c.uid === studioUid)
+                .map((c) => c.parentCommentId!)
+            );
+            const unrepliedCount = topLevelComments.filter((c) => !repliedParentIds.has(c.commentId)).length;
+            const recentTopComments = topLevelComments.slice(0, 3);
+
+            const maxTopViews = Math.max(...topVideos.map((v) => v.viewsCount || 0), 1);
+
+            const shortRangeLabels: Record<PerfRangeOption, string> = {
+              'Last 7 days': isHindi ? '7 दिन' : '7D',
+              'Last 28 days': isHindi ? '28 दिन' : '28D',
+              'Last 90 days': isHindi ? '90 दिन' : '90D',
+              'Last 365 days': isHindi ? '1 वर्ष' : '1Y',
+              Lifetime: isHindi ? 'सभी' : 'All',
+            };
+
+            const kpiItems = [
+              {
+                label: isHindi ? 'व्यूज़' : 'Views',
+                value: formatViews(totalViews),
+                delta: dashboardGrowth.views,
+                meta: isHindi ? 'पिछले 28 दिन' : '28-day change',
+              },
+              {
+                label: isHindi ? 'फ़ॉलोअर्स' : 'Followers',
+                value: totalFollowers.toLocaleString(),
+                delta: dashboardGrowth.followers,
+                meta: isHindi ? 'कुल चैनल दर्शक' : 'Channel audience',
+              },
+              {
+                label: isHindi ? 'लाइक्स' : 'Likes',
+                value: totalLikes.toLocaleString(),
+                delta: dashboardGrowth.likes,
+                meta: isHindi ? 'सभी वीडियो पर' : 'Across all videos',
+              },
+              {
+                label: isHindi ? 'प्रकाशित वीडियो' : 'Published',
+                value: totalPublished.toLocaleString(),
+                delta: dashboardGrowth.videos,
+                meta: isHindi ? `औसत ${formatViews(avgViewsPerVideo)} व्यूज़` : `Avg ${formatViews(avgViewsPerVideo)} views`,
+              },
+            ];
+
+            const hoveredPt = perfHoveredIdx !== null ? recentPerfData.points[perfHoveredIdx] : null;
+            const hoveredPctX = hoveredPt ? (hoveredPt.x / 500) * 100 : 50;
+            const hoveredTransformX =
+              hoveredPctX < 18 ? 'translateX(0%)' : hoveredPctX > 82 ? 'translateX(-100%)' : 'translateX(-50%)';
+
+            return (
+              <div className="space-y-5 animate-in fade-in">
+
+                {/* Clean Editorial Header Row */}
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-1">
+                  <div className="min-w-0">
+                    <h2 className="text-xl font-semibold tracking-tight text-slate-950 dark:text-white">
+                      {isHindi ? 'चैनल डैशबोर्ड' : 'Channel overview'}
+                    </h2>
+                    <div className="mt-1 flex items-center gap-2 text-[12.5px] text-slate-500 dark:text-slate-400 flex-wrap tabular-nums">
+                      {studioProfile?.username && (
+                        <>
+                          <span className="text-slate-700 dark:text-slate-300 font-medium">
+                            @{studioProfile.username}
                           </span>
-                          <span className={`text-[11px] font-semibold tabular-nums ${kpi.badge.colorClass}`}>
-                            {kpi.badge.text}
-                          </span>
-                        </div>
-                        <div>
-                          <p className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight tabular-nums">
-                            {kpi.value}
-                          </p>
-                          <span className="text-[11px] text-slate-400 dark:text-slate-500 block mt-0.5">
-                            {kpi.sub}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Recent Performance Card */}
-                <div className="bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">Channel Performance</h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Views trend & leading video for selected window
-                      </p>
-                    </div>
-                    <div ref={perfDropdownRef} className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setPerfMenuOpen((prev) => !prev)}
-                        aria-haspopup="listbox"
-                        aria-expanded={perfMenuOpen}
-                        className="px-3 py-1.5 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <span>{perfTimeRange}</span>
-                        <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${perfMenuOpen ? 'rotate-180' : ''}`} />
-                      </button>
-
-                      {perfMenuOpen && (
-                        <div
-                          role="listbox"
-                          aria-label="Recent performance time range"
-                          className="absolute right-0 mt-1.5 w-44 bg-white dark:bg-[#1e2025] border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1 z-30"
-                        >
-                          {perfRangeOptions.map((option) => {
-                            const isSelected = perfTimeRange === option;
-                            return (
-                              <button
-                                key={option}
-                                type="button"
-                                role="option"
-                                aria-selected={isSelected}
-                                onClick={() => {
-                                  setPerfTimeRange(option);
-                                  setPerfHoveredIdx(null);
-                                  setPerfMenuOpen(false);
-                                }}
-                                className={`w-full px-3 py-2 text-left text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-blue-50 dark:bg-blue-950/60 text-[#2563eb] dark:text-blue-400'
-                                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                                }`}
-                              >
-                                <span>{option}</span>
-                                {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
-                              </button>
-                            );
-                          })}
-                        </div>
+                          <span aria-hidden="true">·</span>
+                        </>
                       )}
+                      <span>
+                        {totalPublished} {isHindi ? 'वीडियो' : totalPublished === 1 ? 'video' : 'videos'}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {formatViews(totalViews)} {isHindi ? 'कुल व्यूज़' : 'lifetime views'}
+                      </span>
                     </div>
                   </div>
 
-                  {/* Split: Views Area Chart (2 cols) + Leading Video (1 col) */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-1">
-                    <div className="md:col-span-2 space-y-2">
-                      <div className="flex items-baseline gap-2.5">
-                        <span className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-                          {formatViews(recentPerfData.viewsInRange)}
+                  {!isAdminInspect && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      {studioProfile?.username && (
+                        <button
+                          type="button"
+                          onClick={() => navigate('creator', studioProfile.username)}
+                          className="h-9 px-3.5 text-[12.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.07] border border-slate-200 dark:border-white/[0.1] rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                        >
+                          {isHindi ? 'चैनल देखें' : 'View channel'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => navigate('upload')}
+                        className="h-9 px-4 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 rounded-lg text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{isHindi ? 'अपलोड करें' : 'Upload video'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Single-Elevation Unified KPI Ledger */}
+                <div className="bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 dark:divide-white/[0.08]">
+                    {kpiItems.map((kpi, index) => (
+                      <div
+                        key={kpi.label}
+                        className={`p-4 sm:p-5 flex flex-col justify-between gap-2 ${
+                          index % 2 === 1 ? 'border-l border-slate-200/80 dark:border-white/[0.08] lg:border-l-0' : ''
+                        }`}
+                      >
+                        <span className="text-[12px] font-medium text-slate-500 dark:text-slate-400">
+                          {kpi.label}
                         </span>
-                        <span className="text-xs text-slate-500 dark:text-slate-400">views</span>
-                        <span className={`text-xs font-semibold tabular-nums ${recentPerfData.growthBadge.colorClass}`}>
-                          {recentPerfData.growthBadge.text}
-                        </span>
+                        <p className="text-[26px] leading-none font-semibold tracking-tight text-slate-950 dark:text-white tabular-nums">
+                          {kpi.value}
+                        </p>
+                        <div className="flex items-center gap-1.5 text-[11.5px] tabular-nums min-w-0">
+                          <span className={`font-semibold shrink-0 ${kpi.delta.colorClass}`}>
+                            {kpi.delta.text}
+                          </span>
+                          <span className="text-slate-400 dark:text-slate-500 truncate">
+                            {kpi.meta}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Main 12-Column Split: Performance Trend (8 cols) + Spotlight & Recent Comments (4 cols) */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+                  {/* Left (8 cols): Performance Chart Panel */}
+                  <div className="lg:col-span-8 bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden">
+                    <div className="px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/80 dark:border-white/[0.08]">
+                      <div className="min-w-0">
+                        <h3 className="text-[15px] font-semibold tracking-tight text-slate-950 dark:text-white">
+                          {isHindi ? 'चैनल प्रदर्शन' : 'Performance'}
+                        </h3>
+                        <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          {isHindi ? 'चुनी हुई अवधि में व्यूज़ का ट्रेंड' : 'Views trajectory for the selected window'}
+                        </p>
                       </div>
 
-                      <div className="h-44 relative pt-2">
-                        <div className="absolute left-0 top-0 bottom-6 flex flex-col justify-between text-[10px] font-medium text-slate-400 dark:text-slate-500 tabular-nums pointer-events-none">
+                      {/* Desktop Segmented Time Range Controls */}
+                      <div
+                        role="group"
+                        aria-label={isHindi ? 'समय अवधि चुनें' : 'Select time range'}
+                        className="hidden sm:inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] shrink-0"
+                      >
+                        {perfRangeOptions.map((option) => {
+                          const isSelected = perfTimeRange === option;
+                          return (
+                            <button
+                              key={option}
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() => {
+                                setPerfTimeRange(option);
+                                setPerfHoveredIdx(null);
+                              }}
+                              className={`px-2.5 py-1.5 text-[11.5px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                                isSelected
+                                  ? 'bg-white dark:bg-[#1f2024] text-slate-950 dark:text-white shadow-2xs'
+                                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                              }`}
+                            >
+                              {shortRangeLabels[option]}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Mobile Compact Dropdown */}
+                      <div ref={perfDropdownRef} className="relative sm:hidden self-start">
+                        <button
+                          type="button"
+                          onClick={() => setPerfMenuOpen((prev) => !prev)}
+                          aria-haspopup="listbox"
+                          aria-expanded={perfMenuOpen}
+                          className="h-8 px-3 bg-slate-100 dark:bg-white/[0.06] rounded-lg text-[12px] font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <span>{perfTimeRange}</span>
+                          <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-150 ${perfMenuOpen ? 'rotate-180' : ''}`} />
+                        </button>
+
+                        {perfMenuOpen && (
+                          <div
+                            role="listbox"
+                            aria-label="Recent performance time range"
+                            className="absolute left-0 mt-1.5 w-44 bg-white dark:bg-[#1e2025] border border-slate-200 dark:border-white/[0.1] rounded-xl shadow-lg py-1 z-30"
+                          >
+                            {perfRangeOptions.map((option) => {
+                              const isSelected = perfTimeRange === option;
+                              return (
+                                <button
+                                  key={option}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  onClick={() => {
+                                    setPerfTimeRange(option);
+                                    setPerfHoveredIdx(null);
+                                    setPerfMenuOpen(false);
+                                  }}
+                                  className={`w-full px-3 py-2 text-left text-[12px] font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-slate-100 dark:bg-white/[0.08] text-slate-950 dark:text-white'
+                                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/[0.05]'
+                                  }`}
+                                >
+                                  <span>{option}</span>
+                                  {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-4 sm:p-5 space-y-5">
+                      <div className="flex items-baseline justify-between gap-4 flex-wrap">
+                        <div className="flex items-baseline gap-2.5 flex-wrap">
+                          <span className="text-[28px] leading-none font-semibold tracking-tight text-slate-950 dark:text-white tabular-nums">
+                            {formatViews(recentPerfData.viewsInRange)}
+                          </span>
+                          <span className="text-[12.5px] text-slate-500 dark:text-slate-400">
+                            {isHindi ? 'व्यूज़' : 'views'}
+                          </span>
+                          <span className={`text-[12px] font-semibold tabular-nums ${recentPerfData.growthBadge.colorClass}`}>
+                            {recentPerfData.growthBadge.text}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('analytics')}
+                          className="text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <span>{isHindi ? 'विस्तृत एनालिटिक्स' : 'Open analytics'}</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="h-56 relative pt-1">
+                        <div className="absolute left-0 top-0 bottom-6 w-9 flex flex-col justify-between text-[11px] text-slate-400 dark:text-slate-500 tabular-nums pointer-events-none">
                           {recentPerfData.yTicks.map((tick, idx) => (
                             <span key={idx}>{tick}</span>
                           ))}
                         </div>
 
-                        <div className="ml-7 h-full flex flex-col justify-between">
+                        <div className="ml-10 h-full flex flex-col justify-between">
                           <div className="relative flex-1">
-                            <svg viewBox="0 0 500 120" className="w-full h-full overflow-visible" preserveAspectRatio="none">
+                            <svg
+                              viewBox="0 0 500 120"
+                              className="w-full h-full overflow-visible"
+                              preserveAspectRatio="none"
+                              role="img"
+                              aria-label={isHindi ? 'व्यूज़ प्रदर्शन चार्ट' : 'Channel views performance chart'}
+                            >
                               <defs>
-                                <linearGradient id="recentPerfGrad" x1="0" y1="0" x2="0" y2="1">
-                                  <stop offset="0%" stopColor="#2563eb" stopOpacity="0.24" />
+                                <linearGradient id="studioDashPerfGrad" x1="0" y1="0" x2="0" y2="1">
+                                  <stop offset="0%" stopColor="#2563eb" stopOpacity="0.16" />
                                   <stop offset="100%" stopColor="#2563eb" stopOpacity="0.0" />
                                 </linearGradient>
                               </defs>
-                              <line x1="0" y1="20" x2="500" y2="20" stroke="currentColor" className="text-slate-200 dark:text-slate-800" strokeDasharray="3 3" strokeWidth="1" />
-                              <line x1="0" y1="60" x2="500" y2="60" stroke="currentColor" className="text-slate-200 dark:text-slate-800" strokeDasharray="3 3" strokeWidth="1" />
-                              <line x1="0" y1="100" x2="500" y2="100" stroke="currentColor" className="text-slate-200 dark:text-slate-800" strokeDasharray="3 3" strokeWidth="1" />
+                              <line x1="0" y1="20" x2="500" y2="20" stroke="currentColor" className="text-slate-200/80 dark:text-white/[0.06]" strokeWidth="1" />
+                              <line x1="0" y1="64" x2="500" y2="64" stroke="currentColor" className="text-slate-200/80 dark:text-white/[0.06]" strokeWidth="1" />
+                              <line x1="0" y1="108" x2="500" y2="108" stroke="currentColor" className="text-slate-200/80 dark:text-white/[0.06]" strokeWidth="1" />
+
+                              {hoveredPt && (
+                                <line
+                                  x1={hoveredPt.x}
+                                  y1="14"
+                                  x2={hoveredPt.x}
+                                  y2="115"
+                                  stroke="currentColor"
+                                  className="text-slate-300 dark:text-white/20"
+                                  strokeDasharray="3 3"
+                                  strokeWidth="1"
+                                />
+                              )}
 
                               {recentPerfData.areaD && (
-                                <path d={recentPerfData.areaD} fill="url(#recentPerfGrad)" />
+                                <path d={recentPerfData.areaD} fill="url(#studioDashPerfGrad)" />
                               )}
                               {recentPerfData.pathD && (
                                 <path
                                   d={recentPerfData.pathD}
                                   fill="none"
                                   stroke="#2563eb"
-                                  strokeWidth="2.5"
+                                  strokeWidth="2"
                                   strokeLinecap="round"
+                                  strokeLinejoin="round"
                                 />
                               )}
                               {recentPerfData.points.map((pt, idx) => {
-                                const isActive = perfHoveredIdx === idx || (perfHoveredIdx === null && idx === recentPerfData.points.length - 1);
+                                const isActive =
+                                  perfHoveredIdx === idx ||
+                                  (perfHoveredIdx === null && idx === recentPerfData.points.length - 1);
                                 return (
-                                  <circle
-                                    key={idx}
-                                    cx={pt.x}
-                                    cy={pt.y}
-                                    r={isActive ? 4.5 : 3}
-                                    fill={isActive ? '#2563eb' : 'transparent'}
-                                    stroke={isActive ? '#ffffff' : 'transparent'}
-                                    strokeWidth="2"
-                                    className="cursor-pointer"
-                                    onMouseEnter={() => setPerfHoveredIdx(idx)}
-                                    onMouseLeave={() => setPerfHoveredIdx(null)}
-                                  />
+                                  <g key={idx}>
+                                    <circle
+                                      cx={pt.x}
+                                      cy={pt.y}
+                                      r="16"
+                                      fill="transparent"
+                                      className="cursor-pointer"
+                                      onMouseEnter={() => setPerfHoveredIdx(idx)}
+                                      onMouseLeave={() => setPerfHoveredIdx(null)}
+                                    />
+                                    <circle
+                                      cx={pt.x}
+                                      cy={pt.y}
+                                      r={isActive ? 4 : 0}
+                                      fill="#2563eb"
+                                      stroke="#ffffff"
+                                      strokeWidth="2"
+                                      className="pointer-events-none"
+                                    />
+                                  </g>
                                 );
                               })}
                             </svg>
 
-                            {perfHoveredIdx !== null && recentPerfData.points[perfHoveredIdx] && (
+                            {hoveredPt && (
                               <div
-                                className="absolute z-20 -translate-x-1/2 -translate-y-full pointer-events-none bg-slate-900 text-white px-2.5 py-1 rounded-md text-[11px] font-medium shadow-md whitespace-nowrap tabular-nums"
+                                className="absolute z-20 -translate-y-full pointer-events-none bg-slate-900 dark:bg-white text-white dark:text-slate-950 px-2.5 py-1 rounded-md text-[11px] font-medium shadow-md whitespace-nowrap tabular-nums"
                                 style={{
-                                  left: `${(recentPerfData.points[perfHoveredIdx].x / 500) * 100}%`,
-                                  top: `${(recentPerfData.points[perfHoveredIdx].y / 120) * 100}%`,
-                                  marginTop: '-8px',
+                                  left: `${hoveredPctX}%`,
+                                  top: `${(hoveredPt.y / 120) * 100}%`,
+                                  transform: `${hoveredTransformX} translateY(-100%)`,
+                                  marginTop: '-10px',
                                 }}
                               >
-                                {recentPerfData.points[perfHoveredIdx].date}: {formatViews(recentPerfData.points[perfHoveredIdx].views)} views
+                                {hoveredPt.date} · {formatViews(hoveredPt.views)} {isHindi ? 'व्यूज़' : 'views'}
+                              </div>
+                            )}
+
+                            {totalViews === 0 && (
+                              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                <span className="text-[12px] text-slate-400 dark:text-slate-500">
+                                  {isHindi ? 'वीडियो अपलोड होते ही प्रदर्शन ट्रेंड यहाँ दिखेगा' : 'Views trend will appear as viewers watch your videos'}
+                                </span>
                               </div>
                             )}
                           </div>
 
-                          <div className="flex justify-between text-[10px] font-medium text-slate-400 pt-1">
+                          <div className="flex justify-between text-[11px] text-slate-400 dark:text-slate-500 pt-2 tabular-nums">
                             {recentPerfData.xLabels.map((label, idx) => (
                               <span key={idx}>{label}</span>
                             ))}
@@ -1664,372 +1786,762 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                       </div>
                     </div>
 
-                    {/* Right: Leading Video in Period */}
-                    <div className="border-t md:border-t-0 md:border-l border-slate-100 dark:border-slate-800 pt-4 md:pt-0 md:pl-5 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-800 dark:text-slate-200">Leading Video</span>
+                    {/* Bottom Summary Strip (hairline divider, no nested boxes) */}
+                    <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200/80 dark:border-white/[0.08] grid grid-cols-3 gap-4">
+                      <div>
+                        <span className="text-[11.5px] text-slate-500 dark:text-slate-400 block">
+                          {isHindi ? 'अनुमानित वॉच टाइम' : 'Watch time (est.)'}
+                        </span>
+                        <span className="text-[15px] font-semibold text-slate-950 dark:text-white tabular-nums mt-0.5 block">
+                          {estWatchHours}h
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11.5px] text-slate-500 dark:text-slate-400 block">
+                          {isHindi ? 'कुल इंटरैक्शन' : 'Interactions'}
+                        </span>
+                        <span className="text-[15px] font-semibold text-slate-950 dark:text-white tabular-nums mt-0.5 block">
+                          {totalInteractions.toLocaleString()}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[11.5px] text-slate-500 dark:text-slate-400 block">
+                          {isHindi ? 'औसत व्यूज़ / वीडियो' : 'Avg. views / video'}
+                        </span>
+                        <span className="text-[15px] font-semibold text-slate-950 dark:text-white tabular-nums mt-0.5 block">
+                          {formatViews(avgViewsPerVideo)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right (4 cols): Video Spotlight + Recent Comments */}
+                  <div className="lg:col-span-4 space-y-5">
+
+                    {/* Spotlight Video Panel (Leading / Latest toggle) */}
+                    <div className="bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden">
+                      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2">
+                        <h3 className="text-[13.5px] font-semibold text-slate-950 dark:text-white">
+                          {spotlightMode === 'leading'
+                            ? isHindi ? 'शीर्ष वीडियो' : 'Leading video'
+                            : isHindi ? 'नवीनतम अपलोड' : 'Latest upload'}
+                        </h3>
+                        <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setSpotlightMode('leading')}
+                            className={`px-2 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                              spotlightMode === 'leading'
+                                ? 'bg-white dark:bg-[#1f2024] text-slate-950 dark:text-white shadow-2xs'
+                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            {isHindi ? 'शीर्ष' : 'Top'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSpotlightMode('latest')}
+                            className={`px-2 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                              spotlightMode === 'latest'
+                                ? 'bg-white dark:bg-[#1f2024] text-slate-950 dark:text-white shadow-2xs'
+                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
+                          >
+                            {isHindi ? 'नया' : 'Latest'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {spotlightVideo ? (
+                        <div className="p-4 space-y-3.5">
+                          <div
+                            onClick={() => navigate(spotlightVideo.isShort ? 'shorts' : 'watch', spotlightVideo.videoId)}
+                            className="group cursor-pointer space-y-2.5"
+                          >
+                            <div className="relative aspect-video rounded-lg overflow-hidden bg-slate-100 dark:bg-white/[0.05]">
+                              {spotlightVideo.thumbnailUrl ? (
+                                <img
+                                  src={spotlightVideo.thumbnailUrl}
+                                  alt={spotlightVideo.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-slate-400">
+                                  <Film className="w-6 h-6" />
+                                </div>
+                              )}
+                              <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 bg-black/80 text-white text-[10px] font-semibold rounded tabular-nums">
+                                {spotlightVideo.duration ? formatDuration(spotlightVideo.duration) : '00:30'}
+                              </div>
+                            </div>
+                            <div className="min-w-0">
+                              <h4 className="text-[13.5px] font-semibold text-slate-950 dark:text-white line-clamp-2 leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                                {spotlightVideo.title}
+                              </h4>
+                              <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                                {spotlightVideo.isShort ? (isHindi ? 'शॉर्ट' : 'Short') : (isHindi ? 'वीडियो' : 'Video')}
+                                <span aria-hidden="true"> · </span>
+                                {spotlightVideo.createdAt ? formatTimeAgo(spotlightVideo.createdAt) : (isHindi ? 'प्रकाशित' : 'Published')}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="pt-3 border-t border-slate-200/80 dark:border-white/[0.08] grid grid-cols-3 gap-2 text-left tabular-nums">
+                            <div>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                                {isHindi ? 'व्यूज़' : 'Views'}
+                              </span>
+                              <span className="text-[13.5px] font-semibold text-slate-950 dark:text-white">
+                                {formatViews(spotlightVideo.viewsCount || 0)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                                {isHindi ? 'लाइक्स' : 'Likes'}
+                              </span>
+                              <span className="text-[13.5px] font-semibold text-slate-950 dark:text-white">
+                                {formatViews(spotlightVideo.likesCount || 0)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                                {isHindi ? 'कमेंट्स' : 'Comments'}
+                              </span>
+                              <span className="text-[13.5px] font-semibold text-slate-950 dark:text-white">
+                                {formatViews(spotlightVideo.commentsCount || 0)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="pt-1 flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => navigate(spotlightVideo.isShort ? 'shorts' : 'watch', spotlightVideo.videoId)}
+                              className="text-[12px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              {isHindi ? 'वीडियो देखें' : 'Watch video'}
+                            </button>
+                            {!isAdminInspect && (
+                              <>
+                                <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditClick(spotlightVideo)}
+                                  className="text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
+                                >
+                                  {isHindi ? 'संपादित करें' : 'Edit details'}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="p-6 text-center space-y-2.5">
+                          <div className="w-10 h-10 mx-auto rounded-lg bg-slate-100 dark:bg-white/[0.06] flex items-center justify-center text-slate-400">
+                            <Film className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <p className="text-[13px] font-semibold text-slate-900 dark:text-white">
+                              {isHindi ? 'अभी कोई वीडियो नहीं' : 'No videos published yet'}
+                            </p>
+                            <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
+                              {isHindi ? 'अपना पहला वीडियो अपलोड करें' : 'Upload a video to track performance here.'}
+                            </p>
+                          </div>
+                          {!isAdminInspect && (
+                            <button
+                              type="button"
+                              onClick={() => navigate('upload')}
+                              className="mt-1 h-8 px-3.5 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 rounded-lg text-[12px] font-semibold cursor-pointer transition-colors"
+                            >
+                              {isHindi ? 'वीडियो अपलोड करें' : 'Upload video'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Recent Comments Panel */}
+                    <div className="bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden">
+                      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <h3 className="text-[13.5px] font-semibold text-slate-950 dark:text-white truncate">
+                            {isHindi ? 'हाल की टिप्पणियाँ' : 'Recent comments'}
+                          </h3>
+                          {unrepliedCount > 0 && (
+                            <span className="text-[11.5px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                              {unrepliedCount} {isHindi ? 'बिना उत्तर' : 'unreplied'}
+                            </span>
+                          )}
+                        </div>
                         <button
-                          onClick={() => setActiveTab('analytics')}
-                          className="text-[11px] font-semibold text-[#2563eb] hover:underline flex items-center gap-0.5 cursor-pointer"
+                          type="button"
+                          onClick={() => setActiveTab('comments')}
+                          className="text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer transition-colors whitespace-nowrap shrink-0"
                         >
-                          <span>Analytics</span>
-                          <ArrowRight className="w-3 h-3" />
+                          {isHindi ? 'सभी देखें' : 'View all'}
                         </button>
                       </div>
 
-                      {recentPerfData.topVideoInRange ? (
-                        <div
-                          onClick={() => navigate(recentPerfData.topVideoInRange!.isShort ? 'shorts' : 'watch', recentPerfData.topVideoInRange!.videoId)}
-                          className="group cursor-pointer space-y-2"
-                        >
-                          <div className="relative aspect-video rounded-lg overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-800">
-                            <img
-                              src={recentPerfData.topVideoInRange.thumbnailUrl}
-                              alt={recentPerfData.topVideoInRange.title}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                            />
-                            <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 bg-black/80 text-white text-[10px] font-semibold rounded tabular-nums">
-                              {recentPerfData.topVideoInRange.duration ? formatDuration(recentPerfData.topVideoInRange.duration) : '00:30'}
+                      {loadingComments && recentTopComments.length === 0 ? (
+                        <div className="p-4 space-y-3 animate-pulse">
+                          {[0, 1].map((idx) => (
+                            <div key={idx} className="flex items-start gap-2.5">
+                              <div className="w-7 h-7 rounded-full bg-slate-200 dark:bg-white/[0.08] shrink-0" />
+                              <div className="flex-1 space-y-1.5">
+                                <div className="h-3 w-28 bg-slate-200 dark:bg-white/[0.08] rounded" />
+                                <div className="h-3 w-full bg-slate-200/70 dark:bg-white/[0.05] rounded" />
+                              </div>
                             </div>
-                          </div>
-                          <div>
-                            <h4 className="text-xs font-semibold text-slate-900 dark:text-white line-clamp-2 group-hover:text-[#2563eb] transition-colors">
-                              {recentPerfData.topVideoInRange.title}
-                            </h4>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                              {formatViews(recentPerfData.topVideoInRange.viewsCount || 0)} views · {recentPerfData.topVideoInRange.likesCount || 0} likes
-                            </p>
-                          </div>
+                          ))}
                         </div>
-                      ) : isAdminInspect ? (
-                        <div className="aspect-video rounded-lg border border-dashed border-slate-200 dark:border-slate-700 flex flex-col items-center justify-center p-4 text-center">
-                          <Film className="w-5 h-5 text-slate-400 mb-1.5" />
-                          <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">No videos yet</span>
+                      ) : recentTopComments.length === 0 ? (
+                        <div className="px-4 py-6 text-center">
+                          <p className="text-[12.5px] text-slate-500 dark:text-slate-400">
+                            {isHindi ? 'अभी कोई टिप्पणी नहीं है।' : 'No comments yet. Viewer responses will appear here.'}
+                          </p>
                         </div>
                       ) : (
-                        <div
-                          onClick={() => {
-                            resetForm();
-                            setPublishModalOpen(true);
-                          }}
-                          className="aspect-video rounded-lg border border-dashed border-slate-300 dark:border-slate-700 flex flex-col items-center justify-center p-4 text-center cursor-pointer hover:border-[#2563EB] transition-colors"
-                        >
-                          <Upload className="w-5 h-5 text-slate-400 mb-1.5" />
-                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Upload first video</span>
-                          <span className="text-[11px] text-slate-400 mt-0.5">Track views & retention</span>
+                        <div className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+                          {recentTopComments.map((comment) => (
+                            <button
+                              key={comment.commentId}
+                              type="button"
+                              onClick={() => setActiveTab('comments')}
+                              className="w-full px-4 py-3 text-left hover:bg-slate-50/80 dark:hover:bg-white/[0.03] transition-colors flex items-start gap-2.5 cursor-pointer"
+                            >
+                              <UserAvatar
+                                uid={comment.uid}
+                                fallbackPhotoURL={comment.photoURL}
+                                fallbackDisplayName={comment.displayName || comment.username}
+                                size="xs"
+                              />
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-1.5 text-[11.5px] min-w-0">
+                                  <span className="font-semibold text-slate-900 dark:text-white truncate">
+                                    {comment.displayName || comment.username}
+                                  </span>
+                                  <span className="text-slate-400 shrink-0" aria-hidden="true">·</span>
+                                  <span className="text-slate-400 dark:text-slate-500 shrink-0 tabular-nums">
+                                    {formatTimeAgo(comment.createdAt)}
+                                  </span>
+                                </div>
+                                <p className="text-[12.5px] text-slate-600 dark:text-slate-300 line-clamp-2 mt-0.5 leading-snug">
+                                  {comment.text}
+                                </p>
+                                <span className="block text-[11px] text-slate-400 dark:text-slate-500 truncate mt-1">
+                                  {comment.videoTitle}
+                                </span>
+                              </div>
+                            </button>
+                          ))}
                         </div>
                       )}
                     </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Right Column (1 Col): Channel Card & Top Ranked Videos */}
-              <div className="space-y-5">
-
-                {/* Channel Summary Card */}
-                <div className="bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900 dark:text-white">
-                      {isAdminInspect ? 'Creator Channel' : 'Channel Summary'}
-                    </span>
-                    {!isAdminInspect && (
-                      <button
-                        onClick={() => navigate('settings', 'profile')}
-                        className="text-xs font-semibold text-slate-500 hover:text-[#2563eb] flex items-center gap-1 cursor-pointer transition-colors"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>Edit</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200/70 dark:border-slate-800">
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Watch Hours (est.)</span>
-                      <span className="text-base font-bold text-slate-900 dark:text-white tabular-nums mt-0.5 block">
-                        {(stats.totalViews * 0.04).toFixed(1)}h
-                      </span>
+                {/* Bottom Full-Width Top Content Ranked Table (zero horizontal scroll) */}
+                <div className="bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden">
+                  <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="text-[15px] font-semibold tracking-tight text-slate-950 dark:text-white">
+                        {isHindi ? 'शीर्ष कंटेंट' : 'Top content'}
+                      </h3>
+                      <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        {isHindi ? 'सबसे ज़्यादा देखे गए वीडियो और शॉर्ट्स' : 'Highest-performing videos ranked by total views'}
+                      </p>
                     </div>
-                    <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200/70 dark:border-slate-800">
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Interactions</span>
-                      <span className="text-base font-bold text-slate-900 dark:text-white tabular-nums mt-0.5 block">
-                        {(stats.totalLikes + stats.totalComments).toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Pro Status Row */}
-                  <div
-                    onClick={() => {
-                      if (!isAdminInspect) navigate('gopro');
-                    }}
-                    className={`p-3 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 rounded-lg flex items-center justify-between gap-2.5 transition-colors ${
-                      isAdminInspect ? '' : 'cursor-pointer hover:border-blue-400 dark:hover:border-blue-600'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center shrink-0">
-                        <Crown className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <h5 className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                          {studioProfile?.isPro ? 'SocialIndia Pro Active' : 'Upgrade to Pro'}
-                        </h5>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          {studioProfile?.isPro
-                            ? 'Verified creator benefits unlocked'
-                            : 'Verification badge & higher limits'}
-                        </p>
-                      </div>
-                    </div>
-                    {!isAdminInspect && (
-                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-                    )}
-                  </div>
-                </div>
-
-                {/* Top Content Ranking Card */}
-                <div className="bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900 dark:text-white">Top Content</span>
                     <button
+                      type="button"
                       onClick={() => setActiveTab('content')}
-                      className="text-[11px] font-semibold text-[#2563eb] hover:underline flex items-center gap-0.5 cursor-pointer"
+                      className="text-[12.5px] font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
                     >
-                      <span>See all</span>
-                      <ArrowRight className="w-3 h-3" />
+                      <span>{isHindi ? 'सभी कंटेंट' : 'See all'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
                   {topVideos.length === 0 ? (
-                    <div className="py-6 text-center text-xs text-slate-400">
-                      No published videos yet.
+                    <div className="px-5 py-10 text-center text-[13px] text-slate-500 dark:text-slate-400">
+                      {isHindi ? 'प्रकाशित वीडियो यहाँ रैंक किए जाएंगे।' : 'Published videos will be ranked here once uploaded.'}
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {topVideos.slice(0, 3).map((v, idx) => (
-                        <div
-                          key={v.videoId}
-                          onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
-                          className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0 cursor-pointer group"
-                        >
-                          <span className="w-4 text-xs font-bold text-slate-400 tabular-nums shrink-0">
-                            {idx + 1}
-                          </span>
-                          <div className="w-14 aspect-video rounded-md overflow-hidden bg-slate-900 shrink-0 border border-slate-200 dark:border-slate-800">
-                            <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover" />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <h5 className="text-xs font-semibold text-slate-900 dark:text-white truncate group-hover:text-[#2563eb] transition-colors">
-                              {v.title}
-                            </h5>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                              {formatViews(v.viewsCount || 0)} views · {v.likesCount || 0} likes
-                            </p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
+                    <>
+                      {/* Desktop Fixed-Width Table */}
+                      <div className="hidden md:block w-full">
+                        <table className="w-full table-fixed text-left border-collapse">
+                          <colgroup>
+                            <col className="w-[6%]" />
+                            <col className="w-[46%]" />
+                            <col className="w-[18%]" />
+                            <col className="w-[10%]" />
+                            <col className="w-[10%]" />
+                            <col className="w-[10%]" />
+                          </colgroup>
+                          <thead>
+                            <tr className="border-b border-slate-200/80 dark:border-white/[0.08] text-[11.5px] font-medium text-slate-500 dark:text-slate-400">
+                              <th className="pl-5 pr-2 py-2.5 text-left">#</th>
+                              <th className="px-3 py-2.5">{isHindi ? 'वीडियो' : 'Video'}</th>
+                              <th className="px-3 py-2.5 text-right">{isHindi ? 'व्यूज़' : 'Views'}</th>
+                              <th className="px-3 py-2.5 text-right">{isHindi ? 'लाइक्स' : 'Likes'}</th>
+                              <th className="px-3 py-2.5 text-right">{isHindi ? 'कमेंट्स' : 'Comments'}</th>
+                              <th className="pl-2 pr-5 py-2.5 text-right">{isHindi ? 'एक्शन' : 'Action'}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+                            {topVideos.map((v, idx) => {
+                              const sharePct = Math.max(2, Math.round(((v.viewsCount || 0) / maxTopViews) * 100));
+                              return (
+                                <tr
+                                  key={v.videoId}
+                                  className="hover:bg-slate-50/80 dark:hover:bg-white/[0.03] transition-colors"
+                                >
+                                  <td className="pl-5 pr-2 py-3 text-[12px] font-medium text-slate-400 dark:text-slate-500 tabular-nums">
+                                    {idx + 1}
+                                  </td>
+                                  <td className="px-3 py-3">
+                                    <button
+                                      type="button"
+                                      onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
+                                      className="flex items-center gap-3 min-w-0 text-left w-full cursor-pointer group"
+                                    >
+                                      <div className="w-16 aspect-video rounded-md overflow-hidden bg-slate-100 dark:bg-white/[0.05] shrink-0">
+                                        {v.thumbnailUrl ? (
+                                          <img
+                                            src={v.thumbnailUrl}
+                                            alt={v.title}
+                                            referrerPolicy="no-referrer"
+                                            className="w-full h-full object-cover"
+                                          />
+                                        ) : (
+                                          <div className="w-full h-full flex items-center justify-center text-slate-400">
+                                            <Film className="w-4 h-4" />
+                                          </div>
+                                        )}
+                                      </div>
+                                      <div className="min-w-0 flex-1">
+                                        <p className="text-[13px] font-medium text-slate-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                                          {v.title}
+                                        </p>
+                                        <p className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+                                          {v.isShort ? (isHindi ? 'शॉर्ट' : 'Short') : (isHindi ? 'वीडियो' : 'Video')}
+                                          <span aria-hidden="true"> · </span>
+                                          {v.createdAt ? formatTimeAgo(v.createdAt) : ''}
+                                        </p>
+                                      </div>
+                                    </button>
+                                  </td>
+                                  <td className="px-3 py-3 text-right tabular-nums">
+                                    <div className="flex flex-col items-end gap-1.5">
+                                      <span className="text-[13px] font-medium text-slate-900 dark:text-white">
+                                        {formatViews(v.viewsCount || 0)}
+                                      </span>
+                                      <div className="w-20 h-1 rounded-full bg-slate-100 dark:bg-white/[0.08] overflow-hidden">
+                                        <div
+                                          className="h-full rounded-full bg-blue-600 dark:bg-blue-500"
+                                          style={{ width: `${(v.viewsCount || 0) > 0 ? sharePct : 0}%` }}
+                                        />
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="px-3 py-3 text-right text-[12.5px] text-slate-600 dark:text-slate-300 tabular-nums">
+                                    {formatViews(v.likesCount || 0)}
+                                  </td>
+                                  <td className="px-3 py-3 text-right text-[12.5px] text-slate-600 dark:text-slate-300 tabular-nums">
+                                    {formatViews(v.commentsCount || 0)}
+                                  </td>
+                                  <td className="pl-2 pr-5 py-3 text-right">
+                                    <button
+                                      type="button"
+                                      onClick={() => (isAdminInspect ? navigate(v.isShort ? 'shorts' : 'watch', v.videoId) : handleEditClick(v))}
+                                      className="h-8 px-2.5 text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] rounded-lg cursor-pointer transition-colors whitespace-nowrap"
+                                    >
+                                      {isAdminInspect ? (isHindi ? 'देखें' : 'Watch') : (isHindi ? 'एडिट' : 'Edit')}
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Mobile Clean Stacked List */}
+                      <div className="md:hidden divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+                        {topVideos.map((v, idx) => (
+                          <button
+                            key={v.videoId}
+                            type="button"
+                            onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
+                            className="w-full px-4 py-3 flex items-center gap-3 text-left hover:bg-slate-50/80 dark:hover:bg-white/[0.03] transition-colors cursor-pointer"
+                          >
+                            <span className="w-4 text-[12px] font-medium text-slate-400 tabular-nums shrink-0">
+                              {idx + 1}
+                            </span>
+                            <div className="w-16 aspect-video rounded-md overflow-hidden bg-slate-100 dark:bg-white/[0.05] shrink-0">
+                              {v.thumbnailUrl ? (
+                                <img
+                                  src={v.thumbnailUrl}
+                                  alt={v.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-slate-400">
+                                  <Film className="w-4 h-4" />
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="text-[13px] font-medium text-slate-900 dark:text-white truncate">
+                                {v.title}
+                              </p>
+                              <p className="text-[11.5px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                                {formatViews(v.viewsCount || 0)} {isHindi ? 'व्यूज़' : 'views'}
+                                <span aria-hidden="true"> · </span>
+                                {formatViews(v.likesCount || 0)} {isHindi ? 'लाइक्स' : 'likes'}
+                                <span aria-hidden="true"> · </span>
+                                {formatViews(v.commentsCount || 0)} {isHindi ? 'कमेंट्स' : 'comments'}
+                              </p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </>
                   )}
                 </div>
 
               </div>
-
-            </div>
-          )}
+            );
+          })()}
 
           {/* CONTENT TAB VIEW (Full Video Management Catalog) */}
           {(activeTab === 'content' || showVideoCatalog) && (
-            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden animate-in fade-in">
-              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center">
-                    <Film className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Channel Content</h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{videos.length} uploaded</p>
-                  </div>
+            <div className="bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden animate-in fade-in">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-semibold tracking-tight text-slate-950 dark:text-white flex items-center gap-2">
+                    <span>{isHindi ? 'चैनल कंटेंट' : 'Channel content'}</span>
+                    <span className="text-[12px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                      {videos.length}
+                    </span>
+                  </h3>
+                  <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                    {isHindi
+                      ? 'अपने वीडियो, विज़िबिलिटी, व्यूज़ और एंगेजमेंट एक नज़र में मैनेज करें'
+                      : 'Manage visibility, views, engagement, and edits in one view'}
+                  </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   {!isAdminInspect && (
                     <button
+                      type="button"
                       onClick={() => navigate('upload')}
-                      className="px-3.5 py-2 bg-[#065fd4] hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                      className="h-9 px-3.5 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 rounded-lg text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <Plus className="w-4 h-4" />
-                      <span>Upload video</span>
+                      <span>{isHindi ? 'अपलोड' : 'Upload'}</span>
                     </button>
                   )}
                   {showVideoCatalog && activeTab !== 'content' && (
                     <button
+                      type="button"
                       onClick={() => setShowVideoCatalog(false)}
-                      className="px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
+                      className="h-9 px-3 text-[12.5px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.07] border border-slate-200 dark:border-white/[0.1] rounded-lg cursor-pointer transition-colors"
                     >
-                      Close
+                      {isHindi ? 'बंद करें' : 'Close'}
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* DESKTOP CONTENT TABLE */}
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead className="bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800">
+              {/* DESKTOP CONTENT TABLE — fixed proportional layout, zero horizontal scroll */}
+              <div className="hidden md:block w-full">
+                <table className="w-full table-fixed text-left border-collapse">
+                  <colgroup>
+                    <col className="w-[41%] lg:w-[43%]" />
+                    <col className="w-[14%] lg:w-[12%]" />
+                    <col className="hidden lg:table-column lg:w-[11%]" />
+                    <col className="w-[11%] lg:w-[9%]" />
+                    <col className="w-[17%] lg:w-[13%]" />
+                    <col className="w-[17%] lg:w-[12%]" />
+                  </colgroup>
+                  <thead className="bg-slate-50/75 dark:bg-white/[0.025] border-b border-slate-200/80 dark:border-white/[0.07]">
                     <tr>
-                      <th className="px-5 py-3 text-xs font-medium text-slate-500 dark:text-slate-400">Video</th>
-                      <th className="px-5 py-3 text-xs font-medium text-slate-500 dark:text-slate-400">Visibility</th>
-                      <th className="px-5 py-3 text-xs font-medium text-slate-500 dark:text-slate-400">Date</th>
-                      <th className="px-5 py-3 text-xs font-medium text-slate-500 dark:text-slate-400 text-right">Views</th>
-                      <th className="px-5 py-3 text-xs font-medium text-slate-500 dark:text-slate-400 text-right">Engagement</th>
-                      <th className="px-5 py-3 text-xs font-medium text-slate-500 dark:text-slate-400 text-center">Actions</th>
+                      <th className="pl-5 pr-3 py-2.5 text-[11.5px] font-medium text-slate-500 dark:text-slate-400">
+                        {isHindi ? 'वीडियो' : 'Video'}
+                      </th>
+                      <th className="px-2.5 py-2.5 text-[11.5px] font-medium text-slate-500 dark:text-slate-400">
+                        {isHindi ? 'स्थिति' : 'Visibility'}
+                      </th>
+                      <th className="hidden lg:table-cell px-2.5 py-2.5 text-[11.5px] font-medium text-slate-500 dark:text-slate-400">
+                        {isHindi ? 'तारीख' : 'Date'}
+                      </th>
+                      <th className="px-2.5 py-2.5 text-[11.5px] font-medium text-slate-500 dark:text-slate-400 text-right">
+                        {isHindi ? 'व्यूज़' : 'Views'}
+                      </th>
+                      <th className="px-2.5 py-2.5 text-[11.5px] font-medium text-slate-500 dark:text-slate-400 text-right">
+                        {isHindi ? 'एंगेजमेंट' : 'Engagement'}
+                      </th>
+                      <th className="pl-2.5 pr-5 py-2.5 text-[11.5px] font-medium text-slate-500 dark:text-slate-400 text-right">
+                        {isHindi ? 'एक्शन' : 'Actions'}
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  <tbody className="divide-y divide-slate-200/65 dark:divide-white/[0.06]">
                     {videos.length === 0 ? (
-                      <tr><td colSpan={6} className="p-12 text-center text-sm text-slate-500 dark:text-slate-400">Your channel has no videos yet. Upload your first video to get started.</td></tr>
+                      <tr>
+                        <td colSpan={6} className="p-12 text-center text-sm text-slate-500 dark:text-slate-400">
+                          {isHindi
+                            ? 'आपके चैनल पर अभी कोई वीडियो नहीं है। शुरू करने के लिए पहला वीडियो अपलोड करें।'
+                            : 'Your channel has no videos yet. Upload your first video to get started.'}
+                        </td>
+                      </tr>
                     ) : (
-                      videos.map((v) => (
-                        <tr key={v.videoId} className="group hover:bg-slate-50/80 dark:hover:bg-slate-800/30 transition-colors">
-                          <td className="px-5 py-3.5 min-w-[300px]">
-                            <div className="flex gap-3.5 items-center">
-                              <div className="w-24 aspect-video rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 shrink-0 border border-slate-200/80 dark:border-slate-700/80 relative">
-                                <img src={v.thumbnailUrl} alt="" className="w-full h-full object-cover" />
-                                {v.isShort && <span className="absolute top-1 left-1 bg-rose-600 text-white text-[9px] font-semibold px-1.5 py-0.5 rounded">Clip</span>}
-                              </div>
-                              <div className="min-w-0">
-                                <h4 className="text-sm font-medium text-slate-900 dark:text-white truncate hover:text-[#065fd4] cursor-pointer" onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}>{v.title}</h4>
-                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{v.category}</p>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <span className="inline-flex items-center gap-1.5 text-xs font-medium capitalize text-slate-700 dark:text-slate-300">
-                              {v.visibility === 'public' ? <Globe className="w-3.5 h-3.5 text-emerald-600" /> : v.visibility === 'private' ? <Lock className="w-3.5 h-3.5 text-rose-500" /> : <EyeOff className="w-3.5 h-3.5 text-amber-500" />}
-                              {v.visibility}
-                            </span>
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{new Date(v.createdAt).toLocaleDateString()}</span>
-                          </td>
-                          <td className="px-5 py-3.5 text-right font-semibold text-slate-900 dark:text-white text-sm tabular-nums">
-                            {v.viewsCount}
-                          </td>
-                          <td className="px-5 py-3.5 text-right text-slate-600 dark:text-slate-400 text-xs tabular-nums">
-                            <div className="flex items-center justify-end gap-3">
-                              <span className="inline-flex items-center gap-1"><Heart className="w-3.5 h-3.5 text-rose-500" /> {v.likesCount}</span>
-                              <span className="inline-flex items-center gap-1"><MessageSquare className="w-3.5 h-3.5 text-blue-500" /> {v.commentsCount}</span>
-                            </div>
-                          </td>
-                          <td className="px-5 py-3.5">
-                            {isAdminInspect ? (
-                              <div className="flex items-center justify-center">
+                      videos.map((v) => {
+                        const formattedDate = new Date(v.createdAt).toLocaleDateString(
+                          isHindi ? 'hi-IN' : 'en-IN',
+                          { day: 'numeric', month: 'short', year: 'numeric' }
+                        );
+                        return (
+                          <tr
+                            key={v.videoId}
+                            className="group hover:bg-slate-50/80 dark:hover:bg-white/[0.03] transition-colors"
+                          >
+                            <td className="pl-5 pr-3 py-3 min-w-0">
+                              <div className="flex gap-3 items-center min-w-0">
                                 <button
+                                  type="button"
                                   onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
-                                  className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg flex items-center gap-1 cursor-pointer"
+                                  className="w-20 lg:w-24 aspect-video rounded-md overflow-hidden bg-slate-100 dark:bg-white/[0.06] shrink-0 border border-slate-200/70 dark:border-white/[0.08] relative cursor-pointer"
+                                  aria-label={v.title}
+                                >
+                                  <img
+                                    src={v.thumbnailUrl}
+                                    alt=""
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover transition-opacity group-hover:opacity-90"
+                                  />
+                                  {v.isShort && (
+                                    <span className="absolute top-1 left-1 bg-black/75 text-white text-[9px] font-medium px-1 py-0.5 rounded leading-none">
+                                      Clip
+                                    </span>
+                                  )}
+                                  {v.duration > 0 && (
+                                    <span className="absolute bottom-1 right-1 bg-black/75 text-white text-[9.5px] font-medium px-1 py-0.5 rounded leading-none tabular-nums">
+                                      {formatDuration(v.duration)}
+                                    </span>
+                                  )}
+                                </button>
+                                <div className="min-w-0 flex-1">
+                                  <h4
+                                    className="text-[13.5px] font-medium text-slate-900 dark:text-slate-100 truncate hover:text-slate-950 dark:hover:text-white hover:underline cursor-pointer leading-snug"
+                                    onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
+                                    title={v.title}
+                                  >
+                                    {v.title}
+                                  </h4>
+                                  <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
+                                    <span>{v.category || (v.isShort ? 'Clip' : 'Video')}</span>
+                                    <span className="lg:hidden"> · {formattedDate}</span>
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+
+                            <td className="px-2.5 py-3">
+                              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium capitalize text-slate-700 dark:text-slate-300 truncate max-w-full">
+                                {v.visibility === 'public' ? (
+                                  <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                ) : v.visibility === 'private' ? (
+                                  <Lock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
+                                ) : (
+                                  <EyeOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                                )}
+                                <span className="truncate">{v.visibility}</span>
+                              </span>
+                            </td>
+
+                            <td className="hidden lg:table-cell px-2.5 py-3">
+                              <span className="text-[12px] text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                                {formattedDate}
+                              </span>
+                            </td>
+
+                            <td className="px-2.5 py-3 text-right">
+                              <span className="text-[13px] font-medium text-slate-900 dark:text-slate-100 tabular-nums">
+                                {formatViews(v.viewsCount || 0)}
+                              </span>
+                            </td>
+
+                            <td className="px-2.5 py-3 text-right">
+                              <div className="inline-flex items-center justify-end gap-2.5 text-[12px] text-slate-600 dark:text-slate-400 tabular-nums">
+                                <span
+                                  className="inline-flex items-center gap-1"
+                                  title={isHindi ? 'लाइक्स' : 'Likes'}
+                                >
+                                  <Heart className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                                  <span>{formatViews(v.likesCount || 0)}</span>
+                                </span>
+                                <span
+                                  className="inline-flex items-center gap-1"
+                                  title={isHindi ? 'कमेंट्स' : 'Comments'}
+                                >
+                                  <MessageSquare className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
+                                  <span>{formatViews(v.commentsCount || 0)}</span>
+                                </span>
+                              </div>
+                            </td>
+
+                            <td className="pl-2.5 pr-5 py-3 text-right">
+                              {isAdminInspect ? (
+                                <button
+                                  type="button"
+                                  onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-slate-200 text-[12px] font-medium rounded-lg cursor-pointer transition-colors"
                                 >
                                   <Play className="w-3 h-3 fill-current" />
-                                  <span>Watch</span>
+                                  <span>{isHindi ? 'देखें' : 'Watch'}</span>
                                 </button>
-                              </div>
-                            ) : (
-                              <div className="flex items-center justify-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
-                                <button
-                                  onClick={() => setCaptionEditorVideo(v)}
-                                  className="p-2 hover:bg-purple-50 dark:hover:bg-purple-900/20 text-slate-500 hover:text-purple-600 rounded-lg transition-colors cursor-pointer"
-                                  title="Manage Subtitles / Captions"
-                                >
-                                  <Subtitles className="w-4 h-4" />
-                                </button>
-                                <button onClick={() => handleEditClick(v)} className="p-2 hover:bg-blue-50 dark:hover:bg-blue-900/20 text-slate-500 hover:text-blue-600 rounded-lg transition-colors cursor-pointer" title="Edit Video"><Edit3 className="w-4 h-4" /></button>
-                                <button onClick={() => handleDeleteClick(v)} className="p-2 hover:bg-rose-50 dark:hover:bg-rose-900/20 text-slate-500 hover:text-rose-600 rounded-lg transition-colors cursor-pointer" title="Delete Video"><Trash2 className="w-4 h-4" /></button>
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      ))
+                              ) : (
+                                <div className="inline-flex items-center justify-end gap-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setCaptionEditorVideo(v)}
+                                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                                    title={isHindi ? 'सबटाइटल / कैप्शन' : 'Subtitles / Captions'}
+                                    aria-label={isHindi ? 'सबटाइटल / कैप्शन' : 'Subtitles / Captions'}
+                                  >
+                                    <Subtitles className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEditClick(v)}
+                                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.08] hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                                    title={isHindi ? 'वीडियो एडिट करें' : 'Edit video'}
+                                    aria-label={isHindi ? 'वीडियो एडिट करें' : 'Edit video'}
+                                  >
+                                    <Edit3 className="w-4 h-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteClick(v)}
+                                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                                    title={isHindi ? 'वीडियो हटाएं' : 'Delete video'}
+                                    aria-label={isHindi ? 'वीडियो हटाएं' : 'Delete video'}
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
               </div>
 
               {/* MOBILE VIDEO CARDS */}
-              <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              <div className="md:hidden divide-y divide-slate-200/70 dark:divide-white/[0.07]">
                 {videos.length === 0 ? (
                   <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-                    Your channel has no videos yet. Upload your first video to get started.
+                    {isHindi
+                      ? 'आपके चैनल पर अभी कोई वीडियो नहीं है। शुरू करने के लिए पहला वीडियो अपलोड करें।'
+                      : 'Your channel has no videos yet. Upload your first video to get started.'}
                   </div>
                 ) : (
                   videos.map((v) => (
                     <div key={v.videoId} className="p-4 space-y-3">
                       <div className="flex gap-3">
-                        <div
+                        <button
+                          type="button"
                           onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
-                          className="relative w-28 aspect-video rounded-lg overflow-hidden bg-slate-900 shrink-0 cursor-pointer border border-slate-200/80 dark:border-slate-800"
+                          className="relative w-28 aspect-video rounded-md overflow-hidden bg-slate-100 dark:bg-white/[0.06] shrink-0 cursor-pointer border border-slate-200/70 dark:border-white/[0.08]"
+                          aria-label={v.title}
                         >
-                          <img src={v.thumbnailUrl} alt={v.title} className="w-full h-full object-cover" />
+                          <img
+                            src={v.thumbnailUrl}
+                            alt={v.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
                           {v.isShort && (
-                            <span className="absolute top-1 left-1 bg-rose-600 text-white text-[9px] font-semibold px-1.5 py-0.5 rounded">
+                            <span className="absolute top-1 left-1 bg-black/75 text-white text-[9px] font-medium px-1 py-0.5 rounded leading-none">
                               Clip
                             </span>
                           )}
-                          <div className="absolute bottom-1 right-1 px-1 py-0.5 bg-black/80 text-white text-[10px] font-medium rounded tabular-nums">
-                            {v.duration ? formatDuration(v.duration) : '01:24'}
-                          </div>
-                        </div>
+                          {v.duration > 0 && (
+                            <div className="absolute bottom-1 right-1 px-1 py-0.5 bg-black/75 text-white text-[10px] font-medium rounded tabular-nums leading-none">
+                              {formatDuration(v.duration)}
+                            </div>
+                          )}
+                        </button>
 
                         <div className="flex-1 min-w-0 space-y-1">
                           <h4
                             onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
-                            className="text-sm font-medium text-slate-900 dark:text-white line-clamp-2 leading-snug cursor-pointer hover:text-[#065fd4]"
+                            className="text-[13.5px] font-medium text-slate-900 dark:text-white line-clamp-2 leading-snug cursor-pointer"
                           >
                             {v.title}
                           </h4>
 
-                          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
+                          <div className="flex items-center gap-1.5 text-[11.5px] text-slate-500 dark:text-slate-400 flex-wrap">
                             <span className="inline-flex items-center gap-1 capitalize">
                               {v.visibility === 'public' ? (
-                                <Globe className="w-3 h-3 text-emerald-600" />
+                                <Globe className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                               ) : v.visibility === 'private' ? (
-                                <Lock className="w-3 h-3 text-rose-500" />
+                                <Lock className="w-3 h-3 text-slate-500 dark:text-slate-400" />
                               ) : (
-                                <EyeOff className="w-3 h-3 text-amber-500" />
+                                <EyeOff className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                               )}
                               <span>{v.visibility}</span>
                             </span>
-                            <span>•</span>
-                            <span className="tabular-nums">{new Date(v.createdAt).toLocaleDateString()}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">
+                              {new Date(v.createdAt).toLocaleDateString(
+                                isHindi ? 'hi-IN' : 'en-IN',
+                                { day: 'numeric', month: 'short', year: 'numeric' }
+                              )}
+                            </span>
                           </div>
 
-                          <div className="flex items-center gap-3 pt-0.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                          <div className="flex items-center gap-3 pt-0.5 text-[11.5px] text-slate-600 dark:text-slate-400 tabular-nums">
                             <span className="inline-flex items-center gap-1">
-                              <Eye className="w-3.5 h-3.5 text-blue-500" /> {v.viewsCount || 0}
+                              <Eye className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
+                              {formatViews(v.viewsCount || 0)}
                             </span>
                             <span className="inline-flex items-center gap-1">
-                              <Heart className="w-3.5 h-3.5 text-rose-500" /> {v.likesCount || 0}
+                              <Heart className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
+                              {formatViews(v.likesCount || 0)}
                             </span>
                             <span className="inline-flex items-center gap-1">
-                              <MessageSquare className="w-3.5 h-3.5 text-purple-500" /> {v.commentsCount || 0}
+                              <MessageSquare className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
+                              {formatViews(v.commentsCount || 0)}
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800/60">
-                        <div className="flex items-center gap-2">
+                      <div className="flex items-center justify-between pt-2.5 border-t border-slate-200/60 dark:border-white/[0.06]">
+                        <div className="flex items-center gap-1.5">
                           <button
+                            type="button"
                             onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
-                            className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg flex items-center gap-1 cursor-pointer"
+                            className="h-8 px-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.07] dark:hover:bg-white/[0.12] text-slate-800 dark:text-slate-200 text-[12px] font-medium rounded-lg inline-flex items-center gap-1 cursor-pointer transition-colors"
                           >
                             <Play className="w-3 h-3 fill-current" />
-                            <span>Play</span>
+                            <span>{isHindi ? 'देखें' : 'Play'}</span>
                           </button>
                           {!isAdminInspect && (
                             <button
+                              type="button"
                               onClick={() => setCaptionEditorVideo(v)}
-                              className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 text-purple-600 dark:text-purple-300 text-xs font-medium rounded-lg flex items-center gap-1 cursor-pointer"
+                              className="h-8 px-2.5 border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-white/[0.06] text-slate-700 dark:text-slate-300 text-[12px] font-medium rounded-lg inline-flex items-center gap-1 cursor-pointer transition-colors"
                             >
                               <Subtitles className="w-3.5 h-3.5" />
                               <span>CC</span>
@@ -2038,18 +2550,22 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                         </div>
 
                         {!isAdminInspect && (
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1">
                             <button
+                              type="button"
                               onClick={() => handleEditClick(v)}
-                              className="p-2 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg cursor-pointer"
-                              title="Edit"
+                              className="w-8 h-8 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] rounded-lg cursor-pointer transition-colors"
+                              title={isHindi ? 'एडिट' : 'Edit'}
+                              aria-label={isHindi ? 'एडिट' : 'Edit'}
                             >
                               <Edit3 className="w-4 h-4" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleDeleteClick(v)}
-                              className="p-2 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 rounded-lg cursor-pointer"
-                              title="Delete"
+                              className="w-8 h-8 inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-400 rounded-lg cursor-pointer transition-colors"
+                              title={isHindi ? 'हटाएं' : 'Delete'}
+                              aria-label={isHindi ? 'हटाएं' : 'Delete'}
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>

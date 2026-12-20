@@ -125,7 +125,6 @@ type AdminSection =
   | 'tools' 
   | 'sounds' 
   | 'advertising' 
-  | 'pro_members'
   | 'settings'
   | 'payments_ads'
   | 'languages'
@@ -1169,10 +1168,6 @@ export const AdminPanel: React.FC = () => {
         addToast('Admin accounts automatically keep the verified Blue Tick.', 'info');
         return;
       }
-      if (targetUser.isPro) {
-        addToast('Blue Tick is active via Pro status. Manage it from Pro Users tab.', 'info');
-        return;
-      }
     }
 
     const nextVerified = !currentlyVerified;
@@ -1838,7 +1833,6 @@ export const AdminPanel: React.FC = () => {
         { id: 'paid_videos', label: 'Paid Videos & Earnings', icon: DollarSign },
         { id: 'payments_ads', label: 'Payments & Ads Setup', icon: Wallet },
         { id: 'advertising', label: 'Ad Campaigns', icon: Megaphone },
-        { id: 'pro_members', label: 'Pro System (GoPro)', icon: Sparkles },
         { id: 'verification_requests', label: 'Verification Requests', icon: ShieldCheck, badge: pendingVerificationsCount, badgeTone: 'blue' },
       ],
     },
@@ -1954,10 +1948,6 @@ export const AdminPanel: React.FC = () => {
     advertising: {
       title: 'Ad Campaigns',
       subtitle: 'Monitor active sponsored campaigns, spend limits, and engagement metrics.',
-    },
-    pro_members: {
-      title: 'Pro Members',
-      subtitle: 'Manage creator Pro packages and verified badge status.',
     },
     payments_ads: {
       title: 'Payments & Ads Setup',
@@ -3717,11 +3707,6 @@ export const AdminPanel: React.FC = () => {
                                   {u.isMonetized && (
                                     <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-[10px] font-semibold uppercase">
                                       Monetized
-                                    </span>
-                                  )}
-                                  {u.isPro && (
-                                    <span className="px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 text-[10px] font-semibold uppercase">
-                                      Pro
                                     </span>
                                   )}
                                 </div>
@@ -6712,141 +6697,6 @@ export const AdminPanel: React.FC = () => {
                             </tr>
                           ))
                         )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* SECTION: PRO MEMBERS MANAGER ($10) */}
-            {activeSection === 'pro_members' && (
-              <div className="space-y-5">
-                {/* Stats Header Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
-                    <p className="text-[11px] font-medium uppercase text-slate-400">Total Pro Members</p>
-                    <p className="text-2xl font-semibold text-amber-600 dark:text-amber-400 mt-1 tabular-nums">
-                      {users.filter(u => u.role === 'creator' || u.role === 'admin').length}
-                    </p>
-                    <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">Verified Channel Badge</p>
-                  </div>
-                  <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
-                    <p className="text-[11px] font-medium uppercase text-slate-400">Estimated Pro Revenue</p>
-                    <p className="text-2xl font-semibold font-mono text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
-                      ${(users.filter(u => u.role === 'creator' || u.role === 'admin').length * 10).toFixed(2)} USD
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1">$10 / Member Subscription</p>
-                  </div>
-                  <div className="p-4 rounded-xl bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800">
-                    <p className="text-[11px] font-medium uppercase text-slate-400">Standard Free Members</p>
-                    <p className="text-2xl font-semibold text-slate-900 dark:text-white mt-1 tabular-nums">
-                      {users.filter(u => u.role !== 'creator' && u.role !== 'admin').length}
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1">Eligible for Pro Upgrade</p>
-                  </div>
-                </div>
-
-                {/* Pro Members Table */}
-                <div className="bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                  <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                        Pro Package ($10) Subscribed Members
-                      </h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">Manage Pro subscriptions, grant verified channel badges, and view wallet balances.</p>
-                    </div>
-                  </div>
-
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 text-[11px] font-semibold uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
-                        <tr>
-                          <th className="px-5 py-3">User</th>
-                          <th className="px-5 py-3">Role</th>
-                          <th className="px-5 py-3">Verified Badge</th>
-                          <th className="px-5 py-3">Wallet Balance</th>
-                          <th className="px-5 py-3">Points</th>
-                          <th className="px-5 py-3 text-right">Pro Status Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/70 text-slate-800 dark:text-slate-200">
-                        {users.map((u) => {
-                          const isProUser = isUserVerified(u);
-                          return (
-                            <tr key={u.uid} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
-                              <td className="px-5 py-3.5">
-                                <div className="flex items-center gap-3">
-                                  <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center font-semibold text-xs shrink-0 overflow-hidden border border-slate-200 dark:border-slate-700">
-                                    {u.photoURL ? <img src={u.photoURL} alt={u.displayName || u.username} className="w-full h-full object-cover" /> : getInitials(u.displayName)}
-                                  </div>
-                                  <div>
-                                    <p className="font-semibold text-slate-900 dark:text-white flex items-center gap-1">
-                                      <span>{u.displayName || u.username}</span>
-                                      {isProUser && <CheckCircle2 className="w-3.5 h-3.5 text-sky-500" />}
-                                    </p>
-                                    <p className="text-[11px] text-slate-400">@{u.username}</p>
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="px-5 py-3.5 uppercase font-semibold text-[10px]">
-                                <span className={`px-2 py-0.5 rounded-md ${isProUser ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
-                                  {u.role}
-                                </span>
-                              </td>
-                              <td className="px-5 py-3.5">
-                                {isProUser ? (
-                                  <span className="text-emerald-600 dark:text-emerald-400 font-medium inline-flex items-center gap-1 text-xs">
-                                    <Check className="w-3.5 h-3.5" /> Active Verified
-                                  </span>
-                                ) : (
-                                  <span className="text-slate-400 text-xs">Free Member</span>
-                                )}
-                              </td>
-                              <td className="px-5 py-3.5 font-mono font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
-                                ${(u.walletBalance || 0).toFixed(2)} USD
-                              </td>
-                              <td className="px-5 py-3.5 font-mono font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
-                                {u.points || 0} pts
-                              </td>
-                              <td className="px-5 py-3.5 text-right">
-                                {!isProUser ? (
-                                  <button
-                                    onClick={async () => {
-                                      try {
-                                        await adminService.updateUserProStatus(u.uid, true);
-                                        addToast(`Granted Pro status & Blue Tick to @${u.username}`, 'success');
-                                        const updated = await adminService.getAllUsers();
-                                        setUsers(updated);
-                                      } catch (err) {
-                                        addToast('Failed to grant Pro status.', 'error');
-                                      }
-                                    }}
-                                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium transition-colors cursor-pointer"
-                                  >
-                                    Grant Pro Package
-                                  </button>
-                                ) : (
-                                  <button
-                                    onClick={async () => {
-                                      try {
-                                        await adminService.updateUserProStatus(u.uid, false);
-                                        addToast(`Revoked Pro status for @${u.username}`, 'info');
-                                        const updated = await adminService.getAllUsers();
-                                        setUsers(updated);
-                                      } catch (err) {
-                                        addToast('Failed to revoke Pro status.', 'error');
-                                      }
-                                    }}
-                                    className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-rose-600 hover:text-white text-slate-600 dark:text-slate-300 rounded-lg text-xs font-medium transition-colors cursor-pointer"
-                                  >
-                                    Revoke Pro
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
                       </tbody>
                     </table>
                   </div>

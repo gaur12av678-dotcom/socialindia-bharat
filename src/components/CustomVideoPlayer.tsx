@@ -2601,8 +2601,6 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                       if (activePlayerAd.targetSocialVideoId) {
                         finishActiveAd();
                         navigate('watch', activePlayerAd.targetSocialVideoId);
-                      } else if (activePlayerAd.ctaUrl.startsWith('#/ad-info/') && activePlayerAd.campaignId) {
-                        navigate('ad-info', activePlayerAd.campaignId);
                       } else if (activePlayerAd.ctaUrl.startsWith('http')) {
                         const a = document.createElement('a');
                         a.href = activePlayerAd.ctaUrl;

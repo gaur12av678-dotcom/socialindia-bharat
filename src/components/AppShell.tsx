@@ -26,7 +26,6 @@ import {
   UserCircle2,
   ShieldAlert,
   ShieldCheck,
-  FileText,
   Check,
   Plus,
   HelpCircle,
@@ -136,21 +135,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   // Mobile bottom bar & tools hidden on:
   // 1. Settings ('settings')
   // 2. Search ('search' and when mobile search bar is active)
-  // 3. Advertising ('advertising', 'ad-info', 'ad')
-  // 4. GoPro ('gopro', 'pro')
-  // 5. Admin Hub ('admin')
-  // 6. Watch ('watch')
+  // 3. Admin Hub ('admin')
+  // 4. Watch ('watch')
   const shouldHideBottomNav = 
     isWatchPage ||
     route.path === 'upload' ||
     route.path === 'settings' ||
     route.path === 'search' ||
-    route.path === 'advertising' ||
-    route.path === 'adinfo' ||
-    route.path === 'ad-info' ||
-    route.path === 'ad' ||
-    route.path === 'gopro' ||
-    route.path === 'pro' ||
     isChatPage ||
     isNotificationsPage ||
     route.path === 'admin';
@@ -460,7 +451,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     { label: t('upload_video_btn', 'Upload Video'), path: 'upload', icon: Upload, protected: true },
     { label: t('nav_studio', 'Creator Studio'), path: 'studio', icon: PlusSquare, protected: true },
     { label: t('nav_settings', 'Settings'), path: 'settings', icon: Settings, protected: true },
-    { label: isHindi ? 'भाषा: हिन्दी' : 'Language: English', path: 'language', icon: Globe },
   ];
 
   return (
@@ -1155,21 +1145,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                       <div className="border-t border-slate-100 dark:border-[#27272a] p-1.5">
                         <button
                           onClick={() => {
-                            setProfileDropdownOpen(false);
-                            navigate('language');
-                          }}
-                          className="w-full px-3 py-2 rounded-xl hover:bg-slate-100/80 dark:hover:bg-[#25262c] flex items-center gap-3 transition-colors duration-150 cursor-pointer group"
-                        >
-                          <div className="w-5 h-5 flex items-center justify-center shrink-0 text-amber-500 dark:text-amber-400">
-                            <Globe className="w-4 h-4" />
-                          </div>
-                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 group-hover:text-slate-900 dark:group-hover:text-white transition-colors flex-1 text-left">
-                            {isHindi ? 'भाषा: हिन्दी (सक्रिय)' : 'Language: English'}
-                          </span>
-                        </button>
-
-                        <button
-                          onClick={() => {
                             const isDarkActive = document.documentElement.classList.contains('dark');
                             setTheme(isDarkActive ? 'light' : 'dark');
                           }}
@@ -1269,21 +1244,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                             {isHindi ? 'फ़ीडबैक भेजें' : 'Send Feedback'}
                           </span>
                         </button>
-
-                        <button
-                          onClick={() => {
-                            setProfileDropdownOpen(false);
-                            navigate('guidelines');
-                          }}
-                          className="w-full px-3 py-2 rounded-xl hover:bg-slate-100/80 dark:hover:bg-[#25262c] flex items-center gap-3 transition-colors duration-150 cursor-pointer group"
-                        >
-                          <div className="w-5 h-5 flex items-center justify-center shrink-0 text-slate-500 dark:text-slate-400 group-hover:text-[#2563eb] dark:group-hover:text-[#3b82f6] transition-colors">
-                            <FileText className="w-4 h-4" />
-                          </div>
-                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 group-hover:text-slate-900 dark:group-hover:text-white transition-colors flex-1 text-left">
-                            {isHindi ? 'कम्युनिटी दिशानिर्देश' : 'Community Guidelines'}
-                          </span>
-                        </button>
                       </div>
 
                       {/* 5. Account Switch & Sign Out */}
@@ -1357,362 +1317,467 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           />
         )}
 
-        {/* SIDEBAR (Desktop Only or Watch Page Drawer Overlay) */}
-        <aside 
-          className={
-            isWatchPage
-              ? `fixed inset-y-0 left-0 h-screen w-64 bg-white dark:bg-[#0f0f0f] border-r-0 z-[1000] transition-transform duration-200 select-none shadow-[2px_0_12px_rgba(0,0,0,0.15)] flex flex-col ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`
-              : `hidden md:block shrink-0 bg-white/95 dark:bg-[#0e0f12] border-r border-slate-200/80 dark:border-slate-800/80 transition-all duration-200 z-30 select-none ${isChatPage ? 'w-[76px]' : sidebarOpen ? 'w-64' : 'w-0 overflow-hidden border-r-0'}`
-          }
-        >
-          {isWatchPage && (
-            <div className="h-16 shrink-0 flex items-center justify-between px-3 border-b border-[#e5e5e5] dark:border-[#262626]">
-              <SocialIndiaLogo onClick={handleHomeClick} forceWhiteText={false} />
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(false)}
-                className="p-2 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10"
-                aria-label={isHindi ? 'मेनू बंद करें' : 'Close Menu'}
-                title={isHindi ? 'बंद करें' : 'Close'}
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-            </div>
-          )}
-          <div className={`${isWatchPage ? 'flex-1 min-h-0 overflow-y-auto' : isChatPage ? 'sticky top-0 h-screen overflow-y-auto' : 'sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto'} px-3.5 py-4 space-y-5 scrollbar-none ${isChatPage ? '[&_span]:hidden [&_button]:!justify-center [&_button]:!px-2 [&_button>div]:!justify-center [&_button>div]:!gap-0 [&_button>div]:w-full' : ''}`}>
-            
-            {/* 1. Feeds & Discover Section */}
-            <div className="space-y-1">
-              <span className="px-3 text-[11px] font-extrabold uppercase tracking-[0.12em] text-[#606060] dark:text-[#999999] block mb-2">
-                {isHindi ? 'खोजें' : 'DISCOVER'}
-              </span>
+        {/* SIDEBAR (Desktop Rail / Expanded Sidebar, or Watch Page Overlay Drawer) */}
+        {(() => {
+          const isMiniRail = !isWatchPage && (isChatPage || !sidebarOpen);
+          const isHomeActive = route.path === 'home' && !route.searchParams?.category;
+          const isExploreActive = route.path === 'explore' || route.path === 'community';
+          const isTrendingActive = route.path === 'trending';
+          const isClipsActive = route.path === 'shorts' && !route.param;
+          const isFollowingActive = route.path === 'subscriptions';
+          const isChatActive = route.path === 'chat' || route.path === 'messages';
+          const isHistoryActive = route.path === 'history';
+          const isLikedActive = route.path === 'liked' || route.path === 'liked-videos';
+          const isPlaylistsActive = route.path === 'playlists' || route.path === 'playlist';
+          const isSavedActive = route.path === 'saved';
+          const isDownloadsActive = route.path === 'downloads';
+          const isGetAppActive =
+            route.path === 'settings' && (route.param === 'app_download' || route.param === 'download');
+          const isAdminActive = route.path === 'admin';
 
-              {/* Home */}
-              <a
-                href="/"
-                onClick={(e) => {
-                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                    e.preventDefault();
-                    handleHomeClick();
-                  }
-                }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
-                  route.path === 'home' && !route.searchParams?.category
-                    ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400 font-bold border-l-[3px] border-[#2563eb] rounded-l-xs shadow-xs' 
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1a1b20]'
-                }`}
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <Home className={`w-[18px] h-[18px] shrink-0 transition-transform group-hover:scale-110 ${route.path === 'home' && !route.searchParams?.category ? 'text-[#2563eb] dark:text-blue-400 fill-[#2563eb]/20' : 'text-slate-500 dark:text-slate-400'}`} />
-                  <span className="truncate">{t('nav_home', 'Home')}</span>
+          const navItemClass = (active: boolean) =>
+            `w-full h-10 flex items-center justify-between gap-2 px-3 rounded-lg text-[13.5px] transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 ${
+              active
+                ? 'bg-slate-100 dark:bg-white/[0.1] text-slate-950 dark:text-white font-semibold'
+                : 'text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-100/75 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white'
+            }`;
+
+          const navIconClass = (active: boolean) =>
+            `w-[18px] h-[18px] shrink-0 transition-colors duration-150 ${
+              active
+                ? 'text-slate-950 dark:text-white'
+                : 'text-slate-500 dark:text-slate-400'
+            }`;
+
+          const railItemClass = (active: boolean) =>
+            `w-full py-2.5 px-1 rounded-lg flex flex-col items-center justify-center gap-1 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 relative ${
+              active
+                ? 'bg-slate-100 dark:bg-white/[0.1] text-slate-950 dark:text-white font-semibold'
+                : 'text-slate-600 dark:text-slate-400 font-medium hover:bg-slate-100/75 dark:hover:bg-white/[0.06] hover:text-slate-950 dark:hover:text-white'
+            }`;
+
+          const warmChat = () => {
+            void import('../pages/Chat');
+            if (activeUid) void chatService.warmUserChats(activeUid);
+          };
+
+          const handleNavLinkClick = (e: React.MouseEvent, action: () => void) => {
+            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+              e.preventDefault();
+              action();
+            }
+          };
+
+          return (
+            <aside
+              aria-label={isHindi ? 'साइडबार नेविगेशन' : 'Sidebar navigation'}
+              className={
+                isWatchPage
+                  ? `fixed inset-y-0 left-0 h-screen w-[248px] bg-white dark:bg-[#0f0f0f] border-r border-slate-200/80 dark:border-white/[0.08] z-[1000] transition-transform duration-200 ease-out select-none shadow-[0_12px_32px_rgba(0,0,0,0.18)] flex flex-col ${
+                      sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+                    }`
+                  : `hidden md:block shrink-0 bg-white dark:bg-[#0f0f0f] border-r border-slate-200/75 dark:border-white/[0.08] transition-[width] duration-200 ease-out z-30 select-none ${
+                      isMiniRail ? 'w-[72px]' : 'w-[240px]'
+                    }`
+              }
+            >
+              {isWatchPage && (
+                <div className="h-16 shrink-0 flex items-center justify-between px-4 border-b border-slate-200/75 dark:border-white/[0.08]">
+                  <SocialIndiaLogo onClick={handleHomeClick} forceWhiteText={false} />
+                  <button
+                    type="button"
+                    onClick={() => setSidebarOpen(false)}
+                    className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                    aria-label={isHindi ? 'मेनू बंद करें' : 'Close menu'}
+                    title={isHindi ? 'बंद करें' : 'Close'}
+                  >
+                    <X className="w-[18px] h-[18px]" />
+                  </button>
                 </div>
-              </a>
-
-              {/* Explore: SocialIndia public posts feed */}
-              <a
-                href="/community"
-                onClick={(e) => {
-                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                    e.preventDefault();
-                    navigate('explore');
-                  }
-                }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
-                  route.path === 'explore' || route.path === 'community'
-                    ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400 border-l-[3px] border-[#2563eb] rounded-l-xs shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1a1b20]'
-                }`}
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <Globe className="w-[18px] h-[18px] shrink-0 text-[#2563eb]" />
-                  <span className="truncate">Explore</span>
-                </div>
-              </a>
-
-              {/* Trending */}
-              <a
-                href="/trending"
-                onClick={(e) => {
-                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                    e.preventDefault();
-                    navigate('trending');
-                  }
-                }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
-                  route.path === 'trending'
-                    ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400 font-bold border-l-[3px] border-[#2563eb] rounded-l-xs shadow-xs' 
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1a1b20]'
-                }`}
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <Flame className={`w-[18px] h-[18px] shrink-0 transition-transform group-hover:scale-110 ${route.path === 'trending' ? 'text-rose-500 fill-rose-500' : 'text-rose-500/80'}`} />
-                  <span className="truncate">{t('nav_trending', 'Trending')}</span>
-                </div>
-              </a>
-
-              {/* Clips */}
-              <a
-                href="/clips"
-                onClick={(e) => {
-                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                    e.preventDefault();
-                    navigate('clips');
-                  }
-                }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
-                  route.path === 'shorts' && !route.param
-                    ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400 font-bold border-l-[3px] border-[#2563eb] rounded-l-xs shadow-xs' 
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1a1b20]'
-                }`}
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <ShortsLogo className={`w-5 h-5 shrink-0 transition-transform group-hover:scale-110 ${route.path === 'shorts' && !route.param ? 'scale-110' : 'opacity-95'}`} />
-                  <span className="truncate">{t('nav_shorts', 'Clips')}</span>
-                </div>
-              </a>
-
-              {!isChatPage && (
-                <div className="px-3 pt-2 pb-1 text-[11px] font-extrabold uppercase tracking-wider text-[#606060] dark:text-[#999999]">{isHindi ? 'आपका नेटवर्क' : 'YOUR NETWORK'}</div>
               )}
-              {/* Following */}
-              <button
-                onClick={() => navigate('subscriptions')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
-                  route.path === 'subscriptions'
-                    ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400 font-bold border-l-[3px] border-[#2563eb] rounded-l-xs shadow-xs' 
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1a1b20]'
-                }`}
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <svg 
-                    viewBox="0 0 24 24" 
-                    fill="currentColor" 
-                    className={`w-[18px] h-[18px] shrink-0 transition-transform group-hover:scale-110 ${
-                      route.path === 'subscriptions' 
-                        ? 'text-[#2563eb] dark:text-blue-400' 
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {route.path === 'subscriptions' ? (
-                      <path d="M20 8H4V6h16v2zm-2-6H6v2h12V2zm4 10v8c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2v-8c0-1.1.9-2 2-2h16c1.1 0 2 .9 2 2zm-12 7l6-3.5L10 12v7z" />
-                    ) : (
-                      <path d="M18.7 8.7H5.3V7h13.4v1.7zm-1.7-5H7v1.7h10V3.7zm3.3 8.3v8c0 .9-.8 1.7-1.7 1.7H5.7c-.9 0-1.7-.8-1.7-1.7v-8c0-.9.8-1.7 1.7-1.7h12.9c1 0 1.7.8 1.7 1.7zm-1.7 0H5.7v8h12.9v-8zm-7.6 1.7l4.5 2.3-4.5 2.3v-4.6z" />
-                    )}
-                  </svg>
-                  <span className="truncate">{t('nav_subscriptions', 'Following')}</span>
-                </div>
-              </button>
 
-              {/* Messages / Direct Chat */}
-              <button
-                onClick={() => navigate('chat')}
-                onMouseEnter={() => {
-                  void import('../pages/Chat');
-                  if (activeUid) void chatService.warmUserChats(activeUid);
-                }}
-                onPointerDown={() => { void import('../pages/Chat'); }}
-                onFocus={() => { void import('../pages/Chat'); }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
-                  route.path === 'chat' || route.path === 'messages'
-                    ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400 font-bold border-l-[3px] border-[#2563eb] rounded-l-xs shadow-xs' 
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1a1b20]'
-                }`}
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <MessageCircle className={`w-[18px] h-[18px] shrink-0 transition-transform group-hover:scale-110 ${route.path === 'chat' || route.path === 'messages' ? 'text-[#2563eb] dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'}`} />
-                  <span className="truncate">{t('nav_chat', 'Messages & Chat')}</span>
-                </div>
-                {unreadChatCount > 0 && (
-                  <span
-                    aria-label={isHindi ? `${unreadChatCount} अपठित संदेश` : `${unreadChatCount} unread messages`}
-                    className="ml-2 min-w-[20px] h-5 px-1.5 rounded-full bg-[#2563eb] text-white text-[11px] font-black inline-flex items-center justify-center shrink-0 shadow-xs"
-                  >
-                    {unreadChatCount > 99 ? '99+' : unreadChatCount}
-                  </span>
-                )}
-              </button>
-            </div>
-
-            <div className="h-px bg-slate-200/70 dark:bg-slate-800/70" />
-
-            {/* 2. My Space / Personal Library Tools */}
-            <div className="space-y-1">
-              <span className="px-3 text-[11px] font-extrabold uppercase tracking-wider text-[#606060] dark:text-[#999999] block mb-2">
-                {isHindi ? 'आपकी जगह' : 'YOUR SPACE'}
-              </span>
-
-              {/* History */}
-              <button
-                onClick={() => navigate('history')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
-                  route.path === 'history'
-                    ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400 font-bold border-l-[3px] border-[#2563eb] rounded-l-xs shadow-xs' 
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1a1b20]'
-                }`}
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <Clock className={`w-[18px] h-[18px] shrink-0 transition-transform group-hover:scale-110 ${route.path === 'history' ? 'text-[#2563eb] dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'}`} />
-                  <span className="truncate">{t('nav_history', 'Watch History')}</span>
-                </div>
-              </button>
-
-              {/* Liked Videos */}
-              <button
-                onClick={() => navigate('liked')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
-                  route.path === 'liked' || route.path === 'liked-videos'
-                    ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400 font-bold border-l-[3px] border-[#2563eb] rounded-l-xs shadow-xs' 
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1a1b20]'
-                }`}
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <ThumbsUp className={`w-[18px] h-[18px] shrink-0 transition-transform group-hover:scale-110 ${route.path === 'liked' || route.path === 'liked-videos' ? 'text-blue-600 dark:text-blue-400 fill-current' : 'text-slate-500 dark:text-slate-400'}`} />
-                  <span className="truncate">{t('nav_liked_videos', isHindi ? 'पसंद किए गए' : 'Liked Videos')}</span>
-                </div>
-              </button>
-
-              {/* Playlists */}
-              <button
-                onClick={() => navigate('playlists')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
-                  route.path === 'playlists' || route.path === 'playlist'
-                    ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400 font-bold border-l-[3px] border-[#2563eb] rounded-l-xs shadow-xs' 
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1a1b20]'
-                }`}
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <ListVideo className={`w-[18px] h-[18px] shrink-0 transition-transform group-hover:scale-110 ${route.path === 'playlists' || route.path === 'playlist' ? 'text-[#2563eb] dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'}`} />
-                  <span className="truncate">{t('nav_playlists', 'Playlists')}</span>
-                </div>
-              </button>
-
-              {/* Saved / Watch Later */}
-              <button
-                onClick={() => navigate('saved')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
-                  route.path === 'saved'
-                    ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400 font-bold border-l-[3px] border-[#2563eb] rounded-l-xs shadow-xs' 
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1a1b20]'
-                }`}
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <Bookmark className={`w-[18px] h-[18px] shrink-0 transition-transform group-hover:scale-110 ${route.path === 'saved' ? 'text-amber-500 fill-amber-500' : 'text-slate-500 dark:text-slate-400'}`} />
-                  <span className="truncate">{isHindi ? 'सहेजे गए वीडियो' : 'Watch Later'}</span>
-                </div>
-              </button>
-
-              {/* Offline Downloads */}
-              <a
-                href="/downloads"
-                onClick={(e) => {
-                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                    e.preventDefault();
-                    navigate('downloads');
-                  }
-                }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
-                  route.path === 'downloads'
-                    ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400 font-bold border-l-[3px] border-[#2563eb] rounded-l-xs shadow-xs' 
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1a1b20]'
-                }`}
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <ArrowDownToLine className={`w-[18px] h-[18px] shrink-0 transition-transform group-hover:scale-110 ${route.path === 'downloads' ? 'text-emerald-500' : 'text-slate-500 dark:text-slate-400'}`} />
-                  <span className="truncate">{t('nav_downloads', 'Downloads')}</span>
-                </div>
-              </a>
-
-              {/* Download App (APK) */}
-              <button
-                onClick={() => navigate('settings', 'app_download')}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer group ${
-                  route.path === 'settings' && (route.param === 'app_download' || route.param === 'download')
-                    ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#2563eb] dark:text-blue-400 font-bold border-l-[3px] border-[#2563eb] rounded-l-xs shadow-xs' 
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-[#1a1b20]'
-                }`}
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <Smartphone className="w-[18px] h-[18px] shrink-0 text-emerald-500 transition-transform group-hover:scale-110" />
-                  <span className="truncate">{isHindi ? 'ऐप डाउनलोड करें' : 'Get Mobile App'}</span>
-                </div>
-                <span className="px-1.5 py-0.2 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-black uppercase">
-                  APK
-                </span>
-              </button>
-            </div>
-
-            {/* Super Admin (If authorized) */}
-            {currentUserProfile?.role === 'admin' && (
-              <div className="space-y-1">
-                <button
-                  onClick={() => navigate('admin')}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-extrabold transition-all duration-150 cursor-pointer group ${
-                    route.path === 'admin' 
-                      ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border-l-[3px] border-red-600 rounded-l-xs shadow-xs' 
-                      : 'text-red-600 dark:text-red-400 hover:bg-red-50/80 dark:hover:bg-red-950/20'
-                  }`}
+              {isMiniRail ? (
+                <nav
+                  className={`${
+                    isChatPage ? 'sticky top-0 h-screen' : 'sticky top-16 h-[calc(100vh-4rem)]'
+                  } overflow-y-auto px-1.5 py-2.5 flex flex-col items-center gap-0.5 scrollbar-none`}
                 >
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <ShieldCheck className="w-[18px] h-[18px] shrink-0 text-red-500" />
-                    <span className="truncate">{t('nav_admin', 'Admin Hub')}</span>
-                  </div>
-                </button>
-              </div>
-            )}
-
-            {/* 5. Platform and support links (YouTube-style clean inline footer) */}
-            {!isChatPage && (
-              <div className="pt-3.5 pb-2 border-t border-slate-200/70 dark:border-slate-800/70 px-3 space-y-3 select-none">
-                {[
-                  [
-                    [t('nav_about', 'About'), 'about'],
-                    [isHindi ? 'संपर्क' : 'Contact', 'contact'],
-                  ],
-                  [
-                    [isHindi ? 'शर्तें' : 'Terms', 'terms'],
-                    [isHindi ? 'गोपनीयता' : 'Privacy', 'privacy'],
-                    [isHindi ? 'रिफ़ंड नीति' : 'Refund Policy', 'refund'],
-                    [isHindi ? 'दिशानिर्देश' : 'Guidelines', 'guidelines'],
-                    [isHindi ? 'शिकायत निवारण' : 'Grievance', 'grievance'],
-                    [t('nav_help', 'Help'), 'help'],
-                    [isHindi ? 'सामान्य प्रश्न' : 'FAQ', 'faq'],
-                    [isHindi ? 'विज्ञापन जानकारी' : 'Ad Info', 'adinfo'],
-                  ],
-                ].map((group, idx) => (
-                  <div
-                    key={idx}
-                    className="flex flex-wrap gap-x-2.5 gap-y-1 text-[12px] leading-snug font-medium text-[#606060] dark:text-[#aaaaaa]"
+                  <a
+                    href="/"
+                    onClick={(e) => handleNavLinkClick(e, handleHomeClick)}
+                    aria-current={isHomeActive ? 'page' : undefined}
+                    className={railItemClass(isHomeActive)}
                   >
-                    {group.map(([label, path]) => {
-                      const href = path === 'home' ? '/' : `/${path}`;
-                      const isActive = route.path === path;
-                      return (
-                        <a
-                          key={path}
-                          href={href}
-                          onClick={(e) => {
-                            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                              e.preventDefault();
-                              navigate(path);
-                            }
-                          }}
-                          className={`transition-colors cursor-pointer hover:text-[#0f0f0f] dark:hover:text-white ${
-                            isActive ? 'text-[#0f0f0f] dark:text-white font-semibold' : ''
+                    <Home className="w-[19px] h-[19px]" strokeWidth={isHomeActive ? 2.25 : 1.75} />
+                    <span className="text-[10.5px] leading-none truncate max-w-full">
+                      {t('nav_home', 'Home')}
+                    </span>
+                  </a>
+
+                  <a
+                    href="/community"
+                    onClick={(e) => handleNavLinkClick(e, () => navigate('explore'))}
+                    aria-current={isExploreActive ? 'page' : undefined}
+                    className={railItemClass(isExploreActive)}
+                  >
+                    <Globe className="w-[19px] h-[19px]" strokeWidth={isExploreActive ? 2.25 : 1.75} />
+                    <span className="text-[10.5px] leading-none truncate max-w-full">
+                      {isHindi ? 'एक्सप्लोर' : 'Explore'}
+                    </span>
+                  </a>
+
+                  <a
+                    href="/trending"
+                    onClick={(e) => handleNavLinkClick(e, () => navigate('trending'))}
+                    aria-current={isTrendingActive ? 'page' : undefined}
+                    className={railItemClass(isTrendingActive)}
+                  >
+                    <Flame className="w-[19px] h-[19px]" strokeWidth={isTrendingActive ? 2.25 : 1.75} />
+                    <span className="text-[10.5px] leading-none truncate max-w-full">
+                      {t('nav_trending', 'Trending')}
+                    </span>
+                  </a>
+
+                  <a
+                    href="/clips"
+                    onClick={(e) => handleNavLinkClick(e, () => navigate('clips'))}
+                    aria-current={isClipsActive ? 'page' : undefined}
+                    className={railItemClass(isClipsActive)}
+                  >
+                    <ShortsLogo className="w-[19px] h-[19px]" />
+                    <span className="text-[10.5px] leading-none truncate max-w-full">
+                      {t('nav_shorts', 'Clips')}
+                    </span>
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('subscriptions')}
+                    aria-current={isFollowingActive ? 'page' : undefined}
+                    className={railItemClass(isFollowingActive)}
+                  >
+                    <Users className="w-[19px] h-[19px]" strokeWidth={isFollowingActive ? 2.25 : 1.75} />
+                    <span className="text-[10.5px] leading-none truncate max-w-full">
+                      {isHindi ? 'फ़ॉलो' : 'Following'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('chat')}
+                    onMouseEnter={warmChat}
+                    onPointerDown={() => { void import('../pages/Chat'); }}
+                    onFocus={() => { void import('../pages/Chat'); }}
+                    aria-current={isChatActive ? 'page' : undefined}
+                    className={railItemClass(isChatActive)}
+                  >
+                    <span className="relative flex items-center justify-center">
+                      <MessageCircle className="w-[19px] h-[19px]" strokeWidth={isChatActive ? 2.25 : 1.75} />
+                      {unreadChatCount > 0 && (
+                        <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-blue-600 text-white text-[9.5px] font-semibold tabular-nums flex items-center justify-center">
+                          {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-[10.5px] leading-none truncate max-w-full">
+                      {isHindi ? 'चैट' : 'Chat'}
+                    </span>
+                  </button>
+
+                  <div className="w-8 h-px bg-slate-200/80 dark:bg-white/[0.08] my-1.5" />
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('history')}
+                    aria-current={isHistoryActive ? 'page' : undefined}
+                    className={railItemClass(isHistoryActive)}
+                  >
+                    <Clock className="w-[19px] h-[19px]" strokeWidth={isHistoryActive ? 2.25 : 1.75} />
+                    <span className="text-[10.5px] leading-none truncate max-w-full">
+                      {isHindi ? 'इतिहास' : 'History'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('playlists')}
+                    aria-current={isPlaylistsActive ? 'page' : undefined}
+                    className={railItemClass(isPlaylistsActive)}
+                  >
+                    <ListVideo className="w-[19px] h-[19px]" strokeWidth={isPlaylistsActive ? 2.25 : 1.75} />
+                    <span className="text-[10.5px] leading-none truncate max-w-full">
+                      {isHindi ? 'प्लेलिस्ट' : 'Playlists'}
+                    </span>
+                  </button>
+
+                  <a
+                    href="/downloads"
+                    onClick={(e) => handleNavLinkClick(e, () => navigate('downloads'))}
+                    aria-current={isDownloadsActive ? 'page' : undefined}
+                    className={railItemClass(isDownloadsActive)}
+                  >
+                    <ArrowDownToLine className="w-[19px] h-[19px]" strokeWidth={isDownloadsActive ? 2.25 : 1.75} />
+                    <span className="text-[10.5px] leading-none truncate max-w-full">
+                      {isHindi ? 'ऑफ़लाइन' : 'Offline'}
+                    </span>
+                  </a>
+                </nav>
+              ) : (
+                <nav
+                  className={`${
+                    isWatchPage
+                      ? 'flex-1 min-h-0 overflow-y-auto'
+                      : 'sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto'
+                  } px-3 py-3 flex flex-col justify-between gap-4 scrollbar-none`}
+                >
+                  <div className="space-y-4">
+                    {/* Primary Navigation */}
+                    <div className="space-y-0.5">
+                      <a
+                        href="/"
+                        onClick={(e) => handleNavLinkClick(e, handleHomeClick)}
+                        aria-current={isHomeActive ? 'page' : undefined}
+                        className={navItemClass(isHomeActive)}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Home className={navIconClass(isHomeActive)} strokeWidth={isHomeActive ? 2.2 : 1.8} />
+                          <span className="truncate">{t('nav_home', 'Home')}</span>
+                        </span>
+                      </a>
+
+                      <a
+                        href="/community"
+                        onClick={(e) => handleNavLinkClick(e, () => navigate('explore'))}
+                        aria-current={isExploreActive ? 'page' : undefined}
+                        className={navItemClass(isExploreActive)}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Globe className={navIconClass(isExploreActive)} strokeWidth={isExploreActive ? 2.2 : 1.8} />
+                          <span className="truncate">{isHindi ? 'एक्सप्लोर' : 'Explore'}</span>
+                        </span>
+                      </a>
+
+                      <a
+                        href="/trending"
+                        onClick={(e) => handleNavLinkClick(e, () => navigate('trending'))}
+                        aria-current={isTrendingActive ? 'page' : undefined}
+                        className={navItemClass(isTrendingActive)}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Flame className={navIconClass(isTrendingActive)} strokeWidth={isTrendingActive ? 2.2 : 1.8} />
+                          <span className="truncate">{t('nav_trending', 'Trending')}</span>
+                        </span>
+                      </a>
+
+                      <a
+                        href="/clips"
+                        onClick={(e) => handleNavLinkClick(e, () => navigate('clips'))}
+                        aria-current={isClipsActive ? 'page' : undefined}
+                        className={navItemClass(isClipsActive)}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <ShortsLogo className={`w-[18px] h-[18px] shrink-0 ${isClipsActive ? 'opacity-100' : 'opacity-85'}`} />
+                          <span className="truncate">{t('nav_shorts', 'Clips')}</span>
+                        </span>
+                      </a>
+                    </div>
+
+                    <div className="h-px bg-slate-200/75 dark:bg-white/[0.07] mx-1" />
+
+                    {/* Network */}
+                    <div className="space-y-0.5">
+                      <p className="px-3 pb-1 text-[12px] font-semibold text-slate-500 dark:text-slate-400">
+                        {isHindi ? 'नेटवर्क' : 'Network'}
+                      </p>
+
+                      <button
+                        type="button"
+                        onClick={() => navigate('subscriptions')}
+                        aria-current={isFollowingActive ? 'page' : undefined}
+                        className={navItemClass(isFollowingActive)}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Users className={navIconClass(isFollowingActive)} strokeWidth={isFollowingActive ? 2.2 : 1.8} />
+                          <span className="truncate">{t('nav_subscriptions', 'Following')}</span>
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => navigate('chat')}
+                        onMouseEnter={warmChat}
+                        onPointerDown={() => { void import('../pages/Chat'); }}
+                        onFocus={() => { void import('../pages/Chat'); }}
+                        aria-current={isChatActive ? 'page' : undefined}
+                        className={navItemClass(isChatActive)}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <MessageCircle className={navIconClass(isChatActive)} strokeWidth={isChatActive ? 2.2 : 1.8} />
+                          <span className="truncate">{t('nav_chat', 'Messages')}</span>
+                        </span>
+                        {unreadChatCount > 0 && (
+                          <span
+                            aria-label={isHindi ? `${unreadChatCount} अपठित संदेश` : `${unreadChatCount} unread messages`}
+                            className="min-w-[20px] h-5 px-1.5 rounded-full bg-blue-600 text-white text-[11px] font-semibold tabular-nums inline-flex items-center justify-center shrink-0"
+                          >
+                            {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                          </span>
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="h-px bg-slate-200/75 dark:bg-white/[0.07] mx-1" />
+
+                    {/* Library */}
+                    <div className="space-y-0.5">
+                      <p className="px-3 pb-1 text-[12px] font-semibold text-slate-500 dark:text-slate-400">
+                        {isHindi ? 'आपकी लाइब्रेरी' : 'Library'}
+                      </p>
+
+                      <button
+                        type="button"
+                        onClick={() => navigate('history')}
+                        aria-current={isHistoryActive ? 'page' : undefined}
+                        className={navItemClass(isHistoryActive)}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Clock className={navIconClass(isHistoryActive)} strokeWidth={isHistoryActive ? 2.2 : 1.8} />
+                          <span className="truncate">{t('nav_history', 'Watch history')}</span>
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => navigate('liked')}
+                        aria-current={isLikedActive ? 'page' : undefined}
+                        className={navItemClass(isLikedActive)}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <ThumbsUp className={navIconClass(isLikedActive)} strokeWidth={isLikedActive ? 2.2 : 1.8} />
+                          <span className="truncate">{t('nav_liked_videos', isHindi ? 'पसंद किए गए' : 'Liked videos')}</span>
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => navigate('playlists')}
+                        aria-current={isPlaylistsActive ? 'page' : undefined}
+                        className={navItemClass(isPlaylistsActive)}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <ListVideo className={navIconClass(isPlaylistsActive)} strokeWidth={isPlaylistsActive ? 2.2 : 1.8} />
+                          <span className="truncate">{t('nav_playlists', 'Playlists')}</span>
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => navigate('saved')}
+                        aria-current={isSavedActive ? 'page' : undefined}
+                        className={navItemClass(isSavedActive)}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Bookmark className={navIconClass(isSavedActive)} strokeWidth={isSavedActive ? 2.2 : 1.8} />
+                          <span className="truncate">{isHindi ? 'बाद में देखें' : 'Watch later'}</span>
+                        </span>
+                      </button>
+
+                      <a
+                        href="/downloads"
+                        onClick={(e) => handleNavLinkClick(e, () => navigate('downloads'))}
+                        aria-current={isDownloadsActive ? 'page' : undefined}
+                        className={navItemClass(isDownloadsActive)}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <ArrowDownToLine className={navIconClass(isDownloadsActive)} strokeWidth={isDownloadsActive ? 2.2 : 1.8} />
+                          <span className="truncate">{t('nav_downloads', 'Downloads')}</span>
+                        </span>
+                      </a>
+                    </div>
+
+                    <div className="h-px bg-slate-200/75 dark:bg-white/[0.07] mx-1" />
+
+                    {/* App & Admin */}
+                    <div className="space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => navigate('settings', 'app_download')}
+                        aria-current={isGetAppActive ? 'page' : undefined}
+                        className={navItemClass(isGetAppActive)}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Smartphone className={navIconClass(isGetAppActive)} strokeWidth={isGetAppActive ? 2.2 : 1.8} />
+                          <span className="truncate">{isHindi ? 'मोबाइल ऐप' : 'Get app'}</span>
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 shrink-0">
+                          Android
+                        </span>
+                      </button>
+
+                      {currentUserProfile?.role === 'admin' && (
+                        <button
+                          type="button"
+                          onClick={() => navigate('admin')}
+                          aria-current={isAdminActive ? 'page' : undefined}
+                          className={`w-full h-10 flex items-center gap-3 px-3 rounded-lg text-[13.5px] transition-colors duration-150 cursor-pointer ${
+                            isAdminActive
+                              ? 'bg-red-50 dark:bg-red-950/35 text-red-700 dark:text-red-400 font-semibold'
+                              : 'text-red-600 dark:text-red-400 font-medium hover:bg-red-50/70 dark:hover:bg-red-950/25'
                           }`}
                         >
-                          {label}
-                        </a>
-                      );
-                    })}
+                          <ShieldCheck className="w-[18px] h-[18px] shrink-0" strokeWidth={1.9} />
+                          <span className="truncate">{t('nav_admin', 'Admin Hub')}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                ))}
-                <p className="pt-0.5 text-[11px] font-normal text-[#909090] dark:text-[#717171]">
-                  © {new Date().getFullYear()} SocialIndia · {isHindi ? 'भारत द्वारा निर्मित' : 'Built by Bharat'}
-                </p>
-              </div>
-            )}
-          </div>
-        </aside>
+
+                  {/* Quiet Footer Links */}
+                  <div className="pt-3.5 pb-1 border-t border-slate-200/75 dark:border-white/[0.07] px-3 space-y-2.5">
+                    {[
+                      [
+                        [t('nav_about', 'About'), 'about'],
+                        [isHindi ? 'संपर्क' : 'Contact', 'contact'],
+                        [t('nav_help', 'Help'), 'help'],
+                        [isHindi ? 'सामान्य प्रश्न' : 'FAQ', 'faq'],
+                      ],
+                      [
+                        [isHindi ? 'शर्तें' : 'Terms', 'terms'],
+                        [isHindi ? 'गोपनीयता' : 'Privacy', 'privacy'],
+                        [isHindi ? 'शिकायत निवारण' : 'Grievance', 'grievance'],
+                      ],
+                    ].map((group, idx) => (
+                      <div
+                        key={idx}
+                        className="flex flex-wrap gap-x-2.5 gap-y-1 text-[11.5px] leading-snug text-slate-500 dark:text-slate-400"
+                      >
+                        {group.map(([label, path]) => {
+                          const href = path === 'home' ? '/' : `/${path}`;
+                          const isActive = route.path === path;
+                          return (
+                            <a
+                              key={path}
+                              href={href}
+                              onClick={(e) => handleNavLinkClick(e, () => navigate(path))}
+                              className={`transition-colors cursor-pointer whitespace-nowrap hover:text-slate-900 dark:hover:text-white ${
+                                isActive ? 'text-slate-900 dark:text-white font-semibold' : ''
+                              }`}
+                            >
+                              {label}
+                            </a>
+                          );
+                        })}
+                      </div>
+                    ))}
+                    <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                      © {new Date().getFullYear()} SocialIndia · {isHindi ? 'भारत द्वारा निर्मित' : 'Built by Bharat'}
+                    </p>
+                  </div>
+                </nav>
+              )}
+            </aside>
+          );
+        })()}
 
         {/* CONTENT VIEWPORT */}
         <main className={`flex-1 min-w-0 ${isChatPage ? 'pb-0 overflow-hidden' : isShortsPage ? 'pb-0 md:pb-8 overflow-hidden md:overflow-x-clip md:overflow-y-visible' : isWatchPage ? 'pb-0 md:pb-8 overflow-x-clip overflow-y-visible' : shouldHideBottomNav ? 'pb-0 md:pb-8 overflow-x-clip overflow-y-visible' : 'pb-16 md:pb-8 overflow-x-clip overflow-y-visible'}`}>

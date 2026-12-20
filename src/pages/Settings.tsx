@@ -2197,23 +2197,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                   {isHindi ? 'वॉलेट बैलेंस का उपयोग' : 'Ways to use your wallet'}
                 </h3>
                 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => navigate('gopro')}
-                    className="p-4 text-left bg-white dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 hover:border-[#065fd4] rounded-xl space-y-2 cursor-pointer transition-colors group"
-                  >
-                    <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-[#065fd4] dark:text-blue-400 flex items-center justify-center">
-                      <Award className="w-4 h-4" />
-                    </div>
-                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white group-hover:text-[#065fd4] dark:group-hover:text-blue-400 transition-colors">
-                      SocialIndia Pro
-                    </h4>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                      {isHindi ? 'वॉलेट से प्रो सदस्यता लें - 4K स्ट्रीमिंग व ब्लू टिक।' : 'Upgrade to Pro for 4K streaming, badge & priority reach.'}
-                    </p>
-                  </button>
-
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => navigate('home')}

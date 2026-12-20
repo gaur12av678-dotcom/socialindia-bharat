@@ -1256,18 +1256,21 @@ export const Watch: React.FC = () => {
               </div>
             </div>
           </div>
-          <div className="w-full lg:w-[380px] xl:w-[402px] shrink-0 space-y-4 px-0 sm:px-0">
-            <div className="px-3.5 sm:px-0">
-              <div className="h-4 bg-slate-100 dark:bg-[#1e293b] rounded-lg w-1/3 animate-pulse mb-2" />
+          <div className="w-full lg:w-[376px] xl:w-[400px] shrink-0 space-y-3.5 px-0 sm:px-0">
+            <div className="px-3.5 sm:px-0 flex items-center gap-2">
+              <div className="h-8 w-16 rounded-lg bg-slate-100 dark:bg-white/[0.06] animate-pulse" />
+              <div className="h-8 w-20 rounded-lg bg-slate-100 dark:bg-white/[0.06] animate-pulse" />
+              <div className="h-8 w-16 rounded-lg bg-slate-100 dark:bg-white/[0.06] animate-pulse" />
             </div>
-            {Array.from({ length: 5 }).map((_, idx) => (
+            {Array.from({ length: 6 }).map((_, idx) => (
               <div key={idx} className="flex flex-col md:flex-row gap-3 animate-pulse">
-                <div className="w-full md:w-40 aspect-video bg-slate-100 dark:bg-[#1e293b] rounded-none sm:rounded-xl shrink-0" />
-                <div className="flex items-start gap-3 flex-1 px-3.5 sm:px-0 md:py-1">
-                  <div className="w-9 h-9 rounded-full bg-slate-100 dark:bg-[#1e293b] shrink-0 md:hidden" />
+                <div className="w-full md:w-[168px] aspect-video bg-slate-100 dark:bg-white/[0.06] rounded-none sm:rounded-lg shrink-0" />
+                <div className="flex items-start gap-3 flex-1 px-3.5 sm:px-0 md:py-0.5">
+                  <div className="w-9 h-9 rounded-full bg-slate-100 dark:bg-white/[0.06] shrink-0 md:hidden" />
                   <div className="flex-1 space-y-2">
-                    <div className="h-4 bg-slate-100 dark:bg-[#1e293b] rounded-lg" />
-                    <div className="h-3 bg-slate-100 dark:bg-[#1e293b] rounded-lg w-2/3" />
+                    <div className="h-3.5 bg-slate-100 dark:bg-white/[0.06] rounded w-11/12" />
+                    <div className="h-3 bg-slate-100 dark:bg-white/[0.06] rounded w-2/3" />
+                    <div className="h-2.5 bg-slate-100 dark:bg-white/[0.06] rounded w-1/2" />
                   </div>
                 </div>
               </div>
@@ -2805,63 +2808,66 @@ export const Watch: React.FC = () => {
       </div>
 
       {/* SECONDARY COLUMN: Recommended Sidebar (Elevated above Ambient Light backdrop) */}
-      <div
-        className={`w-full lg:w-[380px] xl:w-[402px] shrink-0 space-y-4 relative z-20 mt-6 lg:mt-0 ${
+      <aside
+        aria-label={isHindi ? 'सुझाए गए वीडियो और प्लेलिस्ट' : 'Up next and playlist'}
+        className={`w-full lg:w-[376px] xl:w-[400px] shrink-0 space-y-4 relative z-20 mt-6 lg:mt-0 ${
           isTheaterMode
             ? 'lg:col-start-3 lg:row-start-2 px-0 sm:px-6 lg:px-0'
             : 'lg:col-start-2 lg:row-start-1 lg:row-span-2 px-0'
         }`}
       >
         
-        {/* YOUTUBE-STYLE PLAYLIST QUEUE CARD (Desktop) */}
+        {/* PLAYLIST QUEUE PANEL (Desktop) */}
         {activePlaylist && (
-          <div className="hidden lg:block bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm overflow-hidden">
+          <div className="hidden lg:block bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.09] rounded-xl overflow-hidden">
             {/* Playlist Header */}
-            <div className="p-3.5 sm:p-4 bg-slate-50 dark:bg-[#1a2234] border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+            <div className="px-4 py-3.5 border-b border-slate-200/75 dark:border-white/[0.08] flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 mb-1 text-[#2563eb] dark:text-[#38bdf8]">
-                  <ListVideo className="w-4 h-4 shrink-0" />
-                  <span className="text-[10px] font-black uppercase tracking-wider">
-                    {isHindi ? 'प्लेलिस्ट' : 'Now Playing Playlist'}
-                  </span>
-                </div>
-                <h3 className="text-sm font-black text-slate-900 dark:text-white truncate" title={activePlaylist.title}>
+                <h3 className="text-[15px] font-semibold tracking-tight text-slate-950 dark:text-white truncate" title={activePlaylist.title}>
                   {activePlaylist.title}
                 </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5 truncate">
-                  @{activePlaylist.creatorUsername} • {currentPlaylistIndex >= 0 ? currentPlaylistIndex + 1 : 1} / {orderedPlaylistVideos.length}
-                  {isPlaylistShuffle ? (isHindi ? ' • शफ़ल चालू' : ' • Shuffled') : ''}
+                <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">
+                  {activePlaylist.creatorUsername ? `@${activePlaylist.creatorUsername}` : (isHindi ? 'प्लेलिस्ट' : 'Playlist')}
+                  <span aria-hidden="true"> · </span>
+                  {currentPlaylistIndex >= 0 ? currentPlaylistIndex + 1 : 1} / {orderedPlaylistVideos.length}
+                  {isPlaylistShuffle ? (isHindi ? ' · शफ़ल' : ' · Shuffled') : ''}
                 </p>
               </div>
 
               {/* Action Buttons: Loop, Shuffle, Collapse */}
-              <div className="flex items-center gap-1 shrink-0 pt-0.5">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
+                  type="button"
                   onClick={() => setIsPlaylistLoop(!isPlaylistLoop)}
-                  className={`p-1.5 rounded-xl transition-all cursor-pointer ${
-                    isPlaylistLoop 
-                      ? 'bg-blue-600 text-white shadow-xs' 
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-700/60'
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                    isPlaylistLoop
+                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08]'
                   }`}
-                  title={isPlaylistLoop ? "Loop Playlist (On)" : "Loop Playlist (Off)"}
+                  title={isPlaylistLoop ? 'Loop playlist (on)' : 'Loop playlist (off)'}
+                  aria-label={isPlaylistLoop ? 'Disable playlist loop' : 'Enable playlist loop'}
                 >
                   <Repeat className="w-4 h-4" />
                 </button>
                 <button
+                  type="button"
                   onClick={handleTogglePlaylistShuffle}
-                  className={`p-1.5 rounded-xl transition-all cursor-pointer ${
-                    isPlaylistShuffle 
-                      ? 'bg-blue-600 text-white shadow-xs' 
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-700/60'
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                    isPlaylistShuffle
+                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08]'
                   }`}
-                  title={isPlaylistShuffle ? "Shuffle (On)" : "Shuffle (Off)"}
+                  title={isPlaylistShuffle ? 'Shuffle (on)' : 'Shuffle (off)'}
+                  aria-label={isPlaylistShuffle ? 'Disable shuffle' : 'Enable shuffle'}
                 >
                   <Shuffle className="w-4 h-4" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => setIsPlaylistPanelOpen(!isPlaylistPanelOpen)}
-                  className="p-1.5 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-700/60 transition-colors cursor-pointer"
-                  title={isPlaylistPanelOpen ? "Collapse Queue" : "Expand Queue"}
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  title={isPlaylistPanelOpen ? 'Collapse queue' : 'Expand queue'}
+                  aria-label={isPlaylistPanelOpen ? 'Collapse playlist queue' : 'Expand playlist queue'}
                 >
                   {isPlaylistPanelOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                 </button>
@@ -2870,7 +2876,7 @@ export const Watch: React.FC = () => {
 
             {/* Scrollable Playlist Video Queue */}
             {isPlaylistPanelOpen && (
-              <div className="max-h-96 overflow-y-auto p-2 space-y-1 scrollbar-thin">
+              <div className="max-h-96 overflow-y-auto p-1.5 space-y-0.5 scrollbar-thin">
                 {orderedPlaylistVideos.map((pVid, pIdx) => {
                   const isCurrent = pVid.videoId === videoId;
                   const queueItemUrl = buildRoutePath('watch', pVid.videoId, playlistNavParams);
@@ -2883,18 +2889,20 @@ export const Watch: React.FC = () => {
                         prewarmVideoPlayback(pVid.videoUrl, { fileSizeBytes: pVid.fileSizeBytes, duration: pVid.duration });
                       }}
                       onClick={() => navigate('watch', pVid.videoId, playlistNavParams)}
-                      className={`flex items-center gap-2.5 p-2 rounded-2xl transition-all cursor-pointer ${
+                      className={`flex items-center gap-2.5 p-2 rounded-lg transition-colors cursor-pointer ${
                         isCurrent
-                          ? 'bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/80 shadow-xs'
-                          : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/60 border border-transparent'
+                          ? 'bg-slate-100 dark:bg-white/[0.09]'
+                          : 'hover:bg-slate-100/65 dark:hover:bg-white/[0.05]'
                       }`}
                     >
                       {/* Track index / Playing indicator */}
                       <div className="w-5 text-center shrink-0">
                         {isCurrent ? (
-                          <PlayIcon className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 fill-current mx-auto animate-pulse" />
+                          <PlayIcon className="w-3 h-3 text-slate-900 dark:text-white fill-current mx-auto" />
                         ) : (
-                          <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">{pIdx + 1}</span>
+                          <span className="text-[11.5px] font-medium text-slate-400 dark:text-slate-500 tabular-nums">
+                            {pIdx + 1}
+                          </span>
                         )}
                       </div>
 
@@ -2909,15 +2917,16 @@ export const Watch: React.FC = () => {
                           e.stopPropagation();
                           navigate('watch', pVid.videoId, playlistNavParams);
                         }}
-                        className="relative w-20 aspect-video rounded-lg overflow-hidden bg-slate-900 shrink-0 border border-slate-200 dark:border-slate-800 cursor-pointer block"
+                        className="relative w-[92px] aspect-video rounded-md overflow-hidden bg-slate-900 shrink-0 cursor-pointer block"
                       >
-                        <img 
-                          src={pVid.thumbnailUrl} 
-                          alt={pVid.title} 
+                        <img
+                          src={pVid.thumbnailUrl}
+                          alt={pVid.title}
                           loading="lazy"
                           decoding="async"
                           draggable={false}
-                          className="w-full h-full object-cover pointer-events-none select-none" 
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover pointer-events-none select-none"
                         />
                         {pVid.duration ? (
                           <span className="duration-badge">
@@ -2938,15 +2947,15 @@ export const Watch: React.FC = () => {
                             e.stopPropagation();
                             navigate('watch', pVid.videoId, playlistNavParams);
                           }}
-                          className={`block text-xs line-clamp-2 leading-snug cursor-pointer ${
-                            isCurrent 
-                              ? 'font-extrabold text-blue-600 dark:text-blue-400' 
-                              : 'font-bold text-slate-900 dark:text-slate-100 hover:text-blue-500'
+                          className={`block text-[12.5px] line-clamp-2 leading-snug cursor-pointer ${
+                            isCurrent
+                              ? 'font-semibold text-slate-950 dark:text-white'
+                              : 'font-medium text-slate-800 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white'
                           }`}
                         >
                           {pVid.title}
                         </a>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate mt-0.5">
+                        <p className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                           {pVid.creatorDisplayName}
                         </p>
                       </div>
@@ -2979,9 +2988,9 @@ export const Watch: React.FC = () => {
             />
           )}
 
-        {/* Category Filter Pills (YouTube Style - online or when offline downloads exist) */}
+        {/* Category Filter Bar (Desktop) */}
         {(isOnline || displayedSidebarVideos.length > 0) && (
-          <div className="hidden md:flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+          <div className="hidden md:flex items-center gap-2 overflow-x-auto pb-0.5 scrollbar-none">
             {categoryPills.map((pill) => {
               const isActive = selectedCategoryFilter === pill.id;
               return (
@@ -2989,10 +2998,10 @@ export const Watch: React.FC = () => {
                   type="button"
                   key={pill.id}
                   onClick={() => handleCategoryFilterChange(pill.id)}
-                  className={`px-3.5 py-1.5 rounded-xl border text-xs shrink-0 transition-colors cursor-pointer ${
+                  className={`h-8 px-3 rounded-lg text-[12.5px] font-medium whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/40 ${
                     isActive
-                      ? 'si-chip-active shadow-xs'
-                      : 'si-chip-inactive'
+                      ? 'bg-slate-950 dark:bg-white text-white dark:text-slate-950'
+                      : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-white/[0.14]'
                   }`}
                 >
                   {pill.label}
@@ -3013,20 +3022,22 @@ export const Watch: React.FC = () => {
         )}
 
         {(isOnline || displayedSidebarVideos.length > 0) && (
-          <div className="px-3.5 sm:px-1 pb-0.5 text-[15px] md:text-xs font-bold text-[#0f0f0f] dark:text-[#f1f1f1] md:text-slate-800 md:dark:text-slate-200">
-            {!isOnline
-              ? (isHindi ? 'ऑफ़लाइन डाउनलोड्स' : 'Offline downloads')
-              : (
-                <>
-                  <span className="md:hidden">{isHindi ? 'आगे देखें' : 'Up Next'}</span>
-                  <span className="hidden md:inline">{isHindi ? 'सुझाए गए वीडियो' : 'Suggested videos'}</span>
-                </>
-              )}
+          <div className="px-3.5 sm:px-0 pt-0.5 flex items-center justify-between">
+            <h2 className="text-[15px] font-semibold tracking-tight text-slate-950 dark:text-white">
+              {!isOnline
+                ? (isHindi ? 'ऑफ़लाइन डाउनलोड्स' : 'Offline downloads')
+                : (
+                  <>
+                    <span className="md:hidden">{isHindi ? 'आगे देखें' : 'Up next'}</span>
+                    <span className="hidden md:inline">{isHindi ? 'सुझाए गए वीडियो' : 'Up next'}</span>
+                  </>
+                )}
+            </h2>
           </div>
         )}
         
-        {/* Related Videos List with YouTube-style Dynamic Algorithm & Infinite Scroll */}
-        <div className="space-y-4 md:space-y-2.5">
+        {/* Related Videos List */}
+        <div className="space-y-4 md:space-y-2">
           {displayedSidebarVideos.length === 0 ? (
             !isOnline ? (
               <div className="mx-3.5 sm:mx-0 py-6 px-4 text-center bg-slate-50 dark:bg-white/[0.04] rounded-xl border border-slate-200/80 dark:border-white/[0.08] space-y-2.5">
@@ -3038,22 +3049,23 @@ export const Watch: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate('downloads')}
-                  className="px-4 py-1.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-[#0f0f0f] text-xs font-semibold cursor-pointer"
+                  className="px-4 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-[#0f0f0f] text-xs font-semibold cursor-pointer"
                 >
                   {isHindi ? 'डाउनलोड्स खोलें' : 'Open Downloads'}
                 </button>
               </div>
             ) : (
-              <div className="mx-3.5 sm:mx-0 py-8 px-4 text-center bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800">
-                <p className="text-xs text-slate-500 font-medium">
+              <div className="mx-3.5 sm:mx-0 py-8 px-4 text-center bg-slate-50/80 dark:bg-white/[0.03] rounded-xl border border-slate-200/80 dark:border-white/[0.08]">
+                <p className="text-[13px] text-slate-500 dark:text-slate-400">
                   {isHindi ? 'इस श्रेणी में कोई संबंधित वीडियो नहीं है।' : 'No related videos in this category.'}
                 </p>
                 {selectedCategoryFilter !== 'All' && (
                   <button
+                    type="button"
                     onClick={() => handleCategoryFilterChange('All')}
-                    className="mt-2 text-xs text-blue-600 dark:text-blue-400 font-bold hover:underline cursor-pointer"
+                    className="mt-2.5 text-[12.5px] text-slate-900 dark:text-white font-semibold hover:underline cursor-pointer"
                   >
-                    {isHindi ? 'सभी वीडियो देखें' : 'View all videos'}
+                    {isHindi ? 'सभी वीडियो देखें' : 'Show all videos'}
                   </button>
                 )}
               </div>
@@ -3065,11 +3077,13 @@ export const Watch: React.FC = () => {
               const cachedRelCreator = v.creatorId ? userService.getCachedUserProfile(v.creatorId) : null;
               const isRelVerified = cachedRelCreator ? isUserVerified(cachedRelCreator) : false;
               return (
-                <div 
+                <div
                   key={v.videoId}
-                  className={`flex flex-col md:flex-row md:items-start gap-0 md:gap-2.5 bg-transparent border-0 p-0 rounded-none sm:rounded-xl transition-colors group relative ${activeRelatedMenuId === v.videoId ? 'z-[60]' : 'z-0'}`}
+                  className={`flex flex-col md:flex-row md:items-start gap-0 md:gap-3 bg-transparent p-0 md:p-1.5 md:-mx-1.5 rounded-none md:rounded-xl md:hover:bg-slate-100/70 md:dark:hover:bg-white/[0.04] transition-colors duration-150 group relative ${
+                    activeRelatedMenuId === v.videoId ? 'z-[60] md:bg-slate-100/70 md:dark:bg-white/[0.04]' : 'z-0'
+                  }`}
                 >
-                  {/* 16:9 Thumbnail with Duration Badge (Link with draggable false on img) */}
+                  {/* 16:9 Thumbnail with Duration Badge */}
                   <a
                     href={relWatchUrl}
                     draggable={true}
@@ -3090,24 +3104,24 @@ export const Watch: React.FC = () => {
                     className="relative block w-full md:w-[168px] aspect-video bg-slate-900 shrink-0 rounded-none sm:rounded-xl md:rounded-lg overflow-hidden cursor-pointer"
                   >
                     {v.thumbnailUrl ? (
-                      <img 
-                        src={v.thumbnailUrl} 
-                        alt={v.title} 
+                      <img
+                        src={v.thumbnailUrl}
+                        alt={v.title}
                         loading="lazy"
                         decoding="async"
                         draggable={false}
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 pointer-events-none select-none" 
+                        className="w-full h-full object-cover group-hover:brightness-95 transition-[filter] duration-150 pointer-events-none select-none"
                       />
                     ) : (
-                      <div className="w-full h-full bg-gradient-to-br from-slate-800 via-slate-900 to-blue-950 flex flex-col items-center justify-center p-3 text-center">
+                      <div className="w-full h-full bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 flex flex-col items-center justify-center p-3 text-center">
                         <PlayIcon className="w-6 h-6 text-white/50 mb-1" />
-                        <span className="text-[11px] font-semibold text-white/75 line-clamp-1 max-w-[85%]">{v.title}</span>
+                        <span className="text-[11px] font-medium text-white/75 line-clamp-1 max-w-[85%]">{v.title}</span>
                       </div>
                     )}
                     {/* Duration Badge */}
                     {v.duration ? (
-                      <span className="duration-badge">
+                      <span className="duration-badge tabular-nums">
                         {formatDuration(v.duration)}
                       </span>
                     ) : null}
@@ -3153,7 +3167,7 @@ export const Watch: React.FC = () => {
                           navigate('watch', v.videoId);
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
-                        className="block text-[15px] sm:text-[14px] md:text-xs font-medium sm:font-bold text-[#0f0f0f] dark:text-[#f1f1f1] leading-[1.35] sm:leading-snug line-clamp-2 mb-0.5 md:mb-0 group-hover:text-blue-600 dark:group-hover:text-blue-400 cursor-pointer"
+                        className="block text-[15px] sm:text-[14px] md:text-[13.5px] font-medium text-slate-950 dark:text-[#f1f1f1] leading-[1.35] line-clamp-2 mb-0.5 md:mb-0 cursor-pointer"
                       >
                         {v.title}
                       </a>
@@ -3191,14 +3205,14 @@ export const Watch: React.FC = () => {
                       {/* Desktop Sidebar stacked metadata */}
                       <div className="mt-1 space-y-0.5 hidden md:block">
                         {/* Creator Display Name */}
-                        <a 
+                        <a
                           href={relCreatorUrl}
                           onClick={(e) => {
                             if (e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey) return;
                             e.preventDefault();
                             navigate('creator', v.creatorUsername || v.creatorId);
                           }}
-                          className="text-[11px] text-slate-500 dark:text-[#94A3B8] font-medium truncate flex items-center gap-1 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          className="text-[12px] text-slate-600 dark:text-slate-400 font-normal truncate flex items-center gap-1 hover:text-slate-950 dark:hover:text-white cursor-pointer"
                         >
                           <span className="truncate">{v.creatorDisplayName || v.creatorUsername || 'Creator'}</span>
                           {isRelVerified && (
@@ -3211,8 +3225,10 @@ export const Watch: React.FC = () => {
                         </a>
 
                         {/* Views Count and Upload Date */}
-                        <p className="text-[11px] text-slate-500 dark:text-[#94A3B8] font-medium tabular-nums">
-                          {formatLocalizedViews(v.viewsCount || 0)} • {formatTime(v.createdAt)}
+                        <p className="text-[12px] text-slate-500 dark:text-slate-400 font-normal tabular-nums">
+                          {formatLocalizedViews(v.viewsCount || 0)}
+                          <span aria-hidden="true"> · </span>
+                          {formatTime(v.createdAt)}
                         </p>
                       </div>
                     </div>
@@ -3226,13 +3242,17 @@ export const Watch: React.FC = () => {
                           relatedMenuAnchorRef.current = e.currentTarget;
                           setActiveRelatedMenuId(activeRelatedMenuId === v.videoId ? null : v.videoId);
                         }}
-                        className="w-10 h-10 -mr-2.5 -mt-1.5 md:w-8 md:h-8 md:-mr-1.5 md:-mt-1 flex items-center justify-center text-[#0f0f0f]/80 hover:text-[#0f0f0f] dark:text-[#aaaaaa] dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 cursor-pointer transition-colors"
+                        className={`w-10 h-10 -mr-2.5 -mt-1.5 md:w-7 md:h-7 md:-mr-0.5 md:-mt-0.5 flex items-center justify-center text-slate-600 hover:text-slate-950 dark:text-slate-400 dark:hover:text-white rounded-lg hover:bg-slate-200/70 dark:hover:bg-white/[0.1] active:scale-95 cursor-pointer transition-all duration-150 ${
+                          activeRelatedMenuId === v.videoId
+                            ? 'opacity-100'
+                            : 'opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100'
+                        }`}
                         title={isHindi ? 'वीडियो विकल्प' : 'Video options'}
                         aria-label={isHindi ? 'वीडियो विकल्प' : 'Video options'}
                         aria-haspopup="menu"
                         aria-expanded={activeRelatedMenuId === v.videoId}
                       >
-                        <MoreVertical className="w-[18px] h-[18px]" />
+                        <MoreVertical className="w-[17px] h-[17px]" />
                       </button>
                     </div>
                   </div>
@@ -3350,21 +3370,21 @@ export const Watch: React.FC = () => {
           {/* Infinite Scroll Sentinel & Loader */}
           {hasMoreSidebarVideos && (
             <div ref={sidebarSentinelRef} className="py-4 flex flex-col items-center justify-center gap-2 text-slate-400">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+              <div className="flex items-center gap-2 text-[12px] font-medium text-slate-500 dark:text-slate-400">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500 dark:text-slate-400" />
                 <span>{isHindi ? 'और वीडियो लोड हो रहे हैं...' : 'Loading more videos...'}</span>
               </div>
             </div>
           )}
 
           {!hasMoreSidebarVideos && displayedSidebarVideos.length >= 8 && (
-            <div className="py-4 text-center text-[11px] font-semibold text-slate-400 dark:text-slate-500 flex items-center justify-center gap-1.5">
-              <Check className="w-3.5 h-3.5 text-blue-500" />
+            <div className="py-4 text-center text-[12px] font-medium text-slate-400 dark:text-slate-500 flex items-center justify-center gap-1.5">
+              <Check className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
               <span>{isHindi ? 'सभी संबंधित वीडियो लोड हो चुके हैं' : 'You are all caught up'}</span>
             </div>
           )}
         </div>
-      </div>
+      </aside>
       </div>
 
       {/* Content Reporting Modal Popups */}

@@ -81,12 +81,7 @@ export function buildRoutePath(
   searchParams?: Record<string, string>
 ): string {
   const rawPath = (path || 'home').replace(/^\/+/, '');
-  const cleanPath =
-    rawPath === 'shorts'
-      ? 'clips'
-      : rawPath === 'ad-info' || rawPath === 'ad'
-        ? 'adinfo'
-        : rawPath;
+  const cleanPath = rawPath === 'shorts' ? 'clips' : rawPath;
   let pathname = cleanPath === 'home' ? '/' : `/${cleanPath}`;
   if (param && cleanPath !== 'home') {
     pathname += `/${encodeURIComponent(param)}`;

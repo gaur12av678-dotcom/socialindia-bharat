@@ -125,7 +125,7 @@ export const AdminExtraTabs: React.FC<ExtraTabsProps> = ({
               setIsSavingMonetization(false);
             }
           }}
-          className="grid grid-cols-1 gap-4 md:grid-cols-3"
+          className="grid grid-cols-1 gap-4 md:grid-cols-2"
         >
           <label className="space-y-1.5 text-sm font-semibold text-slate-700 dark:text-slate-300">
             <span>Ad cost per view (₹ INR)</span>
@@ -133,16 +133,6 @@ export const AdminExtraTabs: React.FC<ExtraTabsProps> = ({
               type="text"
               value={payPerView}
               onChange={event => setPayPerView(event.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
-              required
-            />
-          </label>
-          <label className="space-y-1.5 text-sm font-semibold text-slate-700 dark:text-slate-300">
-            <span>GoPro upgrade (₹ INR)</span>
-            <input
-              type="text"
-              value={goproPrice}
-              onChange={event => setGoProPrice(event.target.value)}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
               required
             />
@@ -157,7 +147,7 @@ export const AdminExtraTabs: React.FC<ExtraTabsProps> = ({
               required
             />
           </label>
-          <div className="md:col-span-3">
+          <div className="md:col-span-2">
             <button
               type="submit"
               disabled={isSavingMonetization}
@@ -223,15 +213,6 @@ export const AdminExtraTabs: React.FC<ExtraTabsProps> = ({
                 type="checkbox"
                 checked={videoAdsConfig.midRollEnabled}
                 onChange={(e) => setVideoAdsConfig(prev => ({ ...prev, midRollEnabled: e.target.checked }))}
-                className="h-4 w-4 accent-blue-600"
-              />
-            </label>
-            <label className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 cursor-pointer">
-              <span>Ad-Free for GoPro Members</span>
-              <input
-                type="checkbox"
-                checked={videoAdsConfig.skipForGoPro}
-                onChange={(e) => setVideoAdsConfig(prev => ({ ...prev, skipForGoPro: e.target.checked }))}
                 className="h-4 w-4 accent-blue-600"
               />
             </label>
@@ -370,7 +351,7 @@ export const AdminExtraTabs: React.FC<ExtraTabsProps> = ({
                           headline: 'Promote your business across India on SocialIndia',
                           description: '',
                           ctaText: 'Advertise Now',
-                          ctaUrl: '#/advertising',
+                          ctaUrl: '#/contact',
                           mediaUrl: '',
                           mediaType: 'video',
                         }),
@@ -477,7 +458,7 @@ export const AdminExtraTabs: React.FC<ExtraTabsProps> = ({
                 <span>CTA Destination URL</span>
                 <input
                   type="text"
-                  placeholder="https://... or #/advertising"
+                  placeholder="https://... or #/contact"
                   value={videoAdsConfig.platformFallbackSponsor?.ctaUrl || ''}
                   onChange={(e) =>
                     setVideoAdsConfig(prev => ({

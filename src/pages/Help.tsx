@@ -437,7 +437,7 @@ export const HelpPage: React.FC = () => {
             {isHindi ? 'अतिरिक्त सहायता चाहिए?' : 'Need more help?'}
           </h2>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* 1. Community */}
             <div 
               onClick={() => navigate('community')}
@@ -469,23 +469,6 @@ export const HelpPage: React.FC = () => {
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 {isHindi ? 'प्लेटफ़ॉर्म में सुधार के लिए विचार या बग रिपोर्ट भेजें।' : 'Tell us how we can make SocialIndia better for you.'}
-              </p>
-            </div>
-
-            {/* 3. Creator Guidelines */}
-            <div 
-              onClick={() => navigate('guidelines')}
-              className="p-5 bg-white dark:bg-[#181818] border border-slate-200 dark:border-slate-800 rounded-2xl hover:border-[#065fd4] dark:hover:border-[#3ea6ff] transition-all cursor-pointer group shadow-xs"
-            >
-              <div className="w-10 h-10 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-3">
-                <ShieldCheck className="w-5 h-5" />
-              </div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center justify-between">
-                <span>{isHindi ? 'दिशानिर्देश व नीतियां' : 'Community Guidelines'}</span>
-                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 transition-transform" />
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                {isHindi ? 'सुरक्षित और समृद्ध वातावरण बनाए रखने के नियम।' : 'Read our standards for content and community safety.'}
               </p>
             </div>
           </div>
