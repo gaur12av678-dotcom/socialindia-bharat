@@ -15,6 +15,7 @@ import {
   applySeoMetadata,
 } from './utils/seo';
 import { installGlobalMediaLifecycleListeners, stopAllMediaPlayback } from './utils/videoUtils';
+import { isAndroidApkWebView } from './utils/mediaDownloadShare';
 
 // Eager Welcome, SignIn, Home, Downloads, Chat, and AdInfoPage for 0ms boot & instant auth navigation
 import { WelcomePage } from './pages/Welcome';
@@ -539,8 +540,10 @@ function MainAppContent() {
     return <GetAppPage />;
   }
 
-  // Hard Auth Gate: No preview of feeds, videos, clips, search, or profiles until signed in
-  if (!currentUser?.uid) {
+  const isNativeAndroidApp = isAndroidApkWebView();
+
+  // Hard Auth Gate (Android APK only): Web visitors can explore freely like YouTube without signing in.
+  if (!currentUser?.uid && isNativeAndroidApp) {
     if (appLoading && Boolean(getStoredActiveUid()) && route.path !== 'welcome') {
       return (
         <div className="min-h-[100dvh] w-full bg-[#f7faff] dark:bg-[#090d16] flex flex-col items-center justify-center p-6">
@@ -553,7 +556,7 @@ function MainAppContent() {
     return <WelcomePage />;
   }
 
-  // Signed-in users visiting /welcome go directly to Home
+  // Visiting /welcome goes directly to Home (signed-in users and all web visitors)
   if (route.path === 'welcome') {
     return (
       <ErrorBoundary>
@@ -566,6 +569,13 @@ function MainAppContent() {
 
   // Standalone Admin Panel Workspace with Back to Main Website Header (requires signed-in user)
   if (route.path === 'admin') {
+    if (!currentUser?.uid) {
+      return (
+        <Suspense fallback={<RouteFallback />}>
+          <SignInPage initialMode="login" />
+        </Suspense>
+      );
+    }
     return (
       <div className="min-h-screen bg-[#f8fafc] dark:bg-[#0b0d11] text-slate-900 dark:text-slate-100 flex flex-col font-sans">
         {/* Top Standalone Admin Bar */}
@@ -610,17 +620,19 @@ function MainAppContent() {
   }
 
   if (
-    route.path === 'onboarding' ||
+    currentUser?.uid &&
     (
-      !appLoading &&
-      Boolean(currentUser?.uid) &&
-      Boolean(currentUserProfile) &&
-      needsUserOnboarding(currentUserProfile) &&
-      route.path !== 'upload' &&
-      route.path !== 'studio' &&
-      route.path !== 'shorts' &&
-      route.path !== 'clips' &&
-      route.path !== 'downloads'
+      route.path === 'onboarding' ||
+      (
+        !appLoading &&
+        Boolean(currentUserProfile) &&
+        needsUserOnboarding(currentUserProfile) &&
+        route.path !== 'upload' &&
+        route.path !== 'studio' &&
+        route.path !== 'shorts' &&
+        route.path !== 'clips' &&
+        route.path !== 'downloads'
+      )
     )
   ) {
     return (

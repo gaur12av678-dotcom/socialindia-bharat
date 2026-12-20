@@ -32,7 +32,7 @@ import {
   getAttachmentDownloadUrl,
   buildChatMediaFilename,
 } from '../../utils/mediaDownloadShare';
-import { formatDuration, STOP_ALL_MEDIA_EVENT } from '../../utils/videoUtils';
+import { formatDuration, STOP_ALL_MEDIA_EVENT, shouldPauseMediaInBackground } from '../../utils/videoUtils';
 import {
   appendImageRetryParam,
   getOptimizedChatImageUrl,
@@ -242,7 +242,7 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
       stopLightboxVideo(false);
     };
     const handleVisibility = () => {
-      if (document.hidden || document.visibilityState === 'hidden') {
+      if (shouldPauseMediaInBackground()) {
         stopLightboxVideo(false);
       }
     };
@@ -310,7 +310,7 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
     vid.defaultMuted = isMuted;
     vid.volume = isMuted ? 0 : volume;
 
-    if (document.hidden || document.visibilityState === 'hidden') {
+    if (shouldPauseMediaInBackground()) {
       stopLightboxVideo(false);
       return;
     }
@@ -319,7 +319,7 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
     if (playPromise && typeof playPromise.then === 'function') {
       playPromise
         .then(() => {
-          if (!active || !isMountedRef.current || document.hidden || videoRef.current !== vid) {
+          if (!active || !isMountedRef.current || shouldPauseMediaInBackground() || videoRef.current !== vid) {
             try {
               vid.pause();
               vid.muted = true;
@@ -959,7 +959,7 @@ export const ChatMediaLightbox: React.FC<ChatMediaLightboxProps> = ({
                 preload="auto"
                 loop={isLooping}
                 onPlay={(e) => {
-                  if (!isMountedRef.current || document.hidden) {
+                  if (!isMountedRef.current || shouldPauseMediaInBackground()) {
                     e.currentTarget.pause();
                     e.currentTarget.muted = true;
                     e.currentTarget.volume = 0;

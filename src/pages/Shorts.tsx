@@ -28,6 +28,7 @@ import {
   isMediaPlaybackOwner,
   ensureYouTubeIframeApi,
   areMediaUrlsEquivalent,
+  shouldPauseMediaInBackground,
 } from '../utils/videoUtils';
 import { isUserVerified } from '../utils/userUtils';
 import { UserAvatar } from '../components/UserAvatar';
@@ -91,10 +92,7 @@ declare global {
   }
 }
 
-const isDocumentBackgrounded = (): boolean => {
-  if (typeof document === 'undefined') return false;
-  return Boolean(document.hidden || document.visibilityState === 'hidden');
-};
+const isDocumentBackgrounded = (): boolean => shouldPauseMediaInBackground();
 
 const pauseForeignMediaElements = (
   allowedVideo: HTMLVideoElement | null,

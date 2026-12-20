@@ -9,6 +9,7 @@ import {
   releaseMediaPlaybackSession,
   STOP_ALL_MEDIA_EVENT,
   StopAllMediaDetail,
+  shouldPauseMediaInBackground,
 } from '../../utils/videoUtils';
 
 interface CommunityVideoPlayerProps {
@@ -48,7 +49,7 @@ const pauseAllExplorePlayersExcept = (keepId: symbol | null) => {
 };
 
 const evaluateBestExplorePlayer = () => {
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+  if (shouldPauseMediaInBackground()) {
     pauseAllExplorePlayersExcept(null);
     return;
   }
@@ -183,7 +184,7 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
   };
 
   const startPlayback = async () => {
-    if (!isMountedRef.current || (typeof document !== 'undefined' && document.hidden)) return;
+    if (!isMountedRef.current || shouldPauseMediaInBackground()) return;
     stoppedGloballyRef.current = false;
     claimMediaPlaybackSession(playbackOwnerRef.current, {
       video: videoRef.current,
@@ -420,9 +421,9 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
     });
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
+      if (shouldPauseMediaInBackground()) {
         pauseAllExplorePlayersExcept(null);
-      } else {
+      } else if (document.visibilityState === 'visible') {
         evaluateBestExplorePlayer();
       }
     };
@@ -529,7 +530,7 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
             title={isHindi ? 'एक्सप्लोर वीडियो' : 'Explore video'}
             allow="autoplay; encrypted-media; picture-in-picture"
             onLoad={() => {
-              if (!isMountedRef.current || stoppedGloballyRef.current || document.hidden) return;
+              if (!isMountedRef.current || stoppedGloballyRef.current || shouldPauseMediaInBackground()) return;
               if (globalExploreMuted) {
                 sendYouTubeCommand('mute');
               } else {

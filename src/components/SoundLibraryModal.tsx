@@ -3,7 +3,7 @@ import { SoundTrack } from '../types';
 import { soundService } from '../services/soundService';
 import { useTranslation } from '../i18n';
 import { Play, Pause, Music, Search, Check, X, Sparkles, Volume2, Flame } from 'lucide-react';
-import { STOP_ALL_MEDIA_EVENT, registerManagedAudio, unregisterManagedAudio } from '../utils/videoUtils';
+import { STOP_ALL_MEDIA_EVENT, registerManagedAudio, unregisterManagedAudio, shouldPauseMediaInBackground } from '../utils/videoUtils';
 
 interface SoundLibraryModalProps {
   isOpen: boolean;
@@ -94,7 +94,7 @@ export const SoundLibraryModal: React.FC<SoundLibraryModalProps> = ({
 
   useEffect(() => {
     const handleVisibility = () => {
-      if (document.hidden || document.visibilityState === 'hidden') {
+      if (shouldPauseMediaInBackground()) {
         stopPreviewAudio();
       }
     };

@@ -27,6 +27,7 @@ import {
 } from '../services/appUpdateService';
 import { SITE_URL } from '../utils/seo';
 import { userService } from '../services/userService';
+import { isAndroidApkWebView } from '../utils/mediaDownloadShare';
 
 const SHARE_APP_DOWNLOAD_URL = `${SITE_URL}/download-app`;
 
@@ -220,7 +221,7 @@ export const GetAppPage: React.FC = () => {
       <header className="relative z-20 w-full max-w-5xl mx-auto px-4 sm:px-8 pt-4 sm:pt-6 flex items-center justify-between gap-3">
         <button
           type="button"
-          onClick={() => navigate(currentUser?.uid ? 'home' : 'welcome')}
+          onClick={() => navigate(currentUser?.uid || !isAndroidApkWebView() ? 'home' : 'welcome')}
           className="inline-flex items-center gap-2.5 cursor-pointer select-none"
         >
           <BrandPlayMark className="w-9 h-9" />

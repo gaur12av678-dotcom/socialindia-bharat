@@ -14,6 +14,7 @@ import {
   claimMediaPlaybackSession,
   releaseMediaPlaybackSession,
   ensureYouTubeIframeApi,
+  shouldPauseMediaInBackground,
 } from '../utils/videoUtils';
 import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
 import { useRouter } from '../hooks/useRouter';
@@ -96,10 +97,7 @@ declare global {
   }
 }
 
-const isDocumentBackgrounded = (): boolean => {
-  if (typeof document === 'undefined') return false;
-  return Boolean(document.hidden || document.visibilityState === 'hidden');
-};
+const isDocumentBackgrounded = (): boolean => shouldPauseMediaInBackground();
 
 const teardownMediaElement = (el: HTMLMediaElement | null, unloadSrc: boolean) => {
   if (!el) return;

@@ -22,8 +22,6 @@ on:
         required: false
         default: 'Performance improvements, bug fixes, and the latest SocialIndia features.'
         type: string
-  push:
-    branches: [main, master, copilot/fix-android-google-signin]
 
 permissions:
   contents: write

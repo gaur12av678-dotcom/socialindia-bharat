@@ -4,7 +4,7 @@ import { soundService } from '../services/soundService';
 import { useRouter } from '../hooks/useRouter';
 import { useTranslation } from '../i18n';
 import { Play, Pause, Music, X, Sparkles, Film, Eye, Flame } from 'lucide-react';
-import { formatViews, STOP_ALL_MEDIA_EVENT, registerManagedAudio, unregisterManagedAudio } from '../utils/videoUtils';
+import { formatViews, STOP_ALL_MEDIA_EVENT, registerManagedAudio, unregisterManagedAudio, shouldPauseMediaInBackground } from '../utils/videoUtils';
 
 interface SoundDetailsModalProps {
   soundId: string | null;
@@ -62,7 +62,7 @@ export const SoundDetailsModal: React.FC<SoundDetailsModalProps> = ({
   useEffect(() => {
     const handleStop = () => stopAudio();
     const handleVisibility = () => {
-      if (document.hidden || document.visibilityState === 'hidden') {
+      if (shouldPauseMediaInBackground()) {
         stopAudio();
       }
     };

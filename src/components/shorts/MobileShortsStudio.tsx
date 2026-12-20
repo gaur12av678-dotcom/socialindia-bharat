@@ -58,7 +58,7 @@ import {
   applyCloudinaryTrimTransform,
   ClipOverlayExportItem,
 } from '../../utils/clipExport';
-import { STOP_ALL_MEDIA_EVENT, formatDuration, registerManagedAudio, unregisterManagedAudio } from '../../utils/videoUtils';
+import { STOP_ALL_MEDIA_EVENT, formatDuration, registerManagedAudio, unregisterManagedAudio, shouldPauseMediaInBackground } from '../../utils/videoUtils';
 import { ClipCoverPicker } from './ClipCoverPicker';
 
 interface MobileShortsStudioProps {
@@ -369,7 +369,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
   useEffect(() => {
     const handleGlobalStop = () => stopStudioMedia(false);
     const handleVisibility = () => {
-      if (document.hidden || document.visibilityState === 'hidden') {
+      if (shouldPauseMediaInBackground()) {
         stopStudioMedia(false);
       }
     };
@@ -1237,7 +1237,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     };
 
     const handlePlayOrSeeked = () => {
-      if (!isOpen || document.hidden || document.visibilityState === 'hidden') {
+      if (!isOpen || shouldPauseMediaInBackground()) {
         v.pause();
         soundAudioRef.current?.pause();
         return;

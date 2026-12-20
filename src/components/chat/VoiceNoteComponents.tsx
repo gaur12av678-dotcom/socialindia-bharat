@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Play, Pause, Mic, MicOff, AlertTriangle, Trash2, Send, Loader2 } from 'lucide-react';
 import { ChatMessage } from '../../types';
-import { STOP_ALL_MEDIA_EVENT } from '../../utils/videoUtils';
+import { STOP_ALL_MEDIA_EVENT, shouldPauseMediaInBackground } from '../../utils/videoUtils';
 
 // Keep only one voice note playing at a time across the chat
 let currentlyPlayingAudio: HTMLAudioElement | null = null;
@@ -61,7 +61,7 @@ export const VoiceMessageBubble: React.FC<VoiceMessageBubbleProps> = ({
       }
     };
     const handleVisibility = () => {
-      if (document.hidden || document.visibilityState === 'hidden') {
+      if (shouldPauseMediaInBackground()) {
         stopThisVoiceNote();
       }
     };

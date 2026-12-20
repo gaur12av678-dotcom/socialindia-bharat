@@ -7,6 +7,7 @@ import { SocialIndiaLogo } from '../components/SocialIndiaLogo';
 import { useTranslation, LanguageCode } from '../i18n';
 import { needsUserOnboarding } from '../utils/creatorEncouragement';
 import { isEmbeddedIframe } from '../utils/safeStorage';
+import { isAndroidApkWebView } from '../utils/mediaDownloadShare';
 import { 
   Loader2, 
   CheckCircle2, 
@@ -603,16 +604,16 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
             <div className="flex items-center justify-between mb-4">
               <SocialIndiaLogo 
                 size="md" 
-                onClick={() => navigate(currentUser?.uid ? 'home' : 'welcome')} 
+                onClick={() => navigate(currentUser?.uid || !isAndroidApkWebView() ? 'home' : 'welcome')} 
               />
               <button
                 type="button"
-                onClick={() => navigate(currentUser?.uid ? 'home' : 'welcome')}
+                onClick={() => navigate(currentUser?.uid || !isAndroidApkWebView() ? 'home' : 'welcome')}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0b57d0] dark:text-[#a8c7fa] hover:bg-[#0b57d0]/10 dark:hover:bg-[#a8c7fa]/10 px-3 py-1.5 rounded-full transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>
-                  {currentUser?.uid
+                  {currentUser?.uid || !isAndroidApkWebView()
                     ? (isHindi ? 'होम' : 'Home')
                     : (isHindi ? 'वापस' : 'Back')}
                 </span>

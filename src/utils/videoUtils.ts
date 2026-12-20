@@ -1,4 +1,11 @@
 // Utility functions for video link conversion, numbers formatting, durations and time-ago.
+import { isAndroidApkWebView } from './mediaDownloadShare';
+
+export function shouldPauseMediaInBackground(): boolean {
+  if (typeof document === 'undefined') return false;
+  if (!isAndroidApkWebView()) return false;
+  return Boolean(document.hidden || document.visibilityState === 'hidden');
+}
 
 export type VideoType = 'youtube' | 'drive' | 'direct' | 'unsupported';
 
@@ -869,7 +876,7 @@ export function installGlobalMediaLifecycleListeners(): void {
   };
 
   const handleVisibilityChange = () => {
-    if (document.hidden || document.visibilityState === 'hidden') {
+    if (shouldPauseMediaInBackground()) {
       stopAllMediaPlayback({ unload: false });
     }
   };
