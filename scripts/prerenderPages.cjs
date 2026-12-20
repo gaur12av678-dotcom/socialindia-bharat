@@ -522,10 +522,19 @@ function buildSubpageJsonLd(schemaNode, breadcrumbItems) {
       'url': `${SITE_URL}/`,
       'logo': {
         '@type': 'ImageObject',
-        'url': DEFAULT_IMAGE,
-        'width': 1200,
-        'height': 630
-      }
+        'url': `${SITE_URL}/socialindia-icon.png`,
+        'width': 1024,
+        'height': 1024
+      },
+      'founder': {
+        '@type': 'Person',
+        'name': 'Gaurav Saini'
+      },
+      'areaServed': {
+        '@type': 'Country',
+        'name': 'India'
+      },
+      'disambiguatingDescription': 'Official SocialIndia (socialindia.web.app) video-sharing and social community platform built by Bharat — unrelated to SMM panels or gated-community software.'
     }
   ];
 
