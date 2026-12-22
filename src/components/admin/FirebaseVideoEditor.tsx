@@ -787,7 +787,6 @@ export const FirebaseVideoEditor: React.FC<Props> = ({ addToast, onRefreshParent
                     <option value="Tech & Gadgets">Tech & Gadgets</option>
                     <option value="Vlog & Lifestyle">Vlog & Lifestyle</option>
                     <option value="Sports">Sports</option>
-                    <option value="Film & Animation">Film & Animation</option>
                   </select>
                 </div>
 

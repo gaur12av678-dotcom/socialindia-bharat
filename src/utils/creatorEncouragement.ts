@@ -28,17 +28,6 @@ export interface CreatorUploadStatus {
 
 export const CREATOR_STARTER_IDEAS: CreatorStarterIdea[] = [
   {
-    id: 'intro-clip',
-    labelEn: 'Intro Clip (30s)',
-    labelHi: 'परिचय क्लिप (30s)',
-    hintEn: 'Say hello & introduce yourself',
-    hintHi: 'अपना छोटा परिचय दें',
-    mode: 'short',
-    category: 'People & Blogs',
-    titlePrefixEn: 'Hi SocialIndia! Meet ',
-    titlePrefixHi: 'नमस्ते SocialIndia! मिलिए ',
-  },
-  {
     id: 'local-spot',
     labelEn: 'City / Food Reel',
     labelHi: 'शहर / फ़ूड रील',

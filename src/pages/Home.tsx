@@ -25,7 +25,7 @@ import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
 
 export const categoriesList = [
   'All', 'Music', 'Gaming', 'Technology', 'Education', 'News', 'Sports', 'Entertainment', 'Coding', 'Lifestyle', 'Science', 'Vlogs', 'Comedy',
-  'Travel', 'Food', 'Health & Fitness', 'Beauty & Fashion', 'How-to & Style', 'Film & Animation', 'Autos & Vehicles', 'Pets & Animals', 'People & Blogs'
+  'Travel', 'Food'
 ];
 
 export const categoryHindiMap: Record<string, string> = {
