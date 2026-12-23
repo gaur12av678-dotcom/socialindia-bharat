@@ -29,8 +29,10 @@ import {
   Play, 
   PlayCircle,
   Pause, 
+  Volume1,
   Volume2, 
   VolumeX, 
+  RectangleHorizontal,
   Maximize, 
   Minimize, 
   RotateCcw, 
@@ -366,6 +368,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const isAppFallbackFullscreenRef = useRef(false);
   const isAndroidApp = React.useMemo(() => isAndroidApkWebView(), []);
+  const showWebDesktopControls = !isAndroidApp && !isMobileViewport;
   const [isViewportPortrait, setIsViewportPortrait] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerHeight > window.innerWidth : false
   );
@@ -2212,8 +2215,19 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           e.preventDefault();
           setVolume((prev) => {
             const next = Math.min(1, Math.round((prev + 0.1) * 10) / 10);
-            if (videoRef.current) videoRef.current.volume = next;
-            if (ytPlayerRef.current?.setVolume) ytPlayerRef.current.setVolume(next * 100);
+            volumeRef.current = next;
+            isMutedRef.current = next === 0;
+            setIsMuted(next === 0);
+            if (next > 0) setAutoMutedByPolicy(false);
+            if (videoRef.current) {
+              videoRef.current.volume = next;
+              videoRef.current.muted = next === 0;
+              videoRef.current.defaultMuted = next === 0;
+            }
+            if (ytPlayerRef.current?.setVolume) {
+              ytPlayerRef.current.setVolume(next * 100);
+              if (next > 0) ytPlayerRef.current.unMute?.();
+            }
             return next;
           });
           break;
@@ -2221,8 +2235,18 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           e.preventDefault();
           setVolume((prev) => {
             const next = Math.max(0, Math.round((prev - 0.1) * 10) / 10);
-            if (videoRef.current) videoRef.current.volume = next;
-            if (ytPlayerRef.current?.setVolume) ytPlayerRef.current.setVolume(next * 100);
+            volumeRef.current = next;
+            isMutedRef.current = next === 0;
+            setIsMuted(next === 0);
+            if (videoRef.current) {
+              videoRef.current.volume = next;
+              videoRef.current.muted = next === 0;
+              videoRef.current.defaultMuted = next === 0;
+            }
+            if (ytPlayerRef.current?.setVolume) {
+              ytPlayerRef.current.setVolume(next * 100);
+              if (next === 0) ytPlayerRef.current.mute?.();
+            }
             return next;
           });
           break;
@@ -3233,88 +3257,90 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         </div>
       </div>
 
-      {/* CENTER CONTROLS TRIO (YouTube Mobile Style — Smooth opacity fade, zero scale pop) */}
-      <div
-        className={`absolute inset-0 z-[38] flex items-center justify-center gap-6 pointer-events-none transition-opacity duration-200 ease-out ${
-          controlsVisible && !isBuffering ? 'opacity-100' : 'opacity-0'
-        }`}
-      >
-        <button
-          type="button"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (hasPreviousVideo && onPreviousVideo) {
-              onPreviousVideo();
-            } else {
-              skipSeconds(-10);
-              triggerFeedback('left', 10);
-            }
-            keepControlsVisible(3600);
-          }}
-          className={`relative w-11 h-11 rounded-full bg-black/35 hover:bg-black/75 text-white flex items-center justify-center border border-white/15 shadow-lg active:scale-95 transition-transform cursor-pointer ${
-            controlsVisible && !isBuffering ? 'pointer-events-auto' : 'pointer-events-none'
+      {/* CENTER CONTROLS TRIO (Mobile Web & Android APK only — Web Desktop uses bottom bar) */}
+      {!showWebDesktopControls && (
+        <div
+          className={`absolute inset-0 z-[38] flex items-center justify-center gap-6 pointer-events-none transition-opacity duration-200 ease-out ${
+            controlsVisible && !isBuffering ? 'opacity-100' : 'opacity-0'
           }`}
-          title={hasPreviousVideo ? "Previous Video" : "Rewind 10 seconds"}
         >
-          {hasPreviousVideo ? (
-            <SkipBack className="w-5 h-5 fill-current" />
-          ) : (
-            <>
-              <RotateCcw className="w-5 h-5" />
-              <span className="absolute bottom-1 text-[8px] font-black leading-none">10</span>
-            </>
-          )}
-        </button>
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (hasPreviousVideo && onPreviousVideo) {
+                onPreviousVideo();
+              } else {
+                skipSeconds(-10);
+                triggerFeedback('left', 10);
+              }
+              keepControlsVisible(3600);
+            }}
+            className={`relative w-11 h-11 rounded-full bg-black/35 hover:bg-black/75 text-white flex items-center justify-center border border-white/15 shadow-lg active:scale-95 transition-transform cursor-pointer ${
+              controlsVisible && !isBuffering ? 'pointer-events-auto' : 'pointer-events-none'
+            }`}
+            title={hasPreviousVideo ? "Previous Video" : "Rewind 10 seconds"}
+          >
+            {hasPreviousVideo ? (
+              <SkipBack className="w-5 h-5 fill-current" />
+            ) : (
+              <>
+                <RotateCcw className="w-5 h-5" />
+                <span className="absolute bottom-1 text-[8px] font-black leading-none">10</span>
+              </>
+            )}
+          </button>
 
-        <button
-          type="button"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            togglePlay();
-            keepControlsVisible(3600);
-          }}
-          className={`w-14 h-14 rounded-full bg-black/45 hover:bg-black/80 text-white flex items-center justify-center shadow-2xl border border-white/20 active:scale-95 transition-transform cursor-pointer ${
-            controlsVisible && !isBuffering ? 'pointer-events-auto' : 'pointer-events-none'
-          }`}
-          title={isPlaying ? "Pause" : "Play"}
-        >
-          {isPlaying ? (
-            <Pause className="w-6 h-6 fill-current" />
-          ) : (
-            <Play className="w-6 h-6 fill-current ml-0.5" />
-          )}
-        </button>
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              togglePlay();
+              keepControlsVisible(3600);
+            }}
+            className={`w-14 h-14 rounded-full bg-black/45 hover:bg-black/80 text-white flex items-center justify-center shadow-2xl border border-white/20 active:scale-95 transition-transform cursor-pointer ${
+              controlsVisible && !isBuffering ? 'pointer-events-auto' : 'pointer-events-none'
+            }`}
+            title={isPlaying ? "Pause" : "Play"}
+          >
+            {isPlaying ? (
+              <Pause className="w-6 h-6 fill-current" />
+            ) : (
+              <Play className="w-6 h-6 fill-current ml-0.5" />
+            )}
+          </button>
 
-        <button
-          type="button"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (hasNextVideo && onNextVideo) {
-              onNextVideo();
-            } else {
-              skipSeconds(10);
-              triggerFeedback('right', 10);
-            }
-            keepControlsVisible(3600);
-          }}
-          className={`relative w-11 h-11 rounded-full bg-black/35 hover:bg-black/75 text-white flex items-center justify-center border border-white/15 shadow-lg active:scale-95 transition-transform cursor-pointer ${
-            controlsVisible && !isBuffering ? 'pointer-events-auto' : 'pointer-events-none'
-          }`}
-          title={hasNextVideo ? "Next Video" : "Forward 10 seconds"}
-        >
-          {hasNextVideo ? (
-            <SkipForward className="w-5 h-5 fill-current" />
-          ) : (
-            <>
-              <RotateCw className="w-5 h-5" />
-              <span className="absolute bottom-1 text-[8px] font-black leading-none">10</span>
-            </>
-          )}
-        </button>
-      </div>
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (hasNextVideo && onNextVideo) {
+                onNextVideo();
+              } else {
+                skipSeconds(10);
+                triggerFeedback('right', 10);
+              }
+              keepControlsVisible(3600);
+            }}
+            className={`relative w-11 h-11 rounded-full bg-black/35 hover:bg-black/75 text-white flex items-center justify-center border border-white/15 shadow-lg active:scale-95 transition-transform cursor-pointer ${
+              controlsVisible && !isBuffering ? 'pointer-events-auto' : 'pointer-events-none'
+            }`}
+            title={hasNextVideo ? "Next Video" : "Forward 10 seconds"}
+          >
+            {hasNextVideo ? (
+              <SkipForward className="w-5 h-5 fill-current" />
+            ) : (
+              <>
+                <RotateCw className="w-5 h-5" />
+                <span className="absolute bottom-1 text-[8px] font-black leading-none">10</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
 
       {/* BOTTOM CONTROLS & TIMELINE BAR (Smooth YouTube Mobile Opacity Fade + 60fps Touch Scrubbing) */}
       <div
@@ -3381,8 +3407,126 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         )}
 
         {/* Controls Bar */}
-        <div className="flex items-center justify-between text-white text-xs px-3 pb-0.5">
-          <div className="flex items-center gap-2">
+        <div className={`flex items-center justify-between text-white text-xs ${showWebDesktopControls ? 'px-3.5 pb-1.5 pt-0.5' : 'px-3 pb-0.5'}`}>
+          <div className="flex items-center gap-1.5">
+            {showWebDesktopControls && (
+              <div className="flex items-center gap-1 mr-1">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (hasPreviousVideo && onPreviousVideo) {
+                      onPreviousVideo();
+                    } else {
+                      skipSeconds(-10);
+                      triggerFeedback('left', 10);
+                    }
+                    keepControlsVisible(3600);
+                  }}
+                  className="relative w-9 h-9 rounded-full bg-black/45 hover:bg-black/85 active:scale-95 text-white border border-white/15 backdrop-blur-[2px] shadow-[0_2px_8px_rgba(0,0,0,0.45)] transition-all cursor-pointer shrink-0 flex items-center justify-center"
+                  title={hasPreviousVideo ? (isHindi ? 'पिछला वीडियो' : 'Previous Video') : (isHindi ? '10 सेकंड पीछे' : 'Rewind 10 seconds (j)')}
+                  aria-label={hasPreviousVideo ? 'Previous Video' : 'Rewind 10 seconds'}
+                >
+                  {hasPreviousVideo ? (
+                    <SkipBack className="w-4 h-4 fill-current" />
+                  ) : (
+                    <>
+                      <RotateCcw className="w-4 h-4" />
+                      <span className="absolute bottom-0.5 text-[7px] font-black leading-none">10</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    togglePlay();
+                    keepControlsVisible(3600);
+                  }}
+                  className="w-9 h-9 rounded-full bg-black/45 hover:bg-black/85 active:scale-95 text-white border border-white/15 backdrop-blur-[2px] shadow-[0_2px_8px_rgba(0,0,0,0.45)] transition-all cursor-pointer shrink-0 flex items-center justify-center"
+                  title={isPlaying ? (isHindi ? 'रोकें (k)' : 'Pause (k)') : (isHindi ? 'चलाएं (k)' : 'Play (k)')}
+                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                >
+                  {isPlaying ? (
+                    <Pause className="w-4 h-4 fill-current" />
+                  ) : (
+                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (hasNextVideo && onNextVideo) {
+                      onNextVideo();
+                    } else {
+                      skipSeconds(10);
+                      triggerFeedback('right', 10);
+                    }
+                    keepControlsVisible(3600);
+                  }}
+                  className="relative w-9 h-9 rounded-full bg-black/45 hover:bg-black/85 active:scale-95 text-white border border-white/15 backdrop-blur-[2px] shadow-[0_2px_8px_rgba(0,0,0,0.45)] transition-all cursor-pointer shrink-0 flex items-center justify-center"
+                  title={hasNextVideo ? (isHindi ? 'अगला वीडियो' : 'Next Video') : (isHindi ? '10 सेकंड आगे' : 'Forward 10 seconds (l)')}
+                  aria-label={hasNextVideo ? 'Next Video' : 'Forward 10 seconds'}
+                >
+                  {hasNextVideo ? (
+                    <SkipForward className="w-4 h-4 fill-current" />
+                  ) : (
+                    <>
+                      <RotateCw className="w-4 h-4" />
+                      <span className="absolute bottom-0.5 text-[7px] font-black leading-none">10</span>
+                    </>
+                  )}
+                </button>
+
+                <div
+                  className="flex items-center gap-1.5 ml-0.5 pr-2.5 h-9 rounded-full bg-black/45 border border-white/15 backdrop-blur-[2px] shadow-[0_2px_8px_rgba(0,0,0,0.45)]"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleMute();
+                      keepControlsVisible(3600);
+                    }}
+                    className="w-9 h-9 rounded-full hover:bg-white/15 active:scale-95 text-white transition-all cursor-pointer shrink-0 flex items-center justify-center"
+                    title={isMuted || volume === 0 ? (isHindi ? 'अनम्यूट करें (m)' : 'Unmute (m)') : (isHindi ? 'म्यूट करें (m)' : 'Mute (m)')}
+                    aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
+                  >
+                    {isMuted || volume === 0 ? (
+                      <VolumeX className="w-4 h-4 drop-shadow" />
+                    ) : volume < 0.5 ? (
+                      <Volume1 className="w-4 h-4 drop-shadow" />
+                    ) : (
+                      <Volume2 className="w-4 h-4 drop-shadow" />
+                    )}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={isMuted ? 0 : volume}
+                    onChange={(e) => {
+                      e.stopPropagation();
+                      handleVolumeChange(e);
+                      keepControlsVisible(3600);
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    aria-label={isHindi ? 'वॉल्यूम' : 'Volume'}
+                    title={`${Math.round((isMuted ? 0 : volume) * 100)}%`}
+                    className="w-20 lg:w-24 h-1 rounded-full appearance-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-white"
+                    style={{
+                      background: `linear-gradient(to right, #ffffff ${(isMuted ? 0 : volume) * 100}%, rgba(255,255,255,0.3) ${(isMuted ? 0 : volume) * 100}%)`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
             {isLiveStream ? (
               <button
                 type="button"
@@ -3412,6 +3556,27 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 relative">
+            {showWebDesktopControls && onToggleTheaterMode && !isFullscreen && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleTheaterMode();
+                  keepControlsVisible(3600);
+                }}
+                className={`w-10 h-10 rounded-full active:scale-95 text-white border backdrop-blur-[2px] shadow-[0_2px_8px_rgba(0,0,0,0.5)] transition-all cursor-pointer opacity-100 shrink-0 flex items-center justify-center ${
+                  isTheaterMode
+                    ? 'bg-blue-600/85 hover:bg-blue-600 border-blue-400/60'
+                    : 'bg-black/45 hover:bg-black/85 border-white/15'
+                }`}
+                title={isTheaterMode ? (isHindi ? 'डिफ़ॉल्ट दृश्य (t)' : 'Default view (t)') : (isHindi ? 'थिएटर मोड (t)' : 'Theater mode (t)')}
+                aria-label="Toggle Theater Mode"
+                aria-pressed={isTheaterMode}
+              >
+                <RectangleHorizontal className="w-5 h-5 drop-shadow" />
+              </button>
+            )}
+
             <button
               type="button"
               onClick={(e) => {
