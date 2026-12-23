@@ -601,13 +601,60 @@ function applyMetaAndRoot(html, { title, description, pageUrl, canonicalUrl, ogT
     }
   }
 
+function replaceRootContainer(html, replacement) {
+  const openTag = '<div id="root">';
+  const startIdx = html.indexOf(openTag);
+  if (startIdx === -1) {
+    throw new Error('Could not find <div id="root"> in dist/index.html during prerender.');
+  }
+
+  let depth = 0;
+  let pos = startIdx;
+  while (pos < html.length) {
+    const nextOpen = html.indexOf('<div', pos);
+    const nextClose = html.indexOf('</div>', pos);
+    if (nextClose === -1) {
+      throw new Error('Unclosed <div id="root"> in dist/index.html during prerender.');
+    }
+    if (nextOpen !== -1 && nextOpen < nextClose) {
+      const afterChar = html[nextOpen + 4];
+      if (!afterChar || /[\s>/]/.test(afterChar)) {
+        depth++;
+      }
+      pos = nextOpen + 4;
+    } else {
+      depth--;
+      if (depth === 0) {
+        const endIdx = nextClose + '</div>'.length;
+        return html.slice(0, startIdx) + replacement + html.slice(endIdx);
+      }
+      pos = nextClose + '</div>'.length;
+    }
+  }
+
+  throw new Error('Failed to match closing tag for <div id="root"> during prerender.');
+}
+
   const semanticRoot = `
     <div id="root">
-      <div style="max-width:980px;margin:0 auto;padding:24px;font-family:system-ui,-apple-system,sans-serif;color:#0f172a;background:#ffffff;">
+      <style>
+        #si-ssr-shell{max-width:980px;margin:0 auto;padding:24px;font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;color:#0f172a;background:#ffffff;min-height:100dvh}
+        #si-ssr-shell a{color:#2563eb;text-decoration:none}
+        #si-ssr-shell h1{font-size:28px;font-weight:800;color:#0f172a;margin:0 0 14px}
+        #si-ssr-shell h2{font-size:20px;font-weight:700;color:#0f172a;margin:24px 0 10px}
+        #si-ssr-body{font-size:15px;line-height:1.75;color:#334155}
+        html.dark #si-ssr-shell{background:#0f0f0f;color:#f1f1f1}
+        html.dark #si-ssr-shell h1,html.dark #si-ssr-shell h2,html.dark #si-ssr-shell strong{color:#f1f1f1}
+        html.dark #si-ssr-shell nav a{color:#e2e8f0}
+        html.dark #si-ssr-shell a{color:#60a5fa}
+        html.dark #si-ssr-shell header,html.dark #si-ssr-shell footer{border-color:#262626}
+        html.dark #si-ssr-body,html.dark #si-ssr-shell footer{color:#cbd5e1}
+      </style>
+      <div id="si-ssr-shell">
         ${sharedNavHtml}
         <main>
-          <h1 style="font-size:28px;font-weight:800;color:#0f172a;margin-bottom:14px;">${escapeHtml(heading)}</h1>
-          <div style="font-size:15px;line-height:1.75;color:#334155;">
+          <h1>${escapeHtml(heading)}</h1>
+          <div id="si-ssr-body">
             ${content}
           </div>
         </main>
@@ -616,7 +663,7 @@ function applyMetaAndRoot(html, { title, description, pageUrl, canonicalUrl, ogT
     </div>
   `.trim();
 
-  out = out.replace('<div id="root"></div>', semanticRoot);
+  out = replaceRootContainer(out, semanticRoot);
   return out;
 }
 
