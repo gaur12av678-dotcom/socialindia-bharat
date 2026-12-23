@@ -822,24 +822,37 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
           <div
             onTouchStart={handleCarouselTouchStart}
             onTouchEnd={handleCarouselTouchEnd}
-            className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-zinc-950 select-none"
+            onContextMenu={(e) => e.preventDefault()}
+            onDragStart={(e) => e.preventDefault()}
+            className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-zinc-950 select-none [-webkit-touch-callout:none]"
           >
             <div
               onClick={() => setLightboxIndex(safeImageIndex)}
-              className="w-full cursor-pointer flex items-center justify-center"
+              onContextMenu={(e) => e.preventDefault()}
+              onDragStart={(e) => e.preventDefault()}
+              className="relative w-full cursor-pointer flex items-center justify-center"
             >
               <img
                 src={postImages[safeImageIndex]}
                 alt={`Post photo ${safeImageIndex + 1}`}
                 loading="lazy"
-                className="block mx-auto w-full h-auto max-h-[min(78vh,640px)] object-contain"
+                draggable={false}
+                onContextMenu={(e) => e.preventDefault()}
+                onDragStart={(e) => e.preventDefault()}
+                className="pointer-events-none select-none block mx-auto w-full h-auto max-h-[min(78vh,640px)] object-contain"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 z-[1]"
+                onContextMenu={(e) => e.preventDefault()}
+                onDragStart={(e) => e.preventDefault()}
               />
             </div>
 
             {postImages.length > 1 && (
               <>
                 {/* Instagram-style top-right counter */}
-                <div className="pointer-events-none absolute top-3 right-3 px-2.5 py-1 rounded-full bg-black/70 text-white text-[11px] font-semibold tabular-nums backdrop-blur-xs">
+                <div className="pointer-events-none absolute top-3 right-3 z-10 px-2.5 py-1 rounded-full bg-black/70 text-white text-[11px] font-semibold tabular-nums backdrop-blur-xs">
                   {safeImageIndex + 1} / {postImages.length}
                 </div>
 
@@ -851,7 +864,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
                       e.stopPropagation();
                       setActiveImageIndex((idx) => Math.max(0, idx - 1));
                     }}
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 h-9 w-9 flex items-center justify-center rounded-full bg-black/60 hover:bg-black/80 text-white backdrop-blur-xs transition-colors cursor-pointer"
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 z-10 h-9 w-9 flex items-center justify-center rounded-full bg-black/60 hover:bg-black/80 text-white backdrop-blur-xs transition-colors cursor-pointer"
                     aria-label={isHindi ? 'पिछली फ़ोटो' : 'Previous photo'}
                   >
                     <ChevronLeft className="w-5 h-5" />
@@ -866,7 +879,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
                       e.stopPropagation();
                       setActiveImageIndex((idx) => Math.min(postImages.length - 1, idx + 1));
                     }}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 h-9 w-9 flex items-center justify-center rounded-full bg-black/60 hover:bg-black/80 text-white backdrop-blur-xs transition-colors cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 h-9 w-9 flex items-center justify-center rounded-full bg-black/60 hover:bg-black/80 text-white backdrop-blur-xs transition-colors cursor-pointer"
                     aria-label={isHindi ? 'अगली फ़ोटो' : 'Next photo'}
                   >
                     <ChevronRight className="w-5 h-5" />
@@ -1111,7 +1124,9 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
       {lightboxIndex !== null && postImages[lightboxIndex] && (
         <div 
           onClick={() => setLightboxIndex(null)}
-          className="fixed inset-0 z-50 bg-black/95 backdrop-blur-sm flex items-center justify-center p-4"
+          onContextMenu={(e) => e.preventDefault()}
+          onDragStart={(e) => e.preventDefault()}
+          className="fixed inset-0 z-50 bg-black/95 backdrop-blur-sm flex items-center justify-center p-4 select-none [-webkit-touch-callout:none]"
         >
           <button
             type="button"
@@ -1142,12 +1157,27 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
             </button>
           )}
 
-          <img 
-            src={postImages[lightboxIndex]} 
-            alt={`Post photo ${lightboxIndex + 1}`} 
+          <div
             onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-[88vh] object-contain rounded-lg" 
-          />
+            onContextMenu={(e) => e.preventDefault()}
+            onDragStart={(e) => e.preventDefault()}
+            className="relative flex items-center justify-center max-w-full max-h-[88vh]"
+          >
+            <img 
+              src={postImages[lightboxIndex]} 
+              alt={`Post photo ${lightboxIndex + 1}`} 
+              draggable={false}
+              onContextMenu={(e) => e.preventDefault()}
+              onDragStart={(e) => e.preventDefault()}
+              className="pointer-events-none select-none max-w-full max-h-[88vh] object-contain rounded-lg" 
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 z-10"
+              onContextMenu={(e) => e.preventDefault()}
+              onDragStart={(e) => e.preventDefault()}
+            />
+          </div>
 
           {postImages.length > 1 && lightboxIndex < postImages.length - 1 && (
             <button

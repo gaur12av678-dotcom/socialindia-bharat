@@ -517,7 +517,9 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
     <div
       ref={playerRef}
       onClick={parsedMedia.type === 'drive' ? undefined : togglePlayback}
-      className="relative mb-3 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-black select-none cursor-pointer"
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
+      className="relative mb-3 w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-black select-none [-webkit-touch-callout:none] cursor-pointer"
     >
       {parsedMedia.type === 'youtube' && youtubeFeedEmbedUrl ? (
         <div
@@ -557,7 +559,11 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
             className="h-full w-full pointer-events-none"
           />
           {/* Transparent Instagram-style tap shield so native YouTube UI stays hidden */}
-          <div className="absolute inset-0 z-10" />
+          <div
+            className="absolute inset-0 z-10"
+            onContextMenu={(e) => e.preventDefault()}
+            onDragStart={(e) => e.preventDefault()}
+          />
         </div>
       ) : parsedMedia.type === 'drive' && parsedMedia.embedUrl ? (
         <div className={`relative w-full ${isClip ? 'aspect-[9/16] max-h-[min(78vh,680px)] mx-auto' : 'aspect-video'}`}>
@@ -579,6 +585,12 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
           loop={parts.length === 1}
           preload="metadata"
           muted={muted}
+          controlsList="nodownload noplaybackrate noremoteplayback"
+          disablePictureInPicture
+          disableRemotePlayback
+          draggable={false}
+          onContextMenu={(e) => e.preventDefault()}
+          onDragStart={(e) => e.preventDefault()}
           onWaiting={() => setIsBuffering(true)}
           onCanPlay={() => setIsBuffering(false)}
           onLoadedData={() => setIsBuffering(false)}
@@ -634,7 +646,7 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
             }
             setHasError(true);
           }}
-          className={`block mx-auto w-full h-auto max-h-[min(78vh,680px)] object-contain ${
+          className={`pointer-events-none select-none block mx-auto w-full h-auto max-h-[min(78vh,680px)] object-contain ${
             isPortraitMedia ? 'bg-black' : 'bg-black'
           }`}
         />
@@ -646,6 +658,13 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
         </div>
       ) : parsedMedia.type !== 'drive' ? (
         <>
+          {parsedMedia.type === 'direct' && (
+            <div
+              className="absolute inset-0 z-10"
+              onContextMenu={(e) => e.preventDefault()}
+              onDragStart={(e) => e.preventDefault()}
+            />
+          )}
           {isBuffering && playing && (
             <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/20">
               <Loader2 className="h-8 w-8 animate-spin text-white" />
