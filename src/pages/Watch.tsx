@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { useRouter, buildRoutePath } from '../hooks/useRouter';
 import { useApp } from '../context/AppContext';
 import { videoService } from '../services/videoService';
@@ -106,14 +107,42 @@ export const Watch: React.FC = () => {
   });
   const [visibleCommentsCount, setVisibleCommentsCount] = useState<number>(COMMENTS_PAGE_SIZE);
   const [newCommentText, setNewCommentText] = useState('');
+  const getInitialSidebarCount = () =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 4 : 6;
+  const SIDEBAR_SCROLL_BATCH_SIZE = 6;
+  const SIDEBAR_REMOTE_PAGE_SIZE = 16;
+
   const [candidateVideoPool, setCandidateVideoPool] = useState<Video[]>(() => {
     if (isInitiallyOffline) return [];
     return videoService.getCachedVideos({ isShort: false });
   });
-  const [sidebarDisplayCount, setSidebarDisplayCount] = useState<number>(8);
+  const [sidebarDisplayCount, setSidebarDisplayCount] = useState<number>(getInitialSidebarCount);
   const [isLoadingMoreSidebar, setIsLoadingMoreSidebar] = useState<boolean>(false);
+  const [isFetchingRemoteSidebar, setIsFetchingRemoteSidebar] = useState<boolean>(false);
+  const [hasMoreRemoteSidebar, setHasMoreRemoteSidebar] = useState<boolean>(() => !isInitiallyOffline);
+  const [sidebarOrderedVideos, setSidebarOrderedVideos] = useState<Video[]>([]);
   const sidebarSentinelRef = useRef<HTMLDivElement>(null);
+  const hasUserScrolledSidebarRef = useRef<boolean>(false);
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
+
+  interface SidebarPaginationEntry {
+    cursor: QueryDocumentSnapshot<DocumentData> | null;
+    hasMore: boolean;
+    inFlight: boolean;
+    fetchedOnce: boolean;
+    includeIsShortFilter: boolean;
+    fallbackGeneralCursor: QueryDocumentSnapshot<DocumentData> | null;
+    fallbackGeneralHasMore: boolean;
+  }
+
+  const sidebarPaginationRef = useRef<Record<string, SidebarPaginationEntry>>({});
+  const sidebarOrderedMapRef = useRef<Record<string, Video[]>>({});
+  const activeSidebarListKeyRef = useRef<string>('');
+  const currentVideoRef = useRef<Video | null>(video);
+  const candidateVideoPoolRef = useRef<Video[]>(candidateVideoPool);
+  const sidebarDisplayCountRef = useRef<number>(sidebarDisplayCount);
+  const filteredSidebarVideosRef = useRef<Video[]>([]);
+  const isLoadingMoreSidebarRef = useRef<boolean>(false);
   
   // Status states - instantly ready if video was in cache
   const [loading, setLoading] = useState<boolean>(() => !cachedInitialVid);
@@ -152,16 +181,100 @@ export const Watch: React.FC = () => {
     return () => window.removeEventListener(NOT_INTERESTED_EVENT, onNotInterestedUpdated);
   }, []);
 
-  // YouTube-style smart recommendation algorithm for Watch sidebar
-  const recommendedSidebarVideos = React.useMemo(() => {
-    if (!video || candidateVideoPool.length === 0) return [];
-    return recommendationService.getWatchSidebarRecommendations({
-      currentVideo: video,
-      allVideos: candidateVideoPool,
-      selectedCategory: selectedCategoryFilter,
+  const getSidebarFilterKey = useCallback((filter: string, currentVid: Video | null) => {
+    if (!filter || filter === 'All') return 'All';
+    if (filter.startsWith('From') || filter === 'FromCreator') {
+      return `FromCreator::${currentVid?.creatorId || currentVid?.creatorUsername || ''}`;
+    }
+    if (filter === 'Related') {
+      return `Related::${currentVid?.category?.trim().toLowerCase() || ''}`;
+    }
+    return `cat::${filter.trim().toLowerCase()}`;
+  }, []);
+
+  const getOrCreatePaginationEntry = useCallback((filterKey: string): SidebarPaginationEntry => {
+    const existing = sidebarPaginationRef.current[filterKey];
+    if (existing) return existing;
+    const fresh: SidebarPaginationEntry = {
+      cursor: null,
+      hasMore: true,
+      inFlight: false,
+      fetchedOnce: false,
+      includeIsShortFilter: true,
+      fallbackGeneralCursor: null,
+      fallbackGeneralHasMore: true,
+    };
+    sidebarPaginationRef.current[filterKey] = fresh;
+    return fresh;
+  }, []);
+
+  const mergeIntoCandidatePool = useCallback((incoming: Video[]) => {
+    if (!incoming || incoming.length === 0) return;
+    const existing = candidateVideoPoolRef.current;
+    const byId = new Map(existing.map(v => [v.videoId, v]));
+    let added = false;
+    incoming.forEach(v => {
+      if (v && v.videoId && !v.isShort && !byId.has(v.videoId)) {
+        byId.set(v.videoId, v);
+        added = true;
+      }
+    });
+    if (added) {
+      const merged = Array.from(byId.values());
+      candidateVideoPoolRef.current = merged;
+      setCandidateVideoPool(merged);
+    }
+  }, []);
+
+  const appendToStableSidebarList = useCallback((
+    listKey: string,
+    filter: string,
+    currentVid: Video,
+    incoming: Video[],
+    rankFilterOverride?: string
+  ): number => {
+    const existing = sidebarOrderedMapRef.current[listKey] || [];
+    const seen = new Set(existing.map(v => v.videoId));
+    const uniqueIncoming = incoming.filter(
+      v => v && v.videoId && !v.isShort && v.videoId !== currentVid.videoId && !seen.has(v.videoId)
+    );
+    if (uniqueIncoming.length === 0) return 0;
+
+    const rankedNew = recommendationService.getWatchSidebarRecommendations({
+      currentVideo: currentVid,
+      allVideos: uniqueIncoming,
+      selectedCategory: rankFilterOverride ?? filter,
       userUid: currentUser?.uid,
     });
-  }, [video, candidateVideoPool, selectedCategoryFilter, currentUser?.uid]);
+
+    if (rankedNew.length === 0) return 0;
+
+    const existingAfterRank = new Set(existing.map(v => v.videoId));
+    const cleanAppend = rankedNew.filter(v => !existingAfterRank.has(v.videoId));
+    if (cleanAppend.length === 0) return 0;
+
+    const updated = [...existing, ...cleanAppend];
+    sidebarOrderedMapRef.current[listKey] = updated;
+    if (activeSidebarListKeyRef.current === listKey) {
+      setSidebarOrderedVideos(updated);
+    }
+    return cleanAppend.length;
+  }, [currentUser?.uid]);
+
+  useEffect(() => {
+    currentVideoRef.current = video;
+  }, [video]);
+
+  useEffect(() => {
+    candidateVideoPoolRef.current = candidateVideoPool;
+  }, [candidateVideoPool]);
+
+  useEffect(() => {
+    sidebarDisplayCountRef.current = sidebarDisplayCount;
+  }, [sidebarDisplayCount]);
+
+  // Keep stable alias for player onEnded/onNextVideo callbacks
+  const recommendedSidebarVideos = sidebarOrderedVideos;
 
   // Filter newly dismissed videos without re-running random jitter so next video slides right into the slot
   const filteredSidebarVideos = React.useMemo(() => {
@@ -170,36 +283,324 @@ export const Watch: React.FC = () => {
     return recommendedSidebarVideos.filter(v => !blocked.has(v.videoId));
   }, [recommendedSidebarVideos, notInterestedVersion, currentUser?.uid]);
 
+  useEffect(() => {
+    filteredSidebarVideosRef.current = filteredSidebarVideos;
+  }, [filteredSidebarVideos]);
+
   const displayedSidebarVideos = React.useMemo(() => {
     return filteredSidebarVideos.slice(0, sidebarDisplayCount);
   }, [filteredSidebarVideos, sidebarDisplayCount]);
 
-  const hasMoreSidebarVideos = sidebarDisplayCount < filteredSidebarVideos.length;
+  const hasMoreSidebarBuffered = sidebarDisplayCount < filteredSidebarVideos.length;
+  const hasMoreSidebarVideos = hasMoreSidebarBuffered || hasMoreRemoteSidebar;
 
-  // Infinite scroll trigger for Watch sidebar videos
-  useEffect(() => {
-    if (!hasMoreSidebarVideos || isLoadingMoreSidebar) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries[0] && entries[0].isIntersecting) {
-        setIsLoadingMoreSidebar(true);
-        setTimeout(() => {
-          setSidebarDisplayCount(prev => prev + 8);
-          setIsLoadingMoreSidebar(false);
-        }, 180);
+  const fetchNextSidebarRemotePages = useCallback(async (
+    targetFilter: string,
+    currentVid: Video,
+    minNewItems = 1,
+    maxPages = 3
+  ) => {
+    if (!currentVid || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      setHasMoreRemoteSidebar(false);
+      return;
+    }
+
+    const filterKey = getSidebarFilterKey(targetFilter, currentVid);
+    const listKey = `${currentVid.videoId}__${filterKey}`;
+    const entry = getOrCreatePaginationEntry(filterKey);
+
+    if (entry.inFlight) return;
+    const isRelatedFilter = targetFilter === 'Related';
+    const hasRelatedCategory = Boolean(
+      currentVid.category && currentVid.category !== 'All' && currentVid.category !== 'Other'
+    );
+    const canFetchMore = entry.hasMore || (isRelatedFilter && entry.fallbackGeneralHasMore);
+    if (!canFetchMore) {
+      if (activeSidebarListKeyRef.current === listKey) {
+        setHasMoreRemoteSidebar(false);
       }
-    }, { rootMargin: '300px' });
+      return;
+    }
+
+    entry.inFlight = true;
+    if (activeSidebarListKeyRef.current === listKey) {
+      setIsFetchingRemoteSidebar(true);
+    }
+
+    try {
+      let totalAdded = 0;
+      let pagesFetched = 0;
+      const blocked = recommendationService.getNotInterestedIds(currentUser?.uid);
+
+      while (pagesFetched < maxPages && totalAdded < minNewItems) {
+        const useGeneralFallback = isRelatedFilter && (!hasRelatedCategory || !entry.hasMore);
+        if (useGeneralFallback && !entry.fallbackGeneralHasMore) break;
+        if (!useGeneralFallback && !entry.hasMore) break;
+
+        pagesFetched += 1;
+
+        const baseParams: {
+          category?: string;
+          creatorId?: string;
+          limit: number;
+          afterDoc: QueryDocumentSnapshot<DocumentData> | null;
+        } = {
+          limit: SIDEBAR_REMOTE_PAGE_SIZE,
+          afterDoc: useGeneralFallback ? entry.fallbackGeneralCursor : entry.cursor,
+        };
+
+        if (!useGeneralFallback) {
+          if (targetFilter === 'All') {
+            // No category/creator filter
+          } else if (targetFilter.startsWith('From') || targetFilter === 'FromCreator') {
+            if (!currentVid.creatorId) {
+              entry.hasMore = false;
+              entry.fetchedOnce = true;
+              break;
+            }
+            baseParams.creatorId = currentVid.creatorId;
+          } else if (isRelatedFilter) {
+            baseParams.category = currentVid.category;
+          } else {
+            baseParams.category = targetFilter.trim();
+          }
+        }
+
+        let page: {
+          videos: Video[];
+          lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+          hasMore: boolean;
+        };
+
+        try {
+          page = await videoService.getVideosPage({
+            ...baseParams,
+            ...(entry.includeIsShortFilter ? { isShort: false } : {}),
+          });
+        } catch (err) {
+          if (entry.includeIsShortFilter) {
+            entry.includeIsShortFilter = false;
+            page = await videoService.getVideosPage(baseParams);
+          } else {
+            throw err;
+          }
+        }
+
+        const publicLongVideos = page.videos.filter(v => v && v.videoId && !v.isShort);
+
+        if (useGeneralFallback) {
+          entry.fallbackGeneralCursor = page.lastDoc;
+          entry.fallbackGeneralHasMore = page.hasMore;
+        } else {
+          entry.cursor = page.lastDoc;
+          entry.hasMore = page.hasMore;
+          entry.fetchedOnce = true;
+        }
+
+        if (publicLongVideos.length > 0) {
+          mergeIntoCandidatePool(publicLongVideos);
+          const addedCount = appendToStableSidebarList(
+            listKey,
+            targetFilter,
+            currentVid,
+            publicLongVideos,
+            useGeneralFallback || (isRelatedFilter && pagesFetched > 1) ? 'All' : targetFilter
+          );
+          const visibleAdded = publicLongVideos.filter(
+            v => v.videoId !== currentVid.videoId && !blocked.has(v.videoId)
+          ).length;
+          totalAdded += Math.min(addedCount, visibleAdded);
+        }
+
+        if (!page.hasMore && !useGeneralFallback && isRelatedFilter && entry.fallbackGeneralHasMore) {
+          continue;
+        }
+        if (!page.hasMore) {
+          break;
+        }
+      }
+
+      if (activeSidebarListKeyRef.current === listKey) {
+        const stillHasMore = entry.hasMore || (isRelatedFilter && entry.fallbackGeneralHasMore);
+        setHasMoreRemoteSidebar(stillHasMore);
+      }
+    } catch (err) {
+      console.warn('Could not load additional sidebar videos:', err);
+      if (activeSidebarListKeyRef.current === listKey) {
+        setHasMoreRemoteSidebar(false);
+      }
+    } finally {
+      entry.inFlight = false;
+      if (activeSidebarListKeyRef.current === listKey) {
+        setIsFetchingRemoteSidebar(false);
+      }
+    }
+  }, [
+    appendToStableSidebarList,
+    currentUser?.uid,
+    getOrCreatePaginationEntry,
+    getSidebarFilterKey,
+    mergeIntoCandidatePool,
+  ]);
+
+  const loadMoreSidebarItems = useCallback(() => {
+    if (isLoadingMoreSidebarRef.current) return;
+    const currentVid = video;
+    const currentFilteredLen = filteredSidebarVideosRef.current.length;
+    const currentDisplay = sidebarDisplayCountRef.current;
+    const hasBuffered = currentDisplay < currentFilteredLen;
+    const filterKey = getSidebarFilterKey(selectedCategoryFilter, currentVid);
+    const entry = sidebarPaginationRef.current[filterKey];
+    const canFetchRemote = Boolean(
+      currentVid &&
+      (typeof navigator === 'undefined' || navigator.onLine) &&
+      (!entry || entry.hasMore || (selectedCategoryFilter === 'Related' && entry.fallbackGeneralHasMore))
+    );
+
+    if (!hasBuffered && !canFetchRemote) return;
+
+    isLoadingMoreSidebarRef.current = true;
+    setIsLoadingMoreSidebar(true);
+
+    const nextDisplay = currentDisplay + SIDEBAR_SCROLL_BATCH_SIZE;
+    if (hasBuffered) {
+      setSidebarDisplayCount(nextDisplay);
+    }
+
+    const needsRemoteFetch = canFetchRemote && (nextDisplay + 4 >= currentFilteredLen || !hasBuffered);
+
+    Promise.resolve()
+      .then(async () => {
+        if (needsRemoteFetch && currentVid) {
+          await fetchNextSidebarRemotePages(
+            selectedCategoryFilter,
+            currentVid,
+            hasBuffered ? 1 : SIDEBAR_SCROLL_BATCH_SIZE,
+            3
+          );
+          if (!hasBuffered) {
+            setSidebarDisplayCount(prev => prev + SIDEBAR_SCROLL_BATCH_SIZE);
+          }
+        }
+      })
+      .finally(() => {
+        isLoadingMoreSidebarRef.current = false;
+        setIsLoadingMoreSidebar(false);
+      });
+  }, [fetchNextSidebarRemotePages, getSidebarFilterKey, selectedCategoryFilter, video]);
+
+  // Seed active sidebar list stably whenever video or category filter changes;
+  // never reshuffle already-rendered cards when extra pages arrive.
+  useEffect(() => {
+    if (!video) {
+      setSidebarOrderedVideos([]);
+      return;
+    }
+
+    const filterKey = getSidebarFilterKey(selectedCategoryFilter, video);
+    const listKey = `${video.videoId}__${filterKey}`;
+    activeSidebarListKeyRef.current = listKey;
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      const offlineRanked = recommendationService.getWatchSidebarRecommendations({
+        currentVideo: video,
+        allVideos: candidateVideoPoolRef.current,
+        selectedCategory: selectedCategoryFilter,
+        userUid: currentUser?.uid,
+      });
+      sidebarOrderedMapRef.current[listKey] = offlineRanked;
+      setSidebarOrderedVideos(offlineRanked);
+      setHasMoreRemoteSidebar(false);
+      setIsFetchingRemoteSidebar(false);
+      return;
+    }
+
+    const existingList = sidebarOrderedMapRef.current[listKey];
+    if (existingList && existingList.length > 0) {
+      setSidebarOrderedVideos(existingList);
+    } else {
+      const seedSources = [
+        ...candidateVideoPoolRef.current,
+        ...videoService.getCachedVideos({ isShort: false }),
+      ];
+      const seedMap = new Map(seedSources.filter(v => v?.videoId && !v.isShort).map(v => [v.videoId, v]));
+      const seeded = recommendationService.getWatchSidebarRecommendations({
+        currentVideo: video,
+        allVideos: Array.from(seedMap.values()),
+        selectedCategory: selectedCategoryFilter,
+        userUid: currentUser?.uid,
+      });
+      sidebarOrderedMapRef.current[listKey] = seeded;
+      setSidebarOrderedVideos(seeded);
+    }
+
+    const entry = getOrCreatePaginationEntry(filterKey);
+    const isRelatedFilter = selectedCategoryFilter === 'Related';
+    setHasMoreRemoteSidebar(entry.hasMore || (isRelatedFilter && entry.fallbackGeneralHasMore));
+
+    // Fetch page 1 from Firestore for any specific category / creator / Related pill not yet fetched
+    if (selectedCategoryFilter !== 'All' && !entry.fetchedOnce && entry.hasMore) {
+      const initialNeed = Math.max(
+        1,
+        getInitialSidebarCount() - (sidebarOrderedMapRef.current[listKey]?.length || 0)
+      );
+      void fetchNextSidebarRemotePages(selectedCategoryFilter, video, initialNeed, 3);
+    }
+  }, [
+    video?.videoId,
+    video?.category,
+    video?.creatorId,
+    selectedCategoryFilter,
+    currentUser?.uid,
+    fetchNextSidebarRemotePages,
+    getOrCreatePaginationEntry,
+    getSidebarFilterKey,
+  ]);
+
+  // Scroll-gated infinite loading for Watch sidebar:
+  // On initial load (scrollY === 0), do NOT pre-load extra batches until user scrolls.
+  // On web, scrolling through comments loads sidebar videos in parallel; on mobile, scrolling below collapsed comments loads them.
+  useEffect(() => {
+    if (!hasMoreSidebarVideos) return;
+
+    const checkAndLoad = () => {
+      if (!hasUserScrolledSidebarRef.current || isLoadingMoreSidebarRef.current) return;
+      const el = sidebarSentinelRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.top <= window.innerHeight + 280) {
+        loadMoreSidebarItems();
+      }
+    };
+
+    const handleScroll = () => {
+      if (window.scrollY > 20) {
+        hasUserScrolledSidebarRef.current = true;
+      }
+      checkAndLoad();
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0] && entries[0].isIntersecting && hasUserScrolledSidebarRef.current) {
+        loadMoreSidebarItems();
+      }
+    }, { rootMargin: '250px' });
 
     const el = sidebarSentinelRef.current;
     if (el) {
       observer.observe(el);
     }
+
     return () => {
+      window.removeEventListener('scroll', handleScroll);
       if (el) observer.unobserve(el);
       observer.disconnect();
     };
-  }, [hasMoreSidebarVideos, isLoadingMoreSidebar, filteredSidebarVideos.length]);
+  }, [hasMoreSidebarVideos, isLoadingMoreSidebar, isFetchingRemoteSidebar, loadMoreSidebarItems, displayedSidebarVideos.length]);
 
-  // Dynamic category pills list for Watch page sidebar
+  // Dynamic category pills list for Watch page sidebar (also inspects local cache so lightweight initial fetch still discovers categories)
   const categoryPills = React.useMemo(() => {
     const pills: { id: string; label: string }[] = [
       { id: 'All', label: isHindi ? 'सभी' : 'All' }
@@ -220,10 +621,14 @@ export const Watch: React.FC = () => {
       });
     }
 
-    // Add popular categories from candidate video pool that have videos
+    // Add popular categories present in pool or local RAM cache
     const popularCats = ['Music', 'Gaming', 'Technology', 'Education', 'Entertainment', 'News', 'Comedy', 'Sports', 'Science'];
+    const discoveryPool =
+      typeof navigator !== 'undefined' && !navigator.onLine
+        ? candidateVideoPool
+        : [...candidateVideoPool, ...videoService.getCachedVideos({ isShort: false })];
     const presentCats = new Set(
-      candidateVideoPool
+      discoveryPool
         .map(v => v.category?.trim())
         .filter((c): c is string => !!c && c !== 'All' && c !== 'Other' && c !== video?.category)
     );
@@ -245,7 +650,10 @@ export const Watch: React.FC = () => {
 
   const handleCategoryFilterChange = (newCat: string) => {
     setSelectedCategoryFilter(newCat);
-    setSidebarDisplayCount(8);
+    setSidebarDisplayCount(getInitialSidebarCount());
+    if (typeof window !== 'undefined' && window.scrollY > 20) {
+      hasUserScrolledSidebarRef.current = true;
+    }
   };
   
   // Reporting state
@@ -329,8 +737,18 @@ export const Watch: React.FC = () => {
             };
           });
         setCandidateVideoPool(offlinePool);
+        candidateVideoPoolRef.current = offlinePool;
+        const activeVid = currentVideoRef.current;
+        if (activeVid) {
+          const listKey = `${activeVid.videoId}__All`;
+          sidebarOrderedMapRef.current[listKey] = offlinePool;
+          setSidebarOrderedVideos(offlinePool);
+          setHasMoreRemoteSidebar(false);
+        }
       }).catch(() => {
         setCandidateVideoPool([]);
+        setSidebarOrderedVideos([]);
+        setHasMoreRemoteSidebar(false);
       });
     };
 
@@ -341,8 +759,26 @@ export const Watch: React.FC = () => {
         adService.getActiveAds(5).then(setActiveAds).catch(() => {});
       }
       adminService.getVideoAdsConfig().then(setVideoAdsConfig).catch(() => {});
-      videoService.getVideos({ isShort: false, limit: 120 }).then((pool) => {
-        if (pool.length > 0) setCandidateVideoPool(pool);
+      sidebarPaginationRef.current = {};
+      sidebarOrderedMapRef.current = {};
+      hasUserScrolledSidebarRef.current = false;
+      setSidebarDisplayCount(getInitialSidebarCount());
+      const initialLimit = typeof window !== 'undefined' && window.innerWidth < 768 ? 8 : 12;
+      videoService.getVideosPage({ isShort: false, limit: initialLimit }).then((page) => {
+        const allEntry = getOrCreatePaginationEntry('All');
+        allEntry.cursor = page.lastDoc;
+        allEntry.hasMore = page.hasMore;
+        allEntry.fetchedOnce = true;
+        setHasMoreRemoteSidebar(page.hasMore);
+        if (page.videos.length > 0) {
+          mergeIntoCandidatePool(page.videos);
+          const activeVid = currentVideoRef.current;
+          if (activeVid) {
+            const listKey = `${activeVid.videoId}__All`;
+            activeSidebarListKeyRef.current = listKey;
+            appendToStableSidebarList(listKey, 'All', activeVid, page.videos);
+          }
+        }
       }).catch(() => {});
     };
 
@@ -777,6 +1213,8 @@ export const Watch: React.FC = () => {
         trigger: 0,
       });
       setVisibleCommentsCount(COMMENTS_PAGE_SIZE);
+      setSidebarDisplayCount(getInitialSidebarCount());
+      hasUserScrolledSidebarRef.current = false;
       setMobileCommentsSheetOpen(false);
       setIsDescriptionExpanded(false);
       const initialCachedComments = cached?.commentsMode === 'disabled'
@@ -1106,13 +1544,30 @@ export const Watch: React.FC = () => {
           if (isMounted) setIsDownloaded(isD || Boolean(offlineVideoFallback));
         }).catch(console.error);
 
-        // Fetch public videos for sidebar recommendation algorithm (smaller batch on mobile)
-        const sidebarFetchLimit = typeof window !== 'undefined' && window.innerWidth < 768 ? 45 : 80;
-        videoService.getVideos({ isShort: false, limit: sidebarFetchLimit }).then(pool => {
-          if (isMounted && pool.length > 0) {
-            setCandidateVideoPool(pool);
-          }
-        }).catch(console.error);
+        // Fetch only a lightweight initial batch of public videos; additional pages lazy-load on scroll or category filter selection
+        const sidebarInitialLimit = typeof window !== 'undefined' && window.innerWidth < 768 ? 8 : 12;
+        const allEntry = getOrCreatePaginationEntry('All');
+        if (!allEntry.fetchedOnce && !allEntry.inFlight) {
+          allEntry.inFlight = true;
+          videoService.getVideosPage({ isShort: false, limit: sidebarInitialLimit }).then((page) => {
+            allEntry.cursor = page.lastDoc;
+            allEntry.hasMore = page.hasMore;
+            allEntry.fetchedOnce = true;
+            if (!isMounted) return;
+            if (selectedCategoryFilter === 'All') {
+              setHasMoreRemoteSidebar(page.hasMore);
+            }
+            if (page.videos.length > 0) {
+              mergeIntoCandidatePool(page.videos);
+              const activeVid = currentVideoRef.current;
+              if (activeVid && activeSidebarListKeyRef.current === `${activeVid.videoId}__All`) {
+                appendToStableSidebarList(`${activeVid.videoId}__All`, 'All', activeVid, page.videos);
+              }
+            }
+          }).catch(console.error).finally(() => {
+            allEntry.inFlight = false;
+          });
+        }
 
       } catch (err) {
         console.error('Watch loading error:', err);
@@ -3054,6 +3509,11 @@ export const Watch: React.FC = () => {
                   {isHindi ? 'डाउनलोड्स खोलें' : 'Open Downloads'}
                 </button>
               </div>
+            ) : isFetchingRemoteSidebar ? (
+              <div className="mx-3.5 sm:mx-0 py-8 px-4 text-center bg-slate-50/80 dark:bg-white/[0.03] rounded-xl border border-slate-200/80 dark:border-white/[0.08] flex items-center justify-center gap-2 text-[13px] text-slate-500 dark:text-slate-400">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>{isHindi ? 'वीडियो लोड हो रहे हैं...' : 'Loading videos...'}</span>
+              </div>
             ) : (
               <div className="mx-3.5 sm:mx-0 py-8 px-4 text-center bg-slate-50/80 dark:bg-white/[0.03] rounded-xl border border-slate-200/80 dark:border-white/[0.08]">
                 <p className="text-[13px] text-slate-500 dark:text-slate-400">
@@ -3368,16 +3828,20 @@ export const Watch: React.FC = () => {
           })()}
 
           {/* Infinite Scroll Sentinel & Loader */}
-          {hasMoreSidebarVideos && (
+          {(hasMoreSidebarVideos || isFetchingRemoteSidebar || isLoadingMoreSidebar) && (
             <div ref={sidebarSentinelRef} className="py-4 flex flex-col items-center justify-center gap-2 text-slate-400">
-              <div className="flex items-center gap-2 text-[12px] font-medium text-slate-500 dark:text-slate-400">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500 dark:text-slate-400" />
-                <span>{isHindi ? 'और वीडियो लोड हो रहे हैं...' : 'Loading more videos...'}</span>
-              </div>
+              {(isFetchingRemoteSidebar || isLoadingMoreSidebar) ? (
+                <div className="flex items-center gap-2 text-[12px] font-medium text-slate-500 dark:text-slate-400">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500 dark:text-slate-400" />
+                  <span>{isHindi ? 'और वीडियो लोड हो रहे हैं...' : 'Loading more videos...'}</span>
+                </div>
+              ) : (
+                <div className="h-4 w-full" aria-hidden="true" />
+              )}
             </div>
           )}
 
-          {!hasMoreSidebarVideos && displayedSidebarVideos.length >= 8 && (
+          {!hasMoreSidebarVideos && !isFetchingRemoteSidebar && !isLoadingMoreSidebar && displayedSidebarVideos.length >= 4 && (
             <div className="py-4 text-center text-[12px] font-medium text-slate-400 dark:text-slate-500 flex items-center justify-center gap-1.5">
               <Check className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
               <span>{isHindi ? 'सभी संबंधित वीडियो लोड हो चुके हैं' : 'You are all caught up'}</span>
