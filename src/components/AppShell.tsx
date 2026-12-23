@@ -1416,7 +1416,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
                   <a
                     href="/community"
-                    onClick={(e) => handleNavLinkClick(e, () => navigate('explore'))}
+                    onClick={(e) => handleNavLinkClick(e, () => navigate('community'))}
                     aria-current={isExploreActive ? 'page' : undefined}
                     className={railItemClass(isExploreActive)}
                   >
@@ -1547,7 +1547,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
                       <a
                         href="/community"
-                        onClick={(e) => handleNavLinkClick(e, () => navigate('explore'))}
+                        onClick={(e) => handleNavLinkClick(e, () => navigate('community'))}
                         aria-current={isExploreActive ? 'page' : undefined}
                         className={navItemClass(isExploreActive)}
                       >
@@ -1882,7 +1882,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 {/* Explore */}
                 <button
                   type="button"
-                  onClick={() => navigate('explore')}
+                  onClick={() => navigate('community')}
                   aria-current={isExploreActive ? 'page' : undefined}
                   className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 h-full px-1 transition-colors duration-150 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 cursor-pointer ${
                     isExploreActive ? activeTone : inactiveTone

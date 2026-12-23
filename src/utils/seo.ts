@@ -376,11 +376,15 @@ export function applySeoMetadata(opts: SeoApplyOptions) {
   const imageAlt = opts.imageAlt || title;
   const ogType = opts.ogType || 'website';
   const robotsValue = opts.noIndex ? 'noindex, nofollow' : 'index, follow';
+  const googlebotValue = opts.noIndex
+    ? 'noindex, nofollow'
+    : 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1';
 
   document.title = title;
   upsertCanonical(canonicalUrl);
   upsertMeta('name', 'description', description);
   upsertMeta('name', 'robots', robotsValue);
+  upsertMeta('name', 'googlebot', googlebotValue);
 
   upsertMeta('property', 'og:type', ogType);
   upsertMeta('property', 'og:site_name', SITE_NAME);

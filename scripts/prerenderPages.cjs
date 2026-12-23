@@ -180,6 +180,8 @@ const pages = [
         <li>Build your channel and track earnings in <a href="/studio">Creator Studio</a>.</li>
         <li>Install the official Android APK or Progressive Web App from the <a href="/downloads">Downloads</a> page.</li>
       </ul>
+      <h2>Official Platform Notice</h2>
+      <p><strong>SocialIndia</strong> (<code>https://socialindia.web.app</code>) is an independent Indian social media and video-sharing platform for watching videos, Clips, community posts, and chat. We are <strong>not</strong> an SMM panel, paid follower/engagement reseller, or unrelated aggregator service.</p>
       <h2>Founder &amp; Contact</h2>
       <p>Gaurav Saini, Founder – SocialIndia.</p>
       <p>General inquiries &amp; support: socialindia.ib@gmail.com · India</p>
@@ -578,6 +580,12 @@ function applyMetaAndRoot(html, { title, description, pageUrl, canonicalUrl, ogT
   out = out.replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${safeDesc}" />`);
   if (robots) {
     out = out.replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i, `<meta name="robots" content="${robots}" />`);
+    const googlebotValue = /noindex/i.test(robots)
+      ? robots
+      : `${robots}, max-snippet:-1, max-image-preview:large, max-video-preview:-1`;
+    if (/<meta\s+name="googlebot"\s+content="[^"]*"\s*\/?>/i.test(out)) {
+      out = out.replace(/<meta\s+name="googlebot"\s+content="[^"]*"\s*\/?>/i, `<meta name="googlebot" content="${googlebotValue}" />`);
+    }
   }
   out = out.replace(/<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:type" content="${safeOgType}" />`);
   out = out.replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${safeTitle}" />`);
@@ -592,7 +600,9 @@ function applyMetaAndRoot(html, { title, description, pageUrl, canonicalUrl, ogT
   out = out.replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${safeImage}" />`);
   out = out.replace(/<meta\s+name="twitter:image:alt"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image:alt" content="${safeImageAlt}" />`);
 
-  if (jsonLdObject) {
+  if (jsonLdObject === null) {
+    out = out.replace(/\s*<!--\s*SEO_JSON_LD_START\s*-->[\s\S]*?<!--\s*SEO_JSON_LD_END\s*-->/i, '');
+  } else if (jsonLdObject) {
     const schemaBlock = `<!-- SEO_JSON_LD_START -->\n    <script type="application/ld+json">\n${JSON.stringify(jsonLdObject, null, 2)}\n    </script>\n    <!-- SEO_JSON_LD_END -->`;
     if (/<!--\s*SEO_JSON_LD_START\s*-->[\s\S]*?<!--\s*SEO_JSON_LD_END\s*-->/.test(out)) {
       out = out.replace(/<!--\s*SEO_JSON_LD_START\s*-->[\s\S]*?<!--\s*SEO_JSON_LD_END\s*-->/, schemaBlock);
@@ -820,11 +830,7 @@ for (const sampleId of ['sample-short-1', 'sample-short-2']) {
     pageUrl: sampleUrl,
     canonicalUrl: sampleUrl,
     robots: 'noindex, nofollow',
-    jsonLdObject: buildSubpageJsonLd({
-      '@type': 'WebPage',
-      'name': 'Video Removed – SocialIndia',
-      'url': sampleUrl
-    }),
+    jsonLdObject: null,
     heading: 'Video Removed or Not Available',
     content: `
       <p>This sample video is no longer available on SocialIndia.</p>
@@ -857,11 +863,7 @@ for (const removedPath of removedRoutes) {
     pageUrl: removedUrl,
     canonicalUrl: removedUrl,
     robots: 'noindex, nofollow',
-    jsonLdObject: buildSubpageJsonLd({
-      '@type': 'WebPage',
-      'name': 'Page Removed – SocialIndia',
-      'url': removedUrl
-    }),
+    jsonLdObject: null,
     heading: 'This page has been removed',
     content: `
       <p>The page you requested is no longer available on SocialIndia.</p>
