@@ -86,6 +86,14 @@ const memorySearchCache = new Map<string, { data: Video[]; timestamp: number }>(
 const inFlightVideoQueryPromises = new Map<string, Promise<Video[]>>();
 const CACHE_TTL_MS = 60000; // 60 seconds memory cache
 
+// Shared cursor-paginated catalog pool for instant, non-blocking YouTube-style search
+const searchCatalogPool = new Map<string, Video>();
+let searchCatalogCursor: QueryDocumentSnapshot<DocumentData> | null = null;
+let searchCatalogHasMore = true;
+let searchCatalogLastFetchedAt = 0;
+let searchCatalogInFlight: Promise<{ added: Video[]; hasMore: boolean; scanned: number }> | null = null;
+const SEARCH_CATALOG_TTL_MS = 120000; // 2 minutes before resetting cursor on fresh search
+
 function rankVideoSearchResults(term: string, videos: Video[]): Video[] {
   const cleanTerm = term.trim().toLowerCase();
   const tokens = cleanTerm.split(/\s+/).map(token => token.replace(/^[@#]/, '')).filter(Boolean);
@@ -1187,8 +1195,22 @@ export const videoService = {
       const persisted = getPersistedVideos().filter(v => !v.isShort);
       all = persisted.length > 0 ? persisted : (memoryVideoCache.get('All_all_false')?.data || []);
     } else {
-      const persisted = getPersistedVideos();
-      all = persisted.length > 0 ? persisted : (memoryVideoCache.get('All_all_all')?.data || []);
+      const dedup = new Map<string, Video>();
+      getPersistedVideos().forEach(v => { if (v?.videoId) dedup.set(v.videoId, v); });
+      getPersistedShorts().forEach(v => { if (v?.videoId) dedup.set(v.videoId, v); });
+      memoryVideoCache.forEach((entry) => {
+        entry.data.forEach(v => {
+          if (v?.videoId && v.visibility !== 'private') dedup.set(v.videoId, v);
+        });
+      });
+      memoryVideoDetailCache.forEach((entry) => {
+        const v = entry?.data;
+        if (v?.videoId && v.visibility !== 'private') dedup.set(v.videoId, v);
+      });
+      searchCatalogPool.forEach((v) => {
+        if (v?.videoId && v.visibility !== 'private') dedup.set(v.videoId, v);
+      });
+      all = Array.from(dedup.values());
     }
 
     if (!all || all.length === 0) return [];
@@ -1476,6 +1498,126 @@ export const videoService = {
     return rankVideoSearchResults(term, this.getCachedVideos());
   },
 
+  hasMoreSearchCatalog(): boolean {
+    return searchCatalogHasMore;
+  },
+
+  // Fetch a single lightweight cursor-paginated batch into the shared search catalog
+  async _fetchNextSearchCatalogBatch(pageSize = 24): Promise<{ added: Video[]; hasMore: boolean; scanned: number }> {
+    if (!searchCatalogHasMore) {
+      return { added: [], hasMore: false, scanned: 0 };
+    }
+    if (searchCatalogInFlight) {
+      return searchCatalogInFlight;
+    }
+
+    const run = (async () => {
+      let q = query(collection(db, 'videos'), where('visibility', '==', 'public'));
+      if (searchCatalogCursor) {
+        q = query(q, startAfter(searchCatalogCursor));
+      }
+      q = query(q, limit(pageSize));
+
+      try {
+        const snap = await getDocs(q);
+        const added: Video[] = [];
+        snap.docs.forEach((d) => {
+          const v = d.data() as Video;
+          if (!v || !v.videoId) return;
+          if (v.videoId === 'live_XGym1ByjKHw' || v.videoId === 'XGym1ByjKHw') return;
+          if (!searchCatalogPool.has(v.videoId)) {
+            added.push(v);
+          }
+          searchCatalogPool.set(v.videoId, v);
+          this.cacheVideoLight(v);
+        });
+
+        if (snap.docs.length > 0) {
+          searchCatalogCursor = snap.docs[snap.docs.length - 1];
+        }
+        searchCatalogHasMore = snap.docs.length >= pageSize;
+        searchCatalogLastFetchedAt = Date.now();
+        return { added, hasMore: searchCatalogHasMore, scanned: snap.docs.length };
+      } catch (err) {
+        console.warn('Search catalog batch error:', err);
+        return { added: [], hasMore: false, scanned: 0 };
+      } finally {
+        searchCatalogInFlight = null;
+      }
+    })();
+
+    searchCatalogInFlight = run;
+    return run;
+  },
+
+  // YouTube-style cursor-paginated search: returns matches incrementally without loading the whole collection
+  async searchVideosPage(
+    term: string,
+    options?: {
+      pageSize?: number;
+      targetNewMatches?: number;
+      maxScanPages?: number;
+      existingIds?: Set<string>;
+      forceResetCatalog?: boolean;
+    }
+  ): Promise<{ videos: Video[]; newMatches: Video[]; hasMoreServer: boolean; scannedCount: number }> {
+    const cleanTerm = term.trim().toLowerCase();
+    const pageSize = Math.max(12, options?.pageSize ?? 24);
+    const targetNewMatches = Math.max(1, options?.targetNewMatches ?? 8);
+    const maxScanPages = Math.max(1, options?.maxScanPages ?? 2);
+    const existingIds = options?.existingIds ?? new Set<string>();
+
+    if (
+      options?.forceResetCatalog ||
+      (searchCatalogPool.size > 0 && Date.now() - searchCatalogLastFetchedAt > SEARCH_CATALOG_TTL_MS && !searchCatalogInFlight)
+    ) {
+      if (options?.forceResetCatalog) {
+        searchCatalogCursor = null;
+        searchCatalogHasMore = true;
+      }
+    }
+
+    if (!cleanTerm) {
+      const batch = await this._fetchNextSearchCatalogBatch(pageSize);
+      const pool = Array.from(searchCatalogPool.values());
+      const newMatches = batch.added.filter((v) => !existingIds.has(v.videoId));
+      return { videos: pool, newMatches, hasMoreServer: batch.hasMore, scannedCount: batch.scanned };
+    }
+
+    let totalScanned = 0;
+    let newlyMatched: Video[] = [];
+
+    for (let page = 0; page < maxScanPages; page++) {
+      if (!searchCatalogHasMore) break;
+      const batch = await this._fetchNextSearchCatalogBatch(pageSize);
+      totalScanned += batch.scanned;
+
+      if (batch.added.length > 0) {
+        const matchedInBatch = rankVideoSearchResults(cleanTerm, batch.added).filter(
+          (v) => v.videoId && !existingIds.has(v.videoId)
+        );
+        matchedInBatch.forEach((v) => existingIds.add(v.videoId));
+        newlyMatched = [...newlyMatched, ...matchedInBatch];
+      }
+
+      if (!batch.hasMore || newlyMatched.length >= targetNewMatches) {
+        break;
+      }
+    }
+
+    const fullRanked = rankVideoSearchResults(cleanTerm, this.getCachedVideos());
+    if (!searchCatalogHasMore) {
+      memorySearchCache.set(cleanTerm, { data: fullRanked, timestamp: Date.now() });
+    }
+
+    return {
+      videos: fullRanked,
+      newMatches: newlyMatched,
+      hasMoreServer: searchCatalogHasMore,
+      scannedCount: totalScanned,
+    };
+  },
+
   // Search by textual relevance first, with bounded engagement and freshness signals.
   async searchVideos(term: string): Promise<Video[]> {
     if (!term.trim()) return this.getVideos();
@@ -1487,75 +1629,54 @@ export const videoService = {
     }
 
     try {
-      const cachedVideos = this.getCachedVideos();
-      const fetchedVideos = await this.getVideos();
-      const videosById = new Map<string, Video>();
-      [...cachedVideos, ...fetchedVideos].forEach(video => {
-        if (video.videoId) videosById.set(video.videoId, video);
+      const { videos } = await this.searchVideosPage(cleanTerm, {
+        pageSize: 30,
+        targetNewMatches: 12,
+        maxScanPages: 2,
       });
-
-      const ranked = rankVideoSearchResults(cleanTerm, [...videosById.values()]);
-
-      memorySearchCache.set(cleanTerm, { data: ranked, timestamp: Date.now() });
-      return ranked;
+      return videos;
     } catch (err) {
       console.error('Search error:', err);
       return this.searchCachedVideos(cleanTerm);
     }
   },
 
-  // Progressive search: streams 0ms cached hits -> fast batch -> full background batch
+  // Fast progressive search: 0ms cached hits -> single lightweight batch (no double 12+60 fetch)
   async searchVideosProgressive(
     term: string,
-    onUpdate?: (videos: Video[], isFinal: boolean) => void
+    onUpdate?: (videos: Video[], isFinal: boolean, hasMoreServer?: boolean) => void
   ): Promise<Video[]> {
-    if (!term.trim()) return this.getVideosProgressive({}, (b, isFirst) => onUpdate?.(b, !isFirst));
+    if (!term.trim()) return this.getVideosProgressive({}, (b, isFirst) => onUpdate?.(b, !isFirst, false));
     const cleanTerm = term.trim().toLowerCase();
 
-    const cachedSearch = memorySearchCache.get(cleanTerm);
-    if (cachedSearch && Date.now() - cachedSearch.timestamp < CACHE_TTL_MS) {
-      onUpdate?.(cachedSearch.data, true);
-      return cachedSearch.data;
-    }
-
-    const videosById = new Map<string, Video>();
-    this.getCachedVideos().forEach((v) => {
-      if (v?.videoId) videosById.set(v.videoId, v);
-    });
-
-    if (videosById.size > 0) {
-      const initialRanked = rankVideoSearchResults(cleanTerm, [...videosById.values()]);
-      onUpdate?.(initialRanked, false);
+    // 1. Instant 0ms cached hits
+    const initialCached = rankVideoSearchResults(cleanTerm, this.getCachedVideos());
+    const knownIds = new Set(initialCached.map((v) => v.videoId));
+    if (initialCached.length > 0) {
+      onUpdate?.(initialCached, false, searchCatalogHasMore);
     }
 
     try {
-      const allFetched = await this.getVideosProgressive({ limit: 60 }, (batch, isFirstBatch) => {
-        let added = false;
-        batch.forEach((v) => {
-          if (v?.videoId) {
-            if (!videosById.has(v.videoId)) added = true;
-            videosById.set(v.videoId, v);
-          }
-        });
-        if (added || isFirstBatch) {
-          const partialRanked = rankVideoSearchResults(cleanTerm, [...videosById.values()]);
-          onUpdate?.(partialRanked, false);
-        }
+      // 2. If catalog cursor already exhausted recently, return immediately
+      if (!searchCatalogHasMore && Date.now() - searchCatalogLastFetchedAt < SEARCH_CATALOG_TTL_MS) {
+        onUpdate?.(initialCached, true, false);
+        return initialCached;
+      }
+
+      // 3. Fetch ONE lightweight batch immediately so first screen resolves fast
+      const firstPage = await this.searchVideosPage(cleanTerm, {
+        pageSize: 20,
+        targetNewMatches: initialCached.length >= 6 ? 1 : 6,
+        maxScanPages: initialCached.length >= 6 ? 1 : 2,
+        existingIds: new Set(knownIds),
       });
 
-      allFetched.forEach((v) => {
-        if (v?.videoId) videosById.set(v.videoId, v);
-      });
-
-      const finalRanked = rankVideoSearchResults(cleanTerm, [...videosById.values()]);
-      memorySearchCache.set(cleanTerm, { data: finalRanked, timestamp: Date.now() });
-      onUpdate?.(finalRanked, true);
-      return finalRanked;
+      onUpdate?.(firstPage.videos, true, firstPage.hasMoreServer);
+      return firstPage.videos;
     } catch (err) {
       console.error('Progressive search error:', err);
-      const fallback = rankVideoSearchResults(cleanTerm, [...videosById.values()]);
-      onUpdate?.(fallback, true);
-      return fallback;
+      onUpdate?.(initialCached, true, searchCatalogHasMore);
+      return initialCached;
     }
   },
 
@@ -1679,6 +1800,11 @@ export const videoService = {
     memoryVideoDetailCache.clear();
     memorySearchCache.clear();
     inFlightVideoQueryPromises.clear();
+    searchCatalogPool.clear();
+    searchCatalogCursor = null;
+    searchCatalogHasMore = true;
+    searchCatalogLastFetchedAt = 0;
+    searchCatalogInFlight = null;
     if (typeof window !== 'undefined') {
       try {
         sessionStorage.removeItem('si_cached_public_videos');

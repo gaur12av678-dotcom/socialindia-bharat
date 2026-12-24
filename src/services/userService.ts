@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs, limit, increment, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs, limit, startAfter, increment, onSnapshot, QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { User, PrivateUserInfo, Subscription } from '../types';
 import { compressAvatar, compressBanner } from '../utils/imageUtils';
@@ -23,9 +23,84 @@ const USER_CACHE_TTL_MS = 60000; // 60 seconds TTL with stale-while-revalidate
 let usersDirectoryMemoryCache: Record<string, any> | null = null;
 let allUsersSearchPoolCache: { data: User[]; timestamp: number } | null = null;
 let inFlightAllUsersSearchPromise: Promise<User[]> | null = null;
+const usersSearchPool = new Map<string, User>();
+let usersSearchCursor: QueryDocumentSnapshot<DocumentData> | null = null;
+let usersSearchHasMore = true;
+let usersSearchBatchInFlight: Promise<{ added: User[]; hasMore: boolean }> | null = null;
 let suggestedPoolCache: { data: User[]; timestamp: number } | null = null;
 let inFlightSuggestedPoolPromise: Promise<User[]> | null = null;
 const SUGGESTED_POOL_TTL_MS = 5 * 60 * 1000;
+
+function rankMatchingUsers(users: User[], cleanTerm: string): User[] {
+  const matches = users.filter((u) => {
+    const uName = (u.username || '').toLowerCase();
+    const dName = (u.displayName || '').toLowerCase();
+    const bio = (u.bio || '').toLowerCase();
+    return uName.includes(cleanTerm) || dName.includes(cleanTerm) || bio.includes(cleanTerm);
+  });
+  matches.sort((a, b) => {
+    const aU = (a.username || '').toLowerCase();
+    const bU = (b.username || '').toLowerCase();
+    const aD = (a.displayName || '').toLowerCase();
+    const bD = (b.displayName || '').toLowerCase();
+    const aExact = aU === cleanTerm || aD === cleanTerm;
+    const bExact = bU === cleanTerm || bD === cleanTerm;
+    if (aExact && !bExact) return -1;
+    if (!aExact && bExact) return 1;
+    const aPrefix = aU.startsWith(cleanTerm) || aD.startsWith(cleanTerm);
+    const bPrefix = bU.startsWith(cleanTerm) || bD.startsWith(cleanTerm);
+    if (aPrefix && !bPrefix) return -1;
+    if (!aPrefix && bPrefix) return 1;
+    return (b.followersCount || 0) - (a.followersCount || 0);
+  });
+  return matches;
+}
+
+function collectCachedUserPool(): Map<string, User> {
+  const pool = new Map<string, User>();
+  if (allUsersSearchPoolCache) {
+    allUsersSearchPoolCache.data.forEach((u) => {
+      if (u?.uid) pool.set(u.uid, u);
+    });
+  }
+  usersSearchPool.forEach((u) => {
+    if (u?.uid && !pool.has(u.uid)) pool.set(u.uid, u);
+  });
+  if (suggestedPoolCache) {
+    suggestedPoolCache.data.forEach((u) => {
+      if (u?.uid && !pool.has(u.uid)) pool.set(u.uid, u);
+    });
+  }
+  userProfileMemoryCache.forEach((entry) => {
+    if (entry?.data?.uid && !pool.has(entry.data.uid)) {
+      pool.set(entry.data.uid, entry.data);
+    }
+  });
+  const dir = readUsersDirectory();
+  if (dir) {
+    Object.entries<any>(dir).forEach(([uid, entry]) => {
+      if (!uid || pool.has(uid) || !entry) return;
+      if (!entry.username && !entry.displayName) return;
+      pool.set(uid, {
+        uid,
+        displayName: entry.displayName || entry.username || 'Creator',
+        username: entry.username || '',
+        photoURL: entry.photoURL || '',
+        followersCount: entry.followersCount || 0,
+        email: '',
+        followingCount: 0,
+        videosCount: entry.videosCount || 0,
+        role: 'user',
+        status: 'active',
+        country: entry.country || 'Not selected',
+        isVerified: Boolean(entry.isVerified),
+        createdAt: '',
+        updatedAt: '',
+      });
+    });
+  }
+  return pool;
+}
 
 function shuffleUsers<T>(items: T[]): T[] {
   const arr = [...items];
@@ -834,84 +909,171 @@ export const userService = {
     }
   },
 
-  // Synchronous 0ms channel search against memory profile cache
+  // Synchronous 0ms channel search against all local/memory profile caches
   searchCachedUsers(term: string): User[] {
     const cleanTerm = term.trim().toLowerCase().replace(/^@/, '');
     if (!cleanTerm) return [];
-    const pool = new Map<string, User>();
-    if (allUsersSearchPoolCache) {
-      allUsersSearchPoolCache.data.forEach((u) => {
-        if (u?.uid) pool.set(u.uid, u);
-      });
-    }
-    userProfileMemoryCache.forEach((entry) => {
-      if (entry?.data?.uid && !pool.has(entry.data.uid)) {
-        pool.set(entry.data.uid, entry.data);
+    const pool = collectCachedUserPool();
+    return rankMatchingUsers(Array.from(pool.values()), cleanTerm).slice(0, 20);
+  },
+
+  hasMoreUsersSearch(): boolean {
+    return usersSearchHasMore;
+  },
+
+  // Fetch one bounded cursor batch of users for progressive channel search
+  async _fetchNextUsersSearchBatch(pageSize = 35): Promise<{ added: User[]; hasMore: boolean }> {
+    if (!usersSearchHasMore) return { added: [], hasMore: false };
+    if (usersSearchBatchInFlight) return usersSearchBatchInFlight;
+
+    const run = (async () => {
+      try {
+        let q = query(collection(db, 'users'));
+        if (usersSearchCursor) {
+          q = query(q, startAfter(usersSearchCursor));
+        }
+        q = query(q, limit(pageSize));
+        const snap = await getDocs(q);
+        const added: User[] = [];
+        snap.docs.forEach((d) => {
+          const raw = d.data() as User;
+          const uid = raw.uid || d.id;
+          if (!uid) return;
+          const status = String(raw.status || '').toLowerCase();
+          if (status === 'banned' || status === 'suspended' || status === 'deleted') return;
+          const normalized: User = { ...raw, uid };
+          if (!usersSearchPool.has(uid)) added.push(normalized);
+          usersSearchPool.set(uid, normalized);
+          saveToLocalUserCache(normalized, true);
+        });
+        if (snap.docs.length > 0) {
+          usersSearchCursor = snap.docs[snap.docs.length - 1];
+        }
+        usersSearchHasMore = snap.docs.length >= pageSize;
+        return { added, hasMore: usersSearchHasMore };
+      } catch (err) {
+        console.warn('Bounded user search batch failed:', err);
+        return { added: [], hasMore: false };
+      } finally {
+        usersSearchBatchInFlight = null;
       }
-    });
-    const matches = Array.from(pool.values()).filter((u) => {
-      const uName = (u.username || '').toLowerCase();
-      const dName = (u.displayName || '').toLowerCase();
-      const bio = (u.bio || '').toLowerCase();
-      return uName.includes(cleanTerm) || dName.includes(cleanTerm) || bio.includes(cleanTerm);
-    });
-    matches.sort((a, b) => {
-      const aExact = (a.username || '').toLowerCase() === cleanTerm || (a.displayName || '').toLowerCase() === cleanTerm;
-      const bExact = (b.username || '').toLowerCase() === cleanTerm || (b.displayName || '').toLowerCase() === cleanTerm;
-      if (aExact && !bExact) return -1;
-      if (!aExact && bExact) return 1;
-      return (b.followersCount || 0) - (a.followersCount || 0);
-    });
-    return matches.slice(0, 12);
+    })();
+
+    usersSearchBatchInFlight = run;
+    return run;
+  },
+
+  // Fast progressive channel search: 0ms cache -> indexed prefix queries -> bounded fallback batch
+  async searchUsersProgressive(
+    term: string,
+    onUpdate?: (users: User[], isFinal: boolean, hasMoreServer?: boolean) => void
+  ): Promise<User[]> {
+    const rawTrimmed = term.trim().replace(/^@/, '');
+    const cleanTerm = rawTrimmed.toLowerCase();
+    if (!cleanTerm) {
+      onUpdate?.([], true, false);
+      return [];
+    }
+
+    const pool = collectCachedUserPool();
+    const initial = rankMatchingUsers(Array.from(pool.values()), cleanTerm).slice(0, 20);
+    if (initial.length > 0) {
+      onUpdate?.(initial, false, usersSearchHasMore);
+    }
+
+    const mergeAndEmit = (users: User[], isFinal: boolean) => {
+      users.forEach((u) => {
+        if (!u?.uid) return;
+        const status = String(u.status || '').toLowerCase();
+        if (status === 'banned' || status === 'suspended' || status === 'deleted') return;
+        pool.set(u.uid, u);
+        usersSearchPool.set(u.uid, u);
+        saveToLocalUserCache(u, true);
+      });
+      const ranked = rankMatchingUsers(Array.from(pool.values()), cleanTerm).slice(0, 20);
+      onUpdate?.(ranked, isFinal, usersSearchHasMore);
+      return ranked;
+    };
+
+    try {
+      // Fast parallel indexed single-field prefix queries (no full collection download!)
+      const titleCaseTerm = rawTrimmed.charAt(0).toUpperCase() + rawTrimmed.slice(1);
+      const prefixQueries = [
+        getDocs(
+          query(
+            collection(db, 'users'),
+            where('username', '>=', cleanTerm),
+            where('username', '<=', `${cleanTerm}\uf8ff`),
+            limit(10)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'users'),
+            where('displayName', '>=', rawTrimmed),
+            where('displayName', '<=', `${rawTrimmed}\uf8ff`),
+            limit(10)
+          )
+        ),
+      ];
+      if (titleCaseTerm !== rawTrimmed) {
+        prefixQueries.push(
+          getDocs(
+            query(
+              collection(db, 'users'),
+              where('displayName', '>=', titleCaseTerm),
+              where('displayName', '<=', `${titleCaseTerm}\uf8ff`),
+              limit(10)
+            )
+          )
+        );
+      }
+
+      const settled = await Promise.allSettled(prefixQueries);
+      const prefixHits: User[] = [];
+      settled.forEach((res) => {
+        if (res.status !== 'fulfilled') return;
+        res.value.docs.forEach((d) => {
+          const data = d.data() as User;
+          prefixHits.push({ ...data, uid: data.uid || d.id });
+        });
+      });
+
+      const afterPrefix = mergeAndEmit(prefixHits, false);
+
+      // Only scan a single bounded fallback batch if prefix queries found very few matches
+      if (afterPrefix.length < 4 && usersSearchHasMore) {
+        const batch = await this._fetchNextUsersSearchBatch(35);
+        return mergeAndEmit(batch.added, true);
+      }
+
+      onUpdate?.(afterPrefix, true, usersSearchHasMore);
+      return afterPrefix;
+    } catch (err) {
+      console.error('Progressive channel search error:', err);
+      onUpdate?.(initial, true, usersSearchHasMore);
+      return initial;
+    }
+  },
+
+  async loadMoreUsersForSearch(term: string): Promise<{ users: User[]; hasMoreServer: boolean }> {
+    const cleanTerm = term.trim().toLowerCase().replace(/^@/, '');
+    if (!cleanTerm || !usersSearchHasMore) {
+      return { users: this.searchCachedUsers(term), hasMoreServer: usersSearchHasMore };
+    }
+    await this._fetchNextUsersSearchBatch(35);
+    const pool = collectCachedUserPool();
+    return {
+      users: rankMatchingUsers(Array.from(pool.values()), cleanTerm).slice(0, 30),
+      hasMoreServer: usersSearchHasMore,
+    };
   },
 
   // Search users / channels by username, display name, handle or bio
   async searchUsers(term: string): Promise<User[]> {
     if (!term.trim()) return [];
-    const cleanTerm = term.trim().toLowerCase().replace(/^@/, '');
-    try {
-      let allUsers: User[];
-      if (allUsersSearchPoolCache && Date.now() - allUsersSearchPoolCache.timestamp < USER_CACHE_TTL_MS) {
-        allUsers = allUsersSearchPoolCache.data;
-      } else {
-        if (!inFlightAllUsersSearchPromise) {
-          inFlightAllUsersSearchPromise = getDocs(query(collection(db, 'users')))
-            .then((snap) => {
-              const list = snap.docs.map((d) => {
-                const data = d.data() as User;
-                return { ...data, uid: data.uid || d.id };
-              });
-              allUsersSearchPoolCache = { data: list, timestamp: Date.now() };
-              return list;
-            })
-            .finally(() => {
-              inFlightAllUsersSearchPromise = null;
-            });
-        }
-        allUsers = await inFlightAllUsersSearchPromise;
-      }
-
-      const matches = allUsers.filter(u => {
-        const uName = (u.username || '').toLowerCase();
-        const dName = (u.displayName || '').toLowerCase();
-        const bio = (u.bio || '').toLowerCase();
-        return uName.includes(cleanTerm) || dName.includes(cleanTerm) || bio.includes(cleanTerm);
-      });
-
-      // Rank matching users: exact match first, then subscriber count
-      matches.sort((a, b) => {
-        const aExact = (a.username || '').toLowerCase() === cleanTerm || (a.displayName || '').toLowerCase() === cleanTerm;
-        const bExact = (b.username || '').toLowerCase() === cleanTerm || (b.displayName || '').toLowerCase() === cleanTerm;
-        if (aExact && !bExact) return -1;
-        if (!aExact && bExact) return 1;
-        return (b.followersCount || 0) - (a.followersCount || 0);
-      });
-
-      return matches.slice(0, 12);
-    } catch (err) {
-      console.error(err);
-      return this.searchCachedUsers(cleanTerm);
-    }
+    const results = await this.searchUsersProgressive(term);
+    return results.slice(0, 12);
   },
 
   // Get all registered users (sorted newest first)

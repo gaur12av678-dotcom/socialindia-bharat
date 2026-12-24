@@ -415,21 +415,32 @@ export const Search: React.FC = () => {
   const [videos, setVideos] = useState<Video[]>([]);
   const [matchingUsers, setMatchingUsers] = useState<User[]>([]);
   const [loadingVideos, setLoadingVideos] = useState(false);
+  const [loadingMoreVideos, setLoadingMoreVideos] = useState(false);
+  const [hasMoreServerVideos, setHasMoreServerVideos] = useState(false);
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [loadingMoreUsers, setLoadingMoreUsers] = useState(false);
+  const [hasMoreServerUsers, setHasMoreServerUsers] = useState(false);
   const searchRequestId = useRef(0);
+  const loadingMoreVideosRef = useRef(false);
+  const loadingMoreUsersRef = useRef(false);
   const [searchFilter, setSearchFilter] = useState<'all' | 'channels' | 'videos' | 'shorts'>('all');
   const [recentSearches, setRecentSearches] = useState<SearchHistoryEntry[]>(() =>
     searchHistoryService.getHistory()
   );
 
-  // Progressive one-by-one reveal counters + background preloading window
-  const [revealedChannelCount, setRevealedChannelCount] = useState(1);
-  const [revealedShortCount, setRevealedShortCount] = useState(1);
-  const [revealedVideoCount, setRevealedVideoCount] = useState(1);
-  const [videoWindowLimit, setVideoWindowLimit] = useState(10);
-  const [shortWindowLimit, setShortWindowLimit] = useState(12);
+  // YouTube-style paginated display windows (loads more only on scroll or click)
+  const VIDEO_PAGE_SIZE = 8;
+  const SHORT_TAB_INITIAL = 12;
+  const SHORT_PAGE_STEP = 6;
+  const CHANNEL_TAB_INITIAL = 8;
+  const CHANNEL_PAGE_STEP = 8;
+
+  const [videoWindowLimit, setVideoWindowLimit] = useState(VIDEO_PAGE_SIZE);
+  const [shortWindowLimit, setShortWindowLimit] = useState(SHORT_TAB_INITIAL);
+  const [channelWindowLimit, setChannelWindowLimit] = useState(CHANNEL_TAB_INITIAL);
   const loadMoreVideosSentinelRef = useRef<HTMLDivElement>(null);
   const loadMoreShortsSentinelRef = useRef<HTMLDivElement>(null);
+  const loadMoreChannelsSentinelRef = useRef<HTMLDivElement>(null);
   const preloadedThumbsRef = useRef<Set<string>>(new Set());
   const preloadedCreatorsRef = useRef<Set<string>>(new Set());
 
@@ -446,7 +457,7 @@ export const Search: React.FC = () => {
   const regularVideos = useMemo(() => videos.filter((v) => !v.isShort), [videos]);
   const shortsVideos = useMemo(() => videos.filter((v) => v.isShort), [videos]);
 
-  // Background prefetcher: warms upcoming thumbnails & creator verification profiles ahead of scroll
+  // Background prefetcher: warms upcoming thumbnails & creator verification profiles for visible/next batch only
   const prefetchUpcomingResults = useCallback((items: Video[], fromIdx: number, count: number) => {
     if (typeof window === 'undefined' || items.length === 0) return;
     const slice = items.slice(fromIdx, fromIdx + count);
@@ -467,28 +478,36 @@ export const Search: React.FC = () => {
     });
   }, []);
 
+  const activeQuery = route.searchParams?.q || '';
+
   const executeSearch = async (term: string) => {
     const requestId = ++searchRequestId.current;
     const cleanTerm = term.trim().toLowerCase();
+
+    loadingMoreVideosRef.current = false;
+    loadingMoreUsersRef.current = false;
+    setLoadingMoreVideos(false);
+    setLoadingMoreUsers(false);
 
     if (!cleanTerm) {
       setVideos([]);
       setMatchingUsers([]);
       setLoadingVideos(false);
       setLoadingUsers(false);
-      setRevealedChannelCount(1);
-      setRevealedShortCount(1);
-      setRevealedVideoCount(1);
+      setHasMoreServerVideos(false);
+      setHasMoreServerUsers(false);
+      setVideoWindowLimit(VIDEO_PAGE_SIZE);
+      setShortWindowLimit(SHORT_TAB_INITIAL);
+      setChannelWindowLimit(CHANNEL_TAB_INITIAL);
       return;
     }
 
-    // Reset progressive reveal windows for zero-lag first paint
-    setRevealedChannelCount(1);
-    setRevealedShortCount(1);
-    setRevealedVideoCount(1);
-    setVideoWindowLimit(10);
-    setShortWindowLimit(12);
+    // Reset pagination windows for fast first batch
+    setVideoWindowLimit(VIDEO_PAGE_SIZE);
+    setShortWindowLimit(SHORT_TAB_INITIAL);
+    setChannelWindowLimit(CHANNEL_TAB_INITIAL);
 
+    // 0ms instant render from cache
     const cachedMatches = videoService.searchCachedVideos(cleanTerm);
     const cachedUsers = userService.searchCachedUsers(cleanTerm);
     setVideos(cachedMatches);
@@ -499,14 +518,16 @@ export const Search: React.FC = () => {
 
     setLoadingVideos(true);
     setLoadingUsers(true);
+    setHasMoreServerVideos(videoService.hasMoreSearchCatalog());
+    setHasMoreServerUsers(userService.hasMoreUsersSearch());
 
-    // Fire channel search & progressive video stream independently (no Promise.all blocking)
+    // Fire fast indexed channel search & cursor-paginated video search independently
     userService
-      .searchUsers(term)
-      .then((results) => {
-        if (requestId === searchRequestId.current) {
-          setMatchingUsers(results);
-        }
+      .searchUsersProgressive(term, (results, isFinal, hasMore) => {
+        if (requestId !== searchRequestId.current) return;
+        setMatchingUsers(results);
+        if (typeof hasMore === 'boolean') setHasMoreServerUsers(hasMore);
+        if (isFinal) setLoadingUsers(false);
       })
       .catch((err) => console.error('Channel search failed:', err))
       .finally(() => {
@@ -514,12 +535,31 @@ export const Search: React.FC = () => {
       });
 
     videoService
-      .searchVideosProgressive(term, (partialResults, isFinal) => {
+      .searchVideosProgressive(term, (partialResults, isFinal, hasMore) => {
         if (requestId !== searchRequestId.current) return;
-        setVideos(partialResults);
+        setVideos((prev) => {
+          // Keep already-displayed initial cached matches stable when server adds new docs
+          if (prev.length === 0) return partialResults;
+          const seen = new Set(prev.map((v) => v.videoId));
+          const merged = [...prev];
+          let addedAny = false;
+          partialResults.forEach((v) => {
+            if (v?.videoId && !seen.has(v.videoId)) {
+              seen.add(v.videoId);
+              merged.push(v);
+              addedAny = true;
+            }
+          });
+          // If prev was only tiny cache (< 4 items), allow relevance re-rank for better first screen
+          if (prev.length < 4 && partialResults.length > prev.length) {
+            return partialResults;
+          }
+          return addedAny ? merged : prev;
+        });
         if (partialResults.length > 0) {
           prefetchUpcomingResults(partialResults, 0, 6);
         }
+        if (typeof hasMore === 'boolean') setHasMoreServerVideos(hasMore);
         if (isFinal) {
           setLoadingVideos(false);
         }
@@ -532,6 +572,151 @@ export const Search: React.FC = () => {
     searchHistoryService.addQuery(term.trim());
   };
 
+  // Load next batch of videos on scroll / click (true YouTube pagination)
+  const handleLoadMoreVideos = useCallback(async () => {
+    if (!activeQuery.trim() || loadingMoreVideosRef.current || loadingVideos) return;
+
+    const currentBuffered = regularVideos.length;
+    const nextLimit = videoWindowLimit + VIDEO_PAGE_SIZE;
+
+    // 1. Reveal next buffered batch immediately if already available
+    if (videoWindowLimit < currentBuffered) {
+      setVideoWindowLimit(nextLimit);
+      prefetchUpcomingResults(regularVideos, videoWindowLimit, VIDEO_PAGE_SIZE);
+    }
+
+    // 2. If running low on buffered items and Firestore still has more pages, fetch ONE batch
+    if (nextLimit >= currentBuffered - 2 && hasMoreServerVideos) {
+      const requestId = searchRequestId.current;
+      loadingMoreVideosRef.current = true;
+      setLoadingMoreVideos(true);
+      try {
+        const existingIds = new Set(videos.map((v) => v.videoId));
+        const res = await videoService.searchVideosPage(activeQuery, {
+          pageSize: 24,
+          targetNewMatches: 6,
+          maxScanPages: 2,
+          existingIds,
+        });
+        if (requestId !== searchRequestId.current) return;
+        setHasMoreServerVideos(res.hasMoreServer);
+        if (res.newMatches.length > 0) {
+          setVideos((prev) => {
+            const seen = new Set(prev.map((v) => v.videoId));
+            const appended = res.newMatches.filter((v) => v?.videoId && !seen.has(v.videoId));
+            return appended.length > 0 ? [...prev, ...appended] : prev;
+          });
+          setVideoWindowLimit(nextLimit);
+          prefetchUpcomingResults(res.newMatches, 0, 6);
+        }
+      } catch (err) {
+        console.error('Load more search videos failed:', err);
+      } finally {
+        if (requestId === searchRequestId.current) {
+          loadingMoreVideosRef.current = false;
+          setLoadingMoreVideos(false);
+        }
+      }
+    }
+  }, [
+    activeQuery,
+    loadingVideos,
+    regularVideos,
+    videoWindowLimit,
+    hasMoreServerVideos,
+    videos,
+    prefetchUpcomingResults,
+  ]);
+
+  // Load next batch of Clips on Clips tab scroll / click
+  const handleLoadMoreShorts = useCallback(async () => {
+    if (!activeQuery.trim() || loadingMoreVideosRef.current || loadingVideos) return;
+
+    const currentBuffered = shortsVideos.length;
+    const nextLimit = shortWindowLimit + SHORT_PAGE_STEP;
+
+    if (shortWindowLimit < currentBuffered) {
+      setShortWindowLimit(nextLimit);
+      prefetchUpcomingResults(shortsVideos, shortWindowLimit, SHORT_PAGE_STEP);
+    }
+
+    if (nextLimit >= currentBuffered - 2 && hasMoreServerVideos) {
+      const requestId = searchRequestId.current;
+      loadingMoreVideosRef.current = true;
+      setLoadingMoreVideos(true);
+      try {
+        const existingIds = new Set(videos.map((v) => v.videoId));
+        const res = await videoService.searchVideosPage(activeQuery, {
+          pageSize: 24,
+          targetNewMatches: 6,
+          maxScanPages: 2,
+          existingIds,
+        });
+        if (requestId !== searchRequestId.current) return;
+        setHasMoreServerVideos(res.hasMoreServer);
+        if (res.newMatches.length > 0) {
+          setVideos((prev) => {
+            const seen = new Set(prev.map((v) => v.videoId));
+            const appended = res.newMatches.filter((v) => v?.videoId && !seen.has(v.videoId));
+            return appended.length > 0 ? [...prev, ...appended] : prev;
+          });
+          setShortWindowLimit(nextLimit);
+        }
+      } catch (err) {
+        console.error('Load more search clips failed:', err);
+      } finally {
+        if (requestId === searchRequestId.current) {
+          loadingMoreVideosRef.current = false;
+          setLoadingMoreVideos(false);
+        }
+      }
+    }
+  }, [
+    activeQuery,
+    loadingVideos,
+    shortsVideos,
+    shortWindowLimit,
+    hasMoreServerVideos,
+    videos,
+    prefetchUpcomingResults,
+  ]);
+
+  // Load next batch of Channels on Channels tab scroll / click
+  const handleLoadMoreChannels = useCallback(async () => {
+    if (!activeQuery.trim() || loadingMoreUsersRef.current || loadingUsers) return;
+
+    const nextLimit = channelWindowLimit + CHANNEL_PAGE_STEP;
+    if (channelWindowLimit < matchingUsers.length) {
+      setChannelWindowLimit(nextLimit);
+    }
+
+    if (nextLimit >= matchingUsers.length && hasMoreServerUsers) {
+      const requestId = searchRequestId.current;
+      loadingMoreUsersRef.current = true;
+      setLoadingMoreUsers(true);
+      try {
+        const res = await userService.loadMoreUsersForSearch(activeQuery);
+        if (requestId !== searchRequestId.current) return;
+        setHasMoreServerUsers(res.hasMoreServer);
+        if (res.users.length > 0) {
+          setMatchingUsers((prev) => {
+            const seen = new Set(prev.map((u) => u.uid));
+            const appended = res.users.filter((u) => u?.uid && !seen.has(u.uid));
+            return appended.length > 0 ? [...prev, ...appended] : prev;
+          });
+          setChannelWindowLimit(nextLimit);
+        }
+      } catch (err) {
+        console.error('Load more channels failed:', err);
+      } finally {
+        if (requestId === searchRequestId.current) {
+          loadingMoreUsersRef.current = false;
+          setLoadingMoreUsers(false);
+        }
+      }
+    }
+  }, [activeQuery, loadingUsers, channelWindowLimit, matchingUsers.length, hasMoreServerUsers]);
+
   useEffect(() => {
     const q = route.searchParams?.q || '';
     setSearchTerm(q);
@@ -539,122 +724,54 @@ export const Search: React.FC = () => {
     void executeSearch(q);
   }, [route.searchParams?.q]);
 
-  const targetChannelCount =
-    searchFilter === 'all' ? Math.min(2, matchingUsers.length) : matchingUsers.length;
-  const targetShortCount =
-    searchFilter === 'all'
-      ? Math.min(6, shortsVideos.length)
-      : Math.min(shortWindowLimit, shortsVideos.length);
-  const targetVideoCount = Math.min(videoWindowLimit, regularVideos.length);
-
-  // One-by-one progressive reveal across animation frames so main thread never hitches
-  useEffect(() => {
-    if (
-      revealedChannelCount >= targetChannelCount &&
-      revealedShortCount >= targetShortCount &&
-      revealedVideoCount >= targetVideoCount
-    ) {
-      return;
-    }
-
-    let timerId: number | null = null;
-    let rafId = requestAnimationFrame(() => {
-      timerId = window.setTimeout(() => {
-        setRevealedChannelCount((prev) =>
-          prev < targetChannelCount ? prev + 1 : prev
-        );
-        setRevealedShortCount((prev) =>
-          prev < targetShortCount ? prev + 1 : prev
-        );
-        setRevealedVideoCount((prev) =>
-          prev < targetVideoCount ? prev + 1 : prev
-        );
-      }, 24);
-    });
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      if (timerId !== null) window.clearTimeout(timerId);
-    };
-  }, [
-    revealedChannelCount,
-    revealedShortCount,
-    revealedVideoCount,
-    targetChannelCount,
-    targetShortCount,
-    targetVideoCount,
-  ]);
-
-  // Background window pre-expansion & upcoming media preloading so user never waits while scrolling
-  useEffect(() => {
-    const hasMoreVideos = videoWindowLimit < regularVideos.length;
-    const hasMoreShorts = searchFilter === 'shorts' && shortWindowLimit < shortsVideos.length;
-    if (!hasMoreVideos && !hasMoreShorts) return;
-
-    if (hasMoreVideos) {
-      prefetchUpcomingResults(regularVideos, Math.max(0, revealedVideoCount - 1), 6);
-    }
-    if (hasMoreShorts) {
-      prefetchUpcomingResults(shortsVideos, Math.max(0, revealedShortCount - 1), 6);
-    }
-
-    // Automatically pre-load the next batch in background once current batch finishes revealing
-    const videosSettled = revealedVideoCount >= targetVideoCount;
-    const shortsSettled = revealedShortCount >= targetShortCount;
-    if ((hasMoreVideos && videosSettled) || (hasMoreShorts && shortsSettled)) {
-      const idleTimer = window.setTimeout(() => {
-        if (hasMoreVideos) setVideoWindowLimit((prev) => prev + 6);
-        if (hasMoreShorts) setShortWindowLimit((prev) => prev + 6);
-      }, 180);
-      return () => window.clearTimeout(idleTimer);
-    }
-  }, [
-    regularVideos,
-    shortsVideos,
-    videoWindowLimit,
-    shortWindowLimit,
-    revealedVideoCount,
-    revealedShortCount,
-    targetVideoCount,
-    targetShortCount,
-    searchFilter,
-    prefetchUpcomingResults,
-  ]);
-
-  // Immediate IntersectionObserver sentinel boost if user scrolls fast
+  // IntersectionObserver sentinels — ONLY loads next batch when user actually scrolls near the bottom
   useEffect(() => {
     const el = loadMoreVideosSentinelRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
+    if (searchFilter !== 'all' && searchFilter !== 'videos') return;
     const obs = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
-          setVideoWindowLimit((prev) =>
-            prev < regularVideos.length ? prev + 8 : prev
-          );
+          void handleLoadMoreVideos();
         }
       },
-      { rootMargin: '500px 0px' }
+      { rootMargin: '350px 0px' }
     );
     obs.observe(el);
     return () => obs.disconnect();
-  }, [regularVideos.length, searchFilter]);
+  }, [handleLoadMoreVideos, searchFilter, regularVideos.length, videoWindowLimit, hasMoreServerVideos]);
 
   useEffect(() => {
     const el = loadMoreShortsSentinelRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
+    if (searchFilter !== 'shorts') return;
     const obs = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
-          setShortWindowLimit((prev) =>
-            prev < shortsVideos.length ? prev + 6 : prev
-          );
+          void handleLoadMoreShorts();
         }
       },
-      { rootMargin: '400px 0px' }
+      { rootMargin: '350px 0px' }
     );
     obs.observe(el);
     return () => obs.disconnect();
-  }, [shortsVideos.length, searchFilter]);
+  }, [handleLoadMoreShorts, searchFilter, shortsVideos.length, shortWindowLimit, hasMoreServerVideos]);
+
+  useEffect(() => {
+    const el = loadMoreChannelsSentinelRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    if (searchFilter !== 'channels') return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          void handleLoadMoreChannels();
+        }
+      },
+      { rootMargin: '350px 0px' }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [handleLoadMoreChannels, searchFilter, matchingUsers.length, channelWindowLimit, hasMoreServerUsers]);
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -680,19 +797,32 @@ export const Search: React.FC = () => {
   };
 
   const visibleChannels = useMemo(
-    () => matchingUsers.slice(0, Math.min(targetChannelCount, revealedChannelCount)),
-    [matchingUsers, targetChannelCount, revealedChannelCount]
+    () =>
+      searchFilter === 'all'
+        ? matchingUsers.slice(0, 2)
+        : matchingUsers.slice(0, channelWindowLimit),
+    [matchingUsers, searchFilter, channelWindowLimit]
   );
   const visibleShorts = useMemo(
-    () => shortsVideos.slice(0, Math.min(targetShortCount, revealedShortCount)),
-    [shortsVideos, targetShortCount, revealedShortCount]
+    () =>
+      searchFilter === 'all'
+        ? shortsVideos.slice(0, 6)
+        : shortsVideos.slice(0, shortWindowLimit),
+    [shortsVideos, searchFilter, shortWindowLimit]
   );
   const visibleRegularVideos = useMemo(
-    () => regularVideos.slice(0, Math.min(targetVideoCount, revealedVideoCount)),
-    [regularVideos, targetVideoCount, revealedVideoCount]
+    () => regularVideos.slice(0, videoWindowLimit),
+    [regularVideos, videoWindowLimit]
   );
 
-  const activeQuery = route.searchParams?.q || '';
+  const canLoadMoreVideos =
+    visibleRegularVideos.length < regularVideos.length || hasMoreServerVideos;
+  const canLoadMoreShorts =
+    searchFilter === 'shorts' &&
+    (visibleShorts.length < shortsVideos.length || hasMoreServerVideos);
+  const canLoadMoreChannels =
+    searchFilter === 'channels' &&
+    (visibleChannels.length < matchingUsers.length || hasMoreServerUsers);
   const isFetching = loadingUsers || loadingVideos;
 
   return (
@@ -884,7 +1014,7 @@ export const Search: React.FC = () => {
 
             {!isFetching && (
               <p className="text-xs text-slate-500 dark:text-[#aaaaaa] tabular-nums whitespace-nowrap shrink-0">
-                {matchingUsers.length} {isHindi ? 'चैनल' : 'channels'} · {videos.length}{' '}
+                {matchingUsers.length}{hasMoreServerUsers ? '+' : ''} {isHindi ? 'चैनल' : 'channels'} · {videos.length}{hasMoreServerVideos ? '+' : ''}{' '}
                 {isHindi ? 'वीडियो' : 'videos'}
               </p>
             )}
@@ -917,12 +1047,27 @@ export const Search: React.FC = () => {
                       : `View all ${matchingUsers.length} channels`}
                   </button>
                 )}
+
+                {canLoadMoreChannels && (
+                  <div ref={loadMoreChannelsSentinelRef} className="pt-2 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => void handleLoadMoreChannels()}
+                      disabled={loadingMoreUsers}
+                      className="h-9 px-5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-xs font-medium text-slate-800 dark:text-[#f1f1f1] transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      {loadingMoreUsers
+                        ? (isHindi ? 'और चैनल लोड हो रहे हैं...' : 'Loading more channels...')
+                        : (isHindi ? 'और चैनल दिखाएँ' : 'Show more channels')}
+                    </button>
+                  </div>
+                )}
               </section>
             )}
 
             {/* 2. Clips Shelf */}
             {(searchFilter === 'all' || searchFilter === 'shorts') &&
-              (shortsVideos.length > 0 || loadingVideos) && (
+              (shortsVideos.length > 0 || (loadingVideos && videos.length === 0)) && (
                 <section className="space-y-3 pb-2 border-b border-slate-200/80 dark:border-white/[0.08]">
                   <div className="flex items-center justify-between">
                     <h2 className="text-base font-semibold text-slate-900 dark:text-[#f1f1f1]">
@@ -945,8 +1090,8 @@ export const Search: React.FC = () => {
                     {visibleShorts.map((short) => (
                       <ShortSearchCard key={short.videoId} video={short} />
                     ))}
-                    {(loadingVideos || visibleShorts.length < targetShortCount) &&
-                      Array.from({ length: shortsVideos.length > 0 ? 1 : 4 }).map((_, idx) => (
+                    {(loadingVideos && shortsVideos.length === 0) &&
+                      Array.from({ length: 4 }).map((_, idx) => (
                         <div key={`short-skeleton-${idx}`} className="animate-pulse">
                           <div className="aspect-[9/16] rounded-xl bg-slate-200 dark:bg-white/[0.08]" />
                           <div className="mt-2 space-y-1.5">
@@ -956,8 +1101,19 @@ export const Search: React.FC = () => {
                         </div>
                       ))}
                   </div>
-                  {searchFilter === 'shorts' && visibleShorts.length < shortsVideos.length && (
-                    <div ref={loadMoreShortsSentinelRef} className="h-2" aria-hidden="true" />
+                  {canLoadMoreShorts && (
+                    <div ref={loadMoreShortsSentinelRef} className="pt-2 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => void handleLoadMoreShorts()}
+                        disabled={loadingMoreVideos}
+                        className="h-9 px-5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-xs font-medium text-slate-800 dark:text-[#f1f1f1] transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        {loadingMoreVideos
+                          ? (isHindi ? 'और क्लिप्स लोड हो रहे हैं...' : 'Loading more clips...')
+                          : (isHindi ? 'और क्लिप्स दिखाएँ' : 'Show more clips')}
+                      </button>
+                    </div>
                   )}
                 </section>
               )}
@@ -970,9 +1126,22 @@ export const Search: React.FC = () => {
                     {visibleRegularVideos.map((video, idx) => (
                       <VideoSearchRow key={video.videoId} video={video} priority={idx < 2} />
                     ))}
-                    {visibleRegularVideos.length < regularVideos.length && (
-                      <div ref={loadMoreVideosSentinelRef} className="py-1" aria-hidden="true">
-                        <SearchVideoSkeleton />
+
+                    {canLoadMoreVideos && (
+                      <div ref={loadMoreVideosSentinelRef} className="pt-2">
+                        {loadingMoreVideos ? (
+                          <SearchVideoSkeleton />
+                        ) : (
+                          <div className="flex justify-center py-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleLoadMoreVideos()}
+                              className="h-9 px-6 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-xs font-medium text-slate-800 dark:text-[#f1f1f1] transition-colors cursor-pointer"
+                            >
+                              {isHindi ? 'और वीडियो लोड करें' : 'Load more results'}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -996,12 +1165,12 @@ export const Search: React.FC = () => {
                   )
                 )}
 
-                {loadingVideos && (
+                {loadingVideos && regularVideos.length === 0 && (
                   <div
                     className="space-y-2"
                     aria-label={isHindi ? 'वीडियो परिणाम लोड हो रहे हैं' : 'Loading video results'}
                   >
-                    {Array.from({ length: regularVideos.length > 0 ? 1 : 3 }).map((_, idx) => (
+                    {Array.from({ length: 3 }).map((_, idx) => (
                       <SearchVideoSkeleton key={idx} />
                     ))}
                   </div>
