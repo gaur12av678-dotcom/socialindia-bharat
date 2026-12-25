@@ -1,4 +1,5 @@
 import React from 'react';
+import { SantaCap, useChristmasActive } from './ChristmasCelebration';
 
 interface SocialIndiaLogoProps {
   className?: string;
@@ -15,6 +16,8 @@ export const SocialIndiaLogo: React.FC<SocialIndiaLogoProps> = ({
   onClick,
   forceWhiteText = false
 }) => {
+  const isChristmas = useChristmasActive();
+
   const iconSizes = {
     sm: 'w-6 h-6',
     md: 'w-7.5 h-7.5 sm:w-8 sm:h-8',
@@ -36,28 +39,51 @@ export const SocialIndiaLogo: React.FC<SocialIndiaLogoProps> = ({
     xl: 'text-4xl font-extrabold'
   };
 
+  const iconCapClass = {
+    sm: 'w-[18px] h-[14px] -top-[7px] -left-[4px]',
+    md: 'w-[22px] h-[17px] -top-[9px] -left-[5px]',
+    lg: 'w-[28px] h-[21px] -top-[11px] -left-[6px]',
+    xl: 'w-[38px] h-[28px] -top-[15px] -left-[8px]',
+  };
+
   return (
     <div 
       onClick={onClick}
-      className={`flex items-center gap-2 select-none group ${onClick ? 'cursor-pointer' : ''} ${className}`}
+      className={`flex items-center gap-2 select-none group overflow-visible ${onClick ? 'cursor-pointer' : ''} ${className}`}
     >
       {showText && !forceWhiteText ? (
         <>
           {/* Light mode: official full uncropped transparent logo */}
-          <img
-            src="/socialindia-logo.png"
-            alt="SocialIndia"
-            className={`${fullLogoHeights[size]} w-auto object-contain shrink-0 transition-transform duration-200 group-hover:scale-[1.02] active:scale-95 dark:hidden`}
-            draggable={false}
-          />
-          {/* Dark mode: balanced icon + high-contrast wordmark */}
-          <div className="hidden dark:flex items-center gap-2">
-            <img 
-              src="/socialindia-icon.png"
+          <span className="relative inline-flex shrink-0 dark:hidden overflow-visible">
+            <img
+              src="/socialindia-logo.png"
               alt="SocialIndia"
-              className={`${iconSizes[size]} object-contain shrink-0 transition-transform duration-200 group-hover:scale-105 active:scale-95 drop-shadow-xs`}
+              className={`${fullLogoHeights[size]} w-auto object-contain shrink-0 transition-transform duration-200 group-hover:scale-[1.02] active:scale-95`}
               draggable={false}
             />
+            {isChristmas && (
+              <SantaCap
+                className="absolute z-10 w-[16%] h-auto"
+                style={{ left: '5%', top: '-4%', transform: 'rotate(-16deg)' }}
+              />
+            )}
+          </span>
+          {/* Dark mode: balanced icon + high-contrast wordmark */}
+          <div className="hidden dark:flex items-center gap-2 overflow-visible">
+            <span className="relative inline-flex shrink-0 overflow-visible">
+              <img 
+                src="/socialindia-icon.png"
+                alt="SocialIndia"
+                className={`${iconSizes[size]} object-contain shrink-0 transition-transform duration-200 group-hover:scale-105 active:scale-95 drop-shadow-xs`}
+                draggable={false}
+              />
+              {isChristmas && (
+                <SantaCap
+                  className={`absolute z-10 ${iconCapClass[size]}`}
+                  style={{ transform: 'rotate(-18deg)' }}
+                />
+              )}
+            </span>
             <span className={`tracking-tight ${textSizes[size]} flex items-center leading-none select-none`}>
               <span className="text-white">Social</span>
               <span className="text-[#3b82f6]">India</span>
@@ -67,12 +93,20 @@ export const SocialIndiaLogo: React.FC<SocialIndiaLogoProps> = ({
       ) : (
         <>
           {/* Official SocialIndia Logo Icon */}
-          <img 
-            src="/socialindia-icon.png"
-            alt="SocialIndia"
-            className={`${iconSizes[size]} object-contain shrink-0 transition-transform duration-200 group-hover:scale-105 active:scale-95 drop-shadow-xs`}
-            draggable={false}
-          />
+          <span className="relative inline-flex shrink-0 overflow-visible">
+            <img 
+              src="/socialindia-icon.png"
+              alt="SocialIndia"
+              className={`${iconSizes[size]} object-contain shrink-0 transition-transform duration-200 group-hover:scale-105 active:scale-95 drop-shadow-xs`}
+              draggable={false}
+            />
+            {isChristmas && (
+              <SantaCap
+                className={`absolute z-10 ${iconCapClass[size]}`}
+                style={{ transform: 'rotate(-18deg)' }}
+              />
+            )}
+          </span>
 
           {showText && (
             <span 
@@ -97,3 +131,4 @@ export const SocialIndiaLogo: React.FC<SocialIndiaLogoProps> = ({
     </div>
   );
 };
+

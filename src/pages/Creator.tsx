@@ -15,6 +15,7 @@ import { getInitials, formatSubscribers, formatViews, formatTimeAgo, formatDurat
 import { compressBanner, compressAvatar } from '../utils/imageUtils';
 import { UserAvatar, updateUserAvatarCache } from '../components/UserAvatar';
 import { openShareModal } from '../components/ShareModal';
+import { FollowSnowman } from '../components/ChristmasCelebration';
 import { useTranslation } from '../i18n';
 import { isUserVerified } from '../utils/userUtils';
 import {
@@ -1257,23 +1258,26 @@ export const CreatorProfile: React.FC = () => {
                 </>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    onClick={handleSubscribeToggle}
-                    disabled={subscribing}
-                    className={`min-w-[112px] justify-center px-5 py-2 rounded-full sm:rounded-lg font-semibold text-[13px] transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5 shrink-0 border ${
-                      subscribed ? 'si-btn-following' : 'si-btn-follow'
-                    }`}
-                  >
-                    {subscribed ? (
-                      <>
-                        <Check className="w-4 h-4 si-btn-following-check stroke-[2.5]" />
-                        <span>{t('action_subscribed', 'Following')}</span>
-                      </>
-                    ) : (
-                      <span>{t('action_subscribe', 'Follow')}</span>
-                    )}
-                  </button>
+                  <div className="inline-flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleSubscribeToggle}
+                      disabled={subscribing}
+                      className={`min-w-[112px] justify-center px-5 py-2 rounded-full sm:rounded-lg font-semibold text-[13px] transition-colors cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5 shrink-0 border ${
+                        subscribed ? 'si-btn-following' : 'si-btn-follow'
+                      }`}
+                    >
+                      {subscribed ? (
+                        <>
+                          <Check className="w-4 h-4 si-btn-following-check stroke-[2.5]" />
+                          <span>{t('action_subscribed', 'Following')}</span>
+                        </>
+                      ) : (
+                        <span>{t('action_subscribe', 'Follow')}</span>
+                      )}
+                    </button>
+                    <FollowSnowman className="w-7 h-8 -mt-1" />
+                  </div>
 
                   <button
                     type="button"

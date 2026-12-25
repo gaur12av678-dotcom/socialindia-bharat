@@ -8,6 +8,7 @@ import { useRouter } from '../hooks/useRouter';
 import { useTranslation } from '../i18n';
 import { isUserVerified } from '../utils/userUtils';
 import { UserAvatar } from './UserAvatar';
+import { FollowSnowman } from './ChristmasCelebration';
 
 const TARGET_CARD_COUNT = 5;
 
@@ -344,24 +345,27 @@ export const SuggestedCreatorsStrip: React.FC<SuggestedCreatorsStripProps> = ({
                 </p>
 
                 {/* Follow / Following Button */}
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={(e) => void handleFollowToggle(e, creator)}
-                  className={`mt-3 w-full h-8 rounded-lg text-xs font-bold transition-all cursor-pointer active:scale-[0.98] disabled:opacity-60 ${
-                    isFollowing
-                      ? 'bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.09] dark:hover:bg-white/[0.15] text-slate-800 dark:text-slate-100'
-                      : 'bg-[#0095f6] hover:bg-[#0081d6] text-white shadow-xs'
-                  }`}
-                >
-                  {isFollowing
-                    ? isHindi
-                      ? 'फ़ॉलो किया'
-                      : 'Following'
-                    : isHindi
-                      ? 'फ़ॉलो करें'
-                      : 'Follow'}
-                </button>
+                <div className="mt-3 w-full flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={(e) => void handleFollowToggle(e, creator)}
+                    className={`flex-1 h-8 rounded-lg text-xs font-bold transition-all cursor-pointer active:scale-[0.98] disabled:opacity-60 ${
+                      isFollowing
+                        ? 'bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.09] dark:hover:bg-white/[0.15] text-slate-800 dark:text-slate-100'
+                        : 'bg-[#0095f6] hover:bg-[#0081d6] text-white shadow-xs'
+                    }`}
+                  >
+                    {isFollowing
+                      ? isHindi
+                        ? 'फ़ॉलो किया'
+                        : 'Following'
+                      : isHindi
+                        ? 'फ़ॉलो करें'
+                        : 'Follow'}
+                  </button>
+                  <FollowSnowman className="w-6 h-7 -mr-0.5" />
+                </div>
               </div>
             );
           })}

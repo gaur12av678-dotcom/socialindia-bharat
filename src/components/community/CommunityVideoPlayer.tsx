@@ -516,6 +516,7 @@ export const CommunityVideoPlayer: React.FC<CommunityVideoPlayerProps> = ({
   return (
     <div
       ref={playerRef}
+      data-si-video-player="true"
       onClick={parsedMedia.type === 'drive' ? undefined : togglePlayback}
       onContextMenu={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}

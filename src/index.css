@@ -1424,3 +1424,90 @@ html.dark .si-theme-menu button.si-danger-row:hover {
   color: #fda4af !important;
 }
 
+/* ============================================
+   ONE-DAY CHRISTMAS CELEBRATION (2026)
+   Slow snowfall, gentle sway, fairy-light twinkle
+   ============================================ */
+@keyframes si-snow-fall {
+  0% {
+    transform: translate3d(0, -12vh, 0);
+  }
+  100% {
+    transform: translate3d(0, 108vh, 0);
+  }
+}
+
+@keyframes si-snow-sway {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(var(--si-sway-x, 18px), 0, 0) rotate(140deg);
+  }
+}
+
+@keyframes si-christmas-twinkle {
+  0%, 100% {
+    opacity: 0.42;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.96;
+    transform: scale(1.08);
+  }
+}
+
+.si-snow-fall {
+  animation-name: si-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.si-snow-sway {
+  animation-name: si-snow-sway;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.si-christmas-bulb {
+  animation-name: si-christmas-twinkle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+/* Frosty sky-blue tint in light mode so snow stays softly visible on white surfaces */
+.si-snow-crystal {
+  color: rgba(96, 165, 250, 0.72);
+  filter: drop-shadow(0 0 3px rgba(59, 130, 246, 0.25));
+}
+.si-snow-dot {
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #bfdbfe 65%, rgba(147, 197, 253, 0.55) 100%);
+  box-shadow: 0 0 4px rgba(59, 130, 246, 0.28);
+}
+
+/* Luminous crisp white snow in dark mode */
+.dark .si-snow-crystal,
+html.dark .si-snow-crystal {
+  color: rgba(241, 245, 249, 0.85);
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.45));
+}
+.dark .si-snow-dot,
+html.dark .si-snow-dot {
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #e2e8f0 70%, rgba(255, 255, 255, 0.25) 100%);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.5);
+}
+
+@keyframes si-snowman-bob {
+  0%, 100% {
+    transform: rotate(-3deg) translateY(0);
+  }
+  50% {
+    transform: rotate(3.5deg) translateY(-1.5px);
+  }
+}
+
+.si-snowman-bob {
+  transform-origin: 50% 92%;
+  animation: si-snowman-bob 3.6s ease-in-out infinite;
+}
+

@@ -5,6 +5,7 @@ import { ToastContainer } from './Toast';
 import { AuthModal } from './AuthModal';
 import { SocialIndiaLogo } from './SocialIndiaLogo';
 import { ShortsLogo } from './ShortsLogo';
+import { SantaCap, useChristmasActive } from './ChristmasCelebration';
 import { 
   Home, 
   ArrowLeft,
@@ -98,6 +99,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   } = useApp();
   const activeUid = currentUser?.uid || currentUserProfile?.uid || '';
   const isHindi = language === 'hi';
+  const isChristmas = useChristmasActive();
   const [profileDropdownView, setProfileDropdownView] = useState<'main' | 'accounts'>('main');
   const [switchingUid, setSwitchingUid] = useState<string | null>(null);
   
@@ -890,18 +892,26 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             <div ref={profileRef} className="hidden md:block relative">
               <button
                 onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden flex items-center justify-center ring-2 ring-transparent hover:ring-[#2563eb]/40 focus:ring-[#2563eb]/50 transition-all duration-200 shadow-xs cursor-pointer select-none active:scale-95"
+                className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center ring-2 ring-transparent hover:ring-[#2563eb]/40 focus:ring-[#2563eb]/50 transition-all duration-200 shadow-xs cursor-pointer select-none active:scale-95 overflow-visible"
                 aria-label="User account menu"
                 aria-expanded={profileDropdownOpen}
               >
-                <UserAvatar 
-                  key={activeUid}
-                  uid={activeUid}
-                  fallbackPhotoURL={currentUserProfile?.photoURL}
-                  fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username}
-                  size="sm"
-                  className="w-full h-full text-xs"
-                />
+                <span className="w-full h-full rounded-full overflow-hidden flex items-center justify-center">
+                  <UserAvatar 
+                    key={activeUid}
+                    uid={activeUid}
+                    fallbackPhotoURL={currentUserProfile?.photoURL}
+                    fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username}
+                    size="sm"
+                    className="w-full h-full text-xs"
+                  />
+                </span>
+                {isChristmas && (
+                  <SantaCap
+                    className="absolute -top-[10px] -right-[4px] w-[24px] h-[18px] z-10"
+                    style={{ transform: 'rotate(18deg)' }}
+                  />
+                )}
               </button>
 
               {profileDropdownOpen && (
@@ -1087,15 +1097,23 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                         className="p-3.5 bg-slate-50/90 dark:bg-zinc-900/60 border-b border-slate-100 dark:border-zinc-800/80 hover:bg-slate-100/90 dark:hover:bg-zinc-900/90 transition-colors cursor-pointer group flex items-center gap-3"
                         title="View your channel"
                       >
-                        <div className="w-10 h-10 rounded-full overflow-hidden shrink-0 border border-slate-200/80 dark:border-zinc-700 shadow-xs">
-                          <UserAvatar 
-                            key={`hdr_${activeUid}`}
-                            uid={activeUid}
-                            fallbackPhotoURL={currentUserProfile?.photoURL}
-                            fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username}
-                            size="md"
-                            className="w-full h-full text-xs"
-                          />
+                        <div className="relative w-10 h-10 shrink-0 overflow-visible">
+                          <div className="w-10 h-10 rounded-full overflow-hidden border border-slate-200/80 dark:border-zinc-700 shadow-xs">
+                            <UserAvatar 
+                              key={`hdr_${activeUid}`}
+                              uid={activeUid}
+                              fallbackPhotoURL={currentUserProfile?.photoURL}
+                              fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username}
+                              size="md"
+                              className="w-full h-full text-xs"
+                            />
+                          </div>
+                          {isChristmas && (
+                            <SantaCap
+                              className="absolute -top-[10px] -left-[5px] w-[26px] h-[20px] z-10"
+                              style={{ transform: 'rotate(-16deg)' }}
+                            />
+                          )}
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate group-hover:text-[#2563eb] dark:group-hover:text-[#3b82f6] transition-colors">
@@ -1919,25 +1937,33 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   )}
                   <span className="h-6 w-6 flex items-center justify-center">
                     {activeUid ? (
-                      <span
-                        className={`w-6 h-6 rounded-full overflow-hidden flex items-center justify-center transition-shadow ${
-                          isYouActive
-                            ? isShortsPage
-                              ? 'ring-2 ring-white'
-                              : 'ring-2 ring-blue-600 dark:ring-white'
-                            : isShortsPage
-                              ? 'ring-1 ring-white/30'
-                              : 'ring-1 ring-slate-300/80 dark:ring-white/20'
-                        }`}
-                      >
-                        <UserAvatar
-                          key={`bot_${activeUid}`}
-                          uid={activeUid}
-                          fallbackPhotoURL={currentUserProfile?.photoURL}
-                          fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username}
-                          size="xs"
-                          className="h-full w-full text-[10px]"
-                        />
+                      <span className="relative w-6 h-6 flex items-center justify-center overflow-visible">
+                        <span
+                          className={`w-6 h-6 rounded-full overflow-hidden flex items-center justify-center transition-shadow ${
+                            isYouActive
+                              ? isShortsPage
+                                ? 'ring-2 ring-white'
+                                : 'ring-2 ring-blue-600 dark:ring-white'
+                              : isShortsPage
+                                ? 'ring-1 ring-white/30'
+                                : 'ring-1 ring-slate-300/80 dark:ring-white/20'
+                          }`}
+                        >
+                          <UserAvatar
+                            key={`bot_${activeUid}`}
+                            uid={activeUid}
+                            fallbackPhotoURL={currentUserProfile?.photoURL}
+                            fallbackDisplayName={currentUserProfile?.displayName || currentUserProfile?.username}
+                            size="xs"
+                            className="h-full w-full text-[10px]"
+                          />
+                        </span>
+                        {isChristmas && (
+                          <SantaCap
+                            className="absolute -top-[8px] -right-[3px] w-[17px] h-[13px] z-10"
+                            style={{ transform: 'rotate(16deg)' }}
+                          />
+                        )}
                       </span>
                     ) : (
                       <UserIcon className="w-[21px] h-[21px]" strokeWidth={isYouActive ? 2.4 : 1.85} />

@@ -23,6 +23,7 @@ import { monetizationService } from '../services/monetizationService';
 import { Video, Comment, User, AdCampaign, Playlist, VideoAdsConfig } from '../types';
 import { SponsoredAdCard } from '../components/ads/SponsoredAdCard';
 import { AdSenseSlot } from '../components/ads/AdSenseSlot';
+import { FollowSnowman } from '../components/ChristmasCelebration';
 import { ExternalBannerAd } from '../components/ads/ExternalBannerAd';
 import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
 import { CustomVideoPlayer } from '../components/CustomVideoPlayer';
@@ -2814,17 +2815,20 @@ export const Watch: React.FC = () => {
                   {t('nav_studio', 'Creator Studio')}
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleSubscribeToggle}
-                  disabled={isSubscribing}
-                  className={`ml-auto md:ml-3 shrink-0 px-4 sm:px-5 py-2 text-xs font-extrabold rounded-full border transition-all cursor-pointer shadow-xs active:scale-95 disabled:opacity-60 ${
-                    subscribed ? 'si-btn-following' : 'si-btn-follow'
-                  }`}
-                  title={subscribed ? 'Following' : 'Follow'}
-                >
-                  {subscribed ? t('action_subscribed', 'Following') : t('action_subscribe', 'Follow')}
-                </button>
+                <div className="ml-auto md:ml-3 flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleSubscribeToggle}
+                    disabled={isSubscribing}
+                    className={`shrink-0 px-4 sm:px-5 py-2 text-xs font-extrabold rounded-full border transition-all cursor-pointer shadow-xs active:scale-95 disabled:opacity-60 ${
+                      subscribed ? 'si-btn-following' : 'si-btn-follow'
+                    }`}
+                    title={subscribed ? 'Following' : 'Follow'}
+                  >
+                    {subscribed ? t('action_subscribed', 'Following') : t('action_subscribe', 'Follow')}
+                  </button>
+                  <FollowSnowman className="w-7 h-8 -mt-1" />
+                </div>
               )}
             </div>
 

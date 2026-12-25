@@ -7,6 +7,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { AndroidOAuthBridge } from './components/AndroidOAuthBridge';
 import { AppUpdateModal } from './components/AppUpdateModal';
 import { ShareModal } from './components/ShareModal';
+import { ChristmasCelebration } from './components/ChristmasCelebration';
 import {
   ROUTE_SEO_META,
   SITE_URL,
@@ -758,6 +759,7 @@ export default function App() {
       <MainAppContent />
       <AppUpdateModal />
       <ShareModal />
+      <ChristmasCelebration />
     </AppProvider>
   );
 }

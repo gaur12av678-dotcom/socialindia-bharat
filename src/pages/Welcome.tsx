@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronRight, Globe } from 'lucide-react';
 import { useRouter } from '../hooks/useRouter';
 import { useTranslation } from '../i18n';
+import { SantaCap, useChristmasActive } from '../components/ChristmasCelebration';
 import heartSunsetImg from '../assets/images/welcome_heart_sunset_1797226075217.webp?inline';
 import friendsSelfieImg from '../assets/images/welcome_friends_selfie_1797226075509.webp?inline';
 import mountainOverlookImg from '../assets/images/welcome_mountain_overlook_1797226075210.webp?inline';
@@ -40,26 +41,37 @@ const CollageTile: React.FC<CollageTileProps> = ({
   </div>
 );
 
-const WelcomePlayMark: React.FC<{ className?: string }> = ({ className = 'w-13 h-13' }) => (
-  <svg
-    viewBox="0 0 64 64"
-    fill="none"
-    aria-hidden="true"
-    className={`${className} shrink-0 drop-shadow-[0_8px_18px_rgba(11,87,208,0.35)]`}
-  >
-    <defs>
-      <linearGradient id="siWelcomeMarkGrad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#1670f0" />
-        <stop offset="100%" stopColor="#0847b2" />
-      </linearGradient>
-    </defs>
-    <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#siWelcomeMarkGrad)" />
-    <path
-      d="M25.5 21.2c0-1.65 1.8-2.67 3.22-1.82l16.95 10.14a2.12 2.12 0 0 1 0 3.64L28.72 43.3c-1.42.85-3.22-.17-3.22-1.82V21.2Z"
-      fill="#ffffff"
-    />
-  </svg>
-);
+const WelcomePlayMark: React.FC<{ className?: string }> = ({ className = 'w-13 h-13' }) => {
+  const isChristmas = useChristmasActive();
+  return (
+    <span className="relative inline-flex shrink-0 overflow-visible">
+      <svg
+        viewBox="0 0 64 64"
+        fill="none"
+        aria-hidden="true"
+        className={`${className} shrink-0 drop-shadow-[0_8px_18px_rgba(11,87,208,0.35)]`}
+      >
+        <defs>
+          <linearGradient id="siWelcomeMarkGrad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#1670f0" />
+            <stop offset="100%" stopColor="#0847b2" />
+          </linearGradient>
+        </defs>
+        <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#siWelcomeMarkGrad)" />
+        <path
+          d="M25.5 21.2c0-1.65 1.8-2.67 3.22-1.82l16.95 10.14a2.12 2.12 0 0 1 0 3.64L28.72 43.3c-1.42.85-3.22-.17-3.22-1.82V21.2Z"
+          fill="#ffffff"
+        />
+      </svg>
+      {isChristmas && (
+        <SantaCap
+          className="absolute -top-[14px] -left-[9px] w-[36px] h-[27px] sm:w-[40px] sm:h-[30px] z-10"
+          style={{ transform: 'rotate(-18deg)' }}
+        />
+      )}
+    </span>
+  );
+};
 
 const WelcomeCollage: React.FC<{ variant: 'mobile' | 'desktop' }> = ({ variant }) => {
   const gapClass = variant === 'mobile' ? 'gap-2.5' : 'gap-4';

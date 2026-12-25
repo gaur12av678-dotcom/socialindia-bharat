@@ -5,6 +5,7 @@ import { videoService } from '../services/videoService';
 import { recommendationService } from '../services/recommendationService';
 import { openShareModal } from '../components/ShareModal';
 import { MediaActionMenu, MediaActionMenuItem } from '../components/MediaActionMenu';
+import { FollowSnowman } from '../components/ChristmasCelebration';
 import { userService } from '../services/userService';
 import { likeService } from '../services/likeService';
 import { commentService } from '../services/commentService';
@@ -3504,16 +3505,19 @@ export const Shorts: React.FC = () => {
 
               {/* Follow button */}
               {activeUid !== activeShort.creatorId && (
-                <button
-                  type="button"
-                  onClick={handleSubscribeToggle}
-                  disabled={subscribing}
-                  className={`px-4 py-1.5 rounded-full border text-xs font-black transition-all shadow-md active:scale-95 cursor-pointer shrink-0 ${
-                    isSubscribed ? 'si-btn-following-overlay' : 'si-btn-follow'
-                  }`}
-                >
-                  {isSubscribed ? t('action_subscribed', 'Following') : t('action_subscribe', 'Follow')}
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleSubscribeToggle}
+                    disabled={subscribing}
+                    className={`px-4 py-1.5 rounded-full border text-xs font-black transition-all shadow-md active:scale-95 cursor-pointer shrink-0 ${
+                      isSubscribed ? 'si-btn-following-overlay' : 'si-btn-follow'
+                    }`}
+                  >
+                    {isSubscribed ? t('action_subscribed', 'Following') : t('action_subscribe', 'Follow')}
+                  </button>
+                  <FollowSnowman className="w-6 h-7 -mt-1" />
+                </div>
               )}
             </div>
 
