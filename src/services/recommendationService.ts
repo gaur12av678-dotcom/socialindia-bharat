@@ -39,6 +39,19 @@ function hasSpecificCategory(category?: string | null): boolean {
   return Boolean(norm && norm !== 'all' && norm !== 'other');
 }
 
+function getWatchedTimestampsStorageKey(uid?: string): string {
+  return `${WATCHED_TIMESTAMPS_KEY_PREFIX}${uid || 'guest'}`;
+}
+
+function normalizeCategory(category?: string | null): string {
+  return (category || '').trim().toLowerCase();
+}
+
+function hasSpecificCategory(category?: string | null): boolean {
+  const norm = normalizeCategory(category);
+  return Boolean(norm && norm !== 'all' && norm !== 'other');
+}
+
 function readEntriesForKey(storageKey: string, now = Date.now()): NotInterestedEntry[] {
   if (typeof window === 'undefined') return [];
   try {

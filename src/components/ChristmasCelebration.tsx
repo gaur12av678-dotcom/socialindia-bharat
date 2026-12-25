@@ -13,8 +13,20 @@ export const CHRISTMAS_ENABLED = true;
 // Covers Dec 24–25, 2026 across all timezones (ends Dec 26 08:00 UTC / Dec 25 midnight PST)
 const CHRISTMAS_START_MS = Date.UTC(2026, 11, 24, 0, 0, 0);
 const CHRISTMAS_END_MS = Date.UTC(2026, 11, 26, 8, 0, 0);
-const CHRISTMAS_DISMISS_KEY = 'socialindia_christmas_dismissed_2026';
+const LEGACY_CHRISTMAS_DISMISS_KEY = 'socialindia_christmas_dismissed_2026';
 const CHRISTMAS_PREF_EVENT = 'socialindia:christmas-pref-change';
+
+// In-memory only: dismissing hides decorations until the user reloads the page
+let christmasDismissedThisLoad = false;
+
+// Clean up any previously persisted dismissal flag so reloads always bring decorations back
+try {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    window.localStorage.removeItem(LEGACY_CHRISTMAS_DISMISS_KEY);
+  }
+} catch {
+  // Ignore storage errors
+}
 
 export function isChristmasCelebrationActive(now: number = Date.now()): boolean {
   if (!CHRISTMAS_ENABLED) return false;
@@ -22,12 +34,7 @@ export function isChristmasCelebrationActive(now: number = Date.now()): boolean 
 }
 
 export function isChristmasDismissed(): boolean {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return false;
-    return window.localStorage.getItem(CHRISTMAS_DISMISS_KEY) === '1';
-  } catch {
-    return false;
-  }
+  return christmasDismissedThisLoad;
 }
 
 export function useChristmasActive(): boolean {
@@ -53,10 +60,8 @@ export function useChristmasActive(): boolean {
     }
 
     window.addEventListener(CHRISTMAS_PREF_EVENT, syncPref);
-    window.addEventListener('storage', syncPref);
     return () => {
       window.removeEventListener(CHRISTMAS_PREF_EVENT, syncPref);
-      window.removeEventListener('storage', syncPref);
       if (expiryTimer !== undefined) window.clearTimeout(expiryTimer);
     };
   }, []);
@@ -412,12 +417,8 @@ export const ChristmasCelebration: React.FC = () => {
   if (!active) return null;
 
   const handleDismiss = () => {
-    try {
-      window.localStorage.setItem(CHRISTMAS_DISMISS_KEY, '1');
-      window.dispatchEvent(new CustomEvent(CHRISTMAS_PREF_EVENT));
-    } catch {
-      // Ignore storage failures
-    }
+    christmasDismissedThisLoad = true;
+    window.dispatchEvent(new CustomEvent(CHRISTMAS_PREF_EVENT));
   };
 
   return (
