@@ -16,7 +16,7 @@ import { paidVideoService } from '../services/paidVideoService';
 import { adService } from '../services/adService';
 import { adminService } from '../services/adminService';
 import { playlistService } from '../services/playlistService';
-import { recommendationService, NOT_INTERESTED_EVENT } from '../services/recommendationService';
+import { recommendationService, NOT_INTERESTED_EVENT, WATCHED_COOLDOWN_EVENT } from '../services/recommendationService';
 import { openShareModal } from '../components/ShareModal';
 import { playbackProgressService } from '../services/playbackProgressService';
 import { monetizationService } from '../services/monetizationService';
@@ -167,6 +167,7 @@ export const Watch: React.FC = () => {
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('All');
   const [savedWatchLaterMap, setSavedWatchLaterMap] = useState<Record<string, boolean>>({});
   const [notInterestedVersion, setNotInterestedVersion] = useState(0);
+  const [watchedCooldownVersion, setWatchedCooldownVersion] = useState(0);
 
   useEffect(() => {
     if (currentUser?.uid) {
@@ -178,9 +179,26 @@ export const Watch: React.FC = () => {
     const onNotInterestedUpdated = () => {
       setNotInterestedVersion(v => v + 1);
     };
+    const onWatchedUpdated = () => {
+      setWatchedCooldownVersion(v => v + 1);
+    };
     window.addEventListener(NOT_INTERESTED_EVENT, onNotInterestedUpdated);
-    return () => window.removeEventListener(NOT_INTERESTED_EVENT, onNotInterestedUpdated);
+    window.addEventListener(WATCHED_COOLDOWN_EVENT, onWatchedUpdated);
+    return () => {
+      window.removeEventListener(NOT_INTERESTED_EVENT, onNotInterestedUpdated);
+      window.removeEventListener(WATCHED_COOLDOWN_EVENT, onWatchedUpdated);
+    };
   }, []);
+
+  // Automatically re-evaluate the Up Next "All" feed right when the oldest 10-minute watch cooldown expires
+  useEffect(() => {
+    const remainingMs = recommendationService.getNextCooldownExpiryMs(currentUser?.uid);
+    if (remainingMs === null) return;
+    const timer = window.setTimeout(() => {
+      setWatchedCooldownVersion(v => v + 1);
+    }, Math.min(remainingMs + 250, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [currentUser?.uid, watchedCooldownVersion, video?.videoId]);
 
   const getSidebarFilterKey = useCallback((filter: string, currentVid: Video | null) => {
     if (!filter || filter === 'All') return 'All';
@@ -254,7 +272,11 @@ export const Watch: React.FC = () => {
     const cleanAppend = rankedNew.filter(v => !existingAfterRank.has(v.videoId));
     if (cleanAppend.length === 0) return 0;
 
-    const updated = [...existing, ...cleanAppend];
+    const combined = [...existing, ...cleanAppend];
+    const updated =
+      filter === 'All'
+        ? recommendationService.tierWatchAllFeed(combined, currentVid, currentUser?.uid)
+        : combined;
     sidebarOrderedMapRef.current[listKey] = updated;
     if (activeSidebarListKeyRef.current === listKey) {
       setSidebarOrderedVideos(updated);
@@ -277,12 +299,29 @@ export const Watch: React.FC = () => {
   // Keep stable alias for player onEnded/onNextVideo callbacks
   const recommendedSidebarVideos = sidebarOrderedVideos;
 
-  // Filter newly dismissed videos without re-running random jitter so next video slides right into the slot
+  // Filter dismissed videos and apply live 10-minute cooldown + same-category tiering on "All"
   const filteredSidebarVideos = React.useMemo(() => {
     const blocked = recommendationService.getNotInterestedIds(currentUser?.uid);
-    if (blocked.size === 0) return recommendedSidebarVideos;
-    return recommendedSidebarVideos.filter(v => !blocked.has(v.videoId));
-  }, [recommendedSidebarVideos, notInterestedVersion, currentUser?.uid]);
+    const unblocked = blocked.size === 0
+      ? recommendedSidebarVideos
+      : recommendedSidebarVideos.filter(v => !blocked.has(v.videoId));
+
+    if (selectedCategoryFilter === 'All' && video) {
+      const mergedMap = new Map<string, Video>();
+      unblocked.forEach(v => {
+        if (v?.videoId) mergedMap.set(v.videoId, v);
+      });
+      // Pull in any videos from candidate pool whose 10-minute cooldown just expired
+      candidateVideoPoolRef.current.forEach(v => {
+        if (v?.videoId && !v.isShort && v.videoId !== video.videoId && !blocked.has(v.videoId) && !mergedMap.has(v.videoId)) {
+          mergedMap.set(v.videoId, v);
+        }
+      });
+      return recommendationService.tierWatchAllFeed(Array.from(mergedMap.values()), video, currentUser?.uid);
+    }
+
+    return unblocked;
+  }, [recommendedSidebarVideos, notInterestedVersion, watchedCooldownVersion, currentUser?.uid, selectedCategoryFilter, video?.videoId, video?.category]);
 
   useEffect(() => {
     filteredSidebarVideosRef.current = filteredSidebarVideos;
@@ -2843,7 +2882,11 @@ export const Watch: React.FC = () => {
                     title={t('action_like', 'Like')}
                   >
                     <ThumbsUp className={`w-4 h-4 ${liked ? 'fill-[#2563eb] text-[#2563eb]' : ''}`} />
-                    <span className="tabular-nums">{(video.likesCount || 0).toLocaleString()}</span>
+                    {(video.likesCount || 0) > 0 ? (
+                      <span className="tabular-nums">{(video.likesCount || 0).toLocaleString()}</span>
+                    ) : (
+                      <span>{t('action_like', 'Like')}</span>
+                    )}
                   </button>
                 </div>
 
@@ -3121,9 +3164,11 @@ export const Watch: React.FC = () => {
                   <h3 className="text-[14px] font-bold text-[#0f0f0f] dark:text-white">
                     {t('comments', 'Comments')}
                   </h3>
-                  <span className="text-[13px] font-normal text-[#606060] dark:text-[#aaaaaa] tabular-nums">
-                    {formatViews(video.commentsCount)}
-                  </span>
+                  {(video.commentsCount || 0) > 0 && (
+                    <span className="text-[13px] font-normal text-[#606060] dark:text-[#aaaaaa] tabular-nums">
+                      {formatViews(video.commentsCount)}
+                    </span>
+                  )}
                 </div>
                 <ChevronDown className="w-4 h-4 text-[#606060] dark:text-[#aaaaaa] shrink-0" />
               </div>

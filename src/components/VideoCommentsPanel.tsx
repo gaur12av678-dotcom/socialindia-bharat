@@ -1016,7 +1016,8 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4">
           <h3 className="text-[19px] font-bold tracking-tight text-[#0f0f0f] dark:text-white tabular-nums">
-            {formatCompactCount(totalCommentsCount)} {isHindi ? 'कमेंट्स' : totalCommentsCount === 1 ? 'Comment' : 'Comments'}
+            {totalCommentsCount > 0 ? `${formatCompactCount(totalCommentsCount)} ` : ''}
+            {isHindi ? 'कमेंट्स' : totalCommentsCount === 1 ? 'Comment' : 'Comments'}
           </h3>
           {renderSortRow()}
         </div>

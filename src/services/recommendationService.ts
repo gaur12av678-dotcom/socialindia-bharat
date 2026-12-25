@@ -3,6 +3,9 @@ import { db } from '../firebase';
 import { Video } from '../types';
 
 const WATCHED_STORAGE_KEY = 'socialindia_watched_ids';
+const WATCHED_TIMESTAMPS_KEY_PREFIX = 'socialindia_watched_ts_';
+export const WATCHED_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes
+export const WATCHED_COOLDOWN_EVENT = 'socialindia:watched-updated';
 const HOME_RECOMMENDED_STORAGE_KEY = 'socialindia_home_recommended_ids';
 const SHORTS_RECOMMENDED_STORAGE_KEY = 'socialindia_home_shorts_recommended_ids';
 const NOT_INTERESTED_KEY_PREFIX = 'socialindia_not_interested_';
@@ -21,6 +24,19 @@ const cloudSyncedUids = new Set<string>();
 
 function getNotInterestedStorageKey(uid?: string): string {
   return `${NOT_INTERESTED_KEY_PREFIX}${uid || 'guest'}`;
+}
+
+function getWatchedTimestampsStorageKey(uid?: string): string {
+  return `${WATCHED_TIMESTAMPS_KEY_PREFIX}${uid || 'guest'}`;
+}
+
+function normalizeCategory(category?: string | null): string {
+  return (category || '').trim().toLowerCase();
+}
+
+function hasSpecificCategory(category?: string | null): boolean {
+  const norm = normalizeCategory(category);
+  return Boolean(norm && norm !== 'all' && norm !== 'other');
 }
 
 function readEntriesForKey(storageKey: string, now = Date.now()): NotInterestedEntry[] {
@@ -217,15 +233,124 @@ export const recommendationService = {
     return { categoryCounts, creatorCounts };
   },
 
-  recordVideoWatch(videoId: string, _uid?: string) {
-    if (!videoId) return;
+  getWatchedTimestampsMap(uid?: string): Map<string, number> {
+    const map = new Map<string, number>();
+    if (typeof window === 'undefined') return map;
     try {
+      const raw = localStorage.getItem(getWatchedTimestampsStorageKey(uid));
+      if (!raw) return map;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        Object.entries(parsed).forEach(([vid, ts]) => {
+          const numTs = Number(ts);
+          if (vid && Number.isFinite(numTs) && numTs > 0) {
+            map.set(vid, numTs);
+          }
+        });
+      }
+    } catch {
+      // Ignore parse/storage errors
+    }
+    return map;
+  },
+
+  isVideoInWatchCooldown(videoId: string, uid?: string, now = Date.now()): boolean {
+    if (!videoId) return false;
+    const ts = this.getWatchedTimestampsMap(uid).get(videoId);
+    if (!ts) return false;
+    return now - ts < WATCHED_COOLDOWN_MS;
+  },
+
+  getNextCooldownExpiryMs(uid?: string, now = Date.now()): number | null {
+    const map = this.getWatchedTimestampsMap(uid);
+    let earliest: number | null = null;
+    map.forEach((ts) => {
+      const remaining = WATCHED_COOLDOWN_MS - (now - ts);
+      if (remaining > 0 && (earliest === null || remaining < earliest)) {
+        earliest = remaining;
+      }
+    });
+    return earliest;
+  },
+
+  /**
+   * Orders Watch "All" feed YouTube-style while preserving relative order within each tier:
+   *  - Videos watched within the last 10 minutes are hidden for this user.
+   *  - Tier 0: Unwatched videos matching currentVideo's category (e.g. Music on top).
+   *  - Tier 1: Unwatched videos from all other categories.
+   *  - Tier 2: Videos watched more than 10 minutes ago (placed underneath, oldest-watched first).
+   */
+  tierWatchAllFeed(videos: Video[], currentVideo?: Video | null, uid?: string, now = Date.now()): Video[] {
+    if (!videos || videos.length === 0) return [];
+    const watchedMap = this.getWatchedTimestampsMap(uid);
+    const currentCat = hasSpecificCategory(currentVideo?.category)
+      ? normalizeCategory(currentVideo?.category)
+      : '';
+
+    const unwatchedSameCategory: Video[] = [];
+    const unwatchedOthers: Video[] = [];
+    const cooledDownWatched: { video: Video; watchedAt: number }[] = [];
+
+    videos.forEach((v) => {
+      if (!v || !v.videoId || (currentVideo?.videoId && v.videoId === currentVideo.videoId)) {
+        return;
+      }
+      const watchedAt = watchedMap.get(v.videoId);
+      if (watchedAt !== undefined) {
+        if (now - watchedAt < WATCHED_COOLDOWN_MS) {
+          // Inside 10-minute cooldown -> hide from this user's Next/All feed
+          return;
+        }
+        cooledDownWatched.push({ video: v, watchedAt });
+        return;
+      }
+
+      if (currentCat && normalizeCategory(v.category) === currentCat) {
+        unwatchedSameCategory.push(v);
+      } else {
+        unwatchedOthers.push(v);
+      }
+    });
+
+    // Reappeared (>10 min old) watched videos sit at the bottom, oldest-watched first
+    cooledDownWatched.sort((a, b) => a.watchedAt - b.watchedAt);
+
+    return [
+      ...unwatchedSameCategory,
+      ...unwatchedOthers,
+      ...cooledDownWatched.map((entry) => entry.video),
+    ];
+  },
+
+  recordVideoWatch(videoId: string, uid?: string) {
+    if (!videoId || typeof window === 'undefined') return;
+    const now = Date.now();
+    try {
+      // Legacy global list for Home / Shorts compatibility
       const existingStr = localStorage.getItem(WATCHED_STORAGE_KEY);
       const ids: string[] = existingStr ? JSON.parse(existingStr) : [];
       const filtered = ids.filter(id => id !== videoId);
       filtered.push(videoId);
       while (filtered.length > 200) filtered.shift();
       localStorage.setItem(WATCHED_STORAGE_KEY, JSON.stringify(filtered));
+
+      // User-scoped timestamp map for 10-minute Watch Next/All cooldown
+      const mapKey = getWatchedTimestampsStorageKey(uid);
+      const tsMap = this.getWatchedTimestampsMap(uid);
+      tsMap.set(videoId, now);
+      // Keep most recent 300 entries
+      const entries = Array.from(tsMap.entries())
+        .sort((a, b) => a[1] - b[1])
+        .slice(-300);
+      const obj: Record<string, number> = {};
+      entries.forEach(([id, ts]) => {
+        obj[id] = ts;
+      });
+      localStorage.setItem(mapKey, JSON.stringify(obj));
+
+      window.dispatchEvent(
+        new CustomEvent(WATCHED_COOLDOWN_EVENT, { detail: { videoId, uid, watchedAt: now } })
+      );
     } catch (e) {
       console.warn('LocalStorage save watched failed:', e);
     }
@@ -476,14 +601,29 @@ export const recommendationService = {
     if (pool.length === 0) return [];
 
     const watchedIds = this.getWatchedVideoIds();
+    const watchedTsMap = this.getWatchedTimestampsMap(userUid);
+    const isAllFilter = !selectedCategory || selectedCategory === 'All';
+    const currentCat = hasSpecificCategory(currentVideo?.category)
+      ? normalizeCategory(currentVideo?.category)
+      : '';
     const now = Date.now();
 
     interface ScoredCandidate {
       video: Video;
       score: number;
+      tier: number;
+      watchedAt?: number;
     }
 
-    const scored: ScoredCandidate[] = pool.map(v => {
+    const scored: ScoredCandidate[] = [];
+
+    pool.forEach(v => {
+      const watchedAt = watchedTsMap.get(v.videoId);
+      // On the "All" filter, hide videos watched within the last 10 minutes for this user
+      if (isAllFilter && watchedAt !== undefined && now - watchedAt < WATCHED_COOLDOWN_MS) {
+        return;
+      }
+
       const views = Number(v.viewsCount) || 0;
       const likes = Number(v.likesCount) || 0;
 
@@ -503,8 +643,9 @@ export const recommendationService = {
       }
 
       let affinity = 0;
+      const matchesCurrentCategory = Boolean(currentCat && normalizeCategory(v.category) === currentCat);
       if (currentVideo) {
-        if (v.category && currentVideo.category && v.category.toLowerCase() === currentVideo.category.toLowerCase()) {
+        if (matchesCurrentCategory) {
           affinity += 70;
         }
         if (v.creatorId && currentVideo.creatorId && v.creatorId === currentVideo.creatorId) {
@@ -518,7 +659,9 @@ export const recommendationService = {
 
       let totalScore = engagement + freshness + affinity;
 
-      if (watchedIds.has(v.videoId)) {
+      if (!isAllFilter && watchedIds.has(v.videoId)) {
+        totalScore *= 0.45;
+      } else if (isAllFilter && watchedAt !== undefined) {
         totalScore *= 0.45;
       }
 
@@ -534,11 +677,71 @@ export const recommendationService = {
       const jitter = Math.random() * 20;
       totalScore += jitter;
 
-      return {
+      // YouTube-style "All" filter tiers:
+      // 0 = unwatched matching current video category (e.g. Music on top)
+      // 1 = unwatched other categories
+      // 2 = watched >10 minutes ago (reappears underneath all fresh videos)
+      let tier = 0;
+      if (isAllFilter) {
+        if (watchedAt !== undefined) {
+          tier = 2;
+        } else if (currentCat && !matchesCurrentCategory) {
+          tier = 1;
+        } else {
+          tier = 0;
+        }
+      }
+
+      scored.push({
         video: v,
-        score: totalScore
-      };
+        score: totalScore,
+        tier,
+        watchedAt,
+      });
     });
+
+    if (scored.length === 0) return [];
+
+    if (isAllFilter) {
+      scored.sort((a, b) => {
+        if (a.tier !== b.tier) return a.tier - b.tier;
+        if (a.tier === 2 && a.watchedAt !== undefined && b.watchedAt !== undefined) {
+          return a.watchedAt - b.watchedAt;
+        }
+        return b.score - a.score;
+      });
+
+      const tier0 = scored.filter(s => s.tier === 0).map(s => s.video);
+      const tier1 = scored.filter(s => s.tier === 1).map(s => s.video);
+      const tier2 = scored.filter(s => s.tier === 2).map(s => s.video);
+
+      // Shuffle slightly only WITHIN the leading unwatched tier so top category order never leaks
+      const shuffleLead = (list: Video[]) => {
+        const win = Math.min(5, list.length);
+        if (win <= 1) return list;
+        const top = list.slice(0, win);
+        for (let i = top.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [top[i], top[j]] = [top[j], top[i]];
+        }
+        if (top.length > 1 && top[0].videoId === lastWatchSidebarFirstVideoId) {
+          const swapIdx = Math.floor(Math.random() * (top.length - 1)) + 1;
+          [top[0], top[swapIdx]] = [top[swapIdx], top[0]];
+        }
+        if (top[0]?.videoId) {
+          lastWatchSidebarFirstVideoId = top[0].videoId;
+        }
+        return [...top, ...list.slice(win)];
+      };
+
+      if (tier0.length > 0) {
+        return [...shuffleLead(tier0), ...tier1, ...tier2];
+      }
+      if (tier1.length > 0) {
+        return [...shuffleLead(tier1), ...tier2];
+      }
+      return tier2;
+    }
 
     scored.sort((a, b) => b.score - a.score);
     const sortedVideos = scored.map(s => s.video);

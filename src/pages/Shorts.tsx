@@ -3399,7 +3399,9 @@ export const Shorts: React.FC = () => {
               <div className={`w-9 h-9 sm:w-10 sm:h-10 bg-black/55 rounded-full flex items-center justify-center border border-white/10 transition-transform hover:scale-110 active:scale-95 ${isLiked ? 'bg-rose-600/40 border-rose-500/60' : 'hover:bg-black/75'}`}>
                 <Heart className={`w-5 h-5 transition-colors ${isLiked ? 'text-rose-500 fill-rose-500' : 'text-white'}`} />
               </div>
-              <span className="text-[9px] sm:text-[10px] leading-none font-bold whitespace-nowrap drop-shadow-md">{likesCount}</span>
+              <span className="text-[9px] sm:text-[10px] leading-none font-bold whitespace-nowrap drop-shadow-md">
+                {likesCount > 0 ? likesCount : t('action_like', 'Like')}
+              </span>
             </button>
 
             {/* COMMENTS BUTTON */}
@@ -3410,7 +3412,9 @@ export const Shorts: React.FC = () => {
               <div className={`w-9 h-9 sm:w-10 sm:h-10 bg-black/55 rounded-full flex items-center justify-center border border-white/10 transition-transform hover:scale-110 active:scale-95 ${showComments ? 'bg-blue-600/40 border-blue-500/60' : 'hover:bg-black/75'}`}>
                 <MessageSquare className="w-5 h-5 text-white" />
               </div>
-              <span className="text-[9px] sm:text-[10px] leading-none font-bold whitespace-nowrap drop-shadow-md">{commentsCount}</span>
+              <span className="text-[9px] sm:text-[10px] leading-none font-bold whitespace-nowrap drop-shadow-md">
+                {commentsCount > 0 ? commentsCount : (isHindi ? 'कमेंट' : 'Comment')}
+              </span>
             </button>
 
             {/* SHARE BUTTON */}
@@ -3591,11 +3595,11 @@ export const Shorts: React.FC = () => {
         <div className="hidden md:flex self-end mb-5 flex-col items-center gap-2 text-slate-800 dark:text-slate-100 shrink-0">
           <button onClick={handleLikeToggle} className="flex w-16 flex-col items-center gap-1 rounded-xl p-2 hover:bg-slate-100 dark:hover:bg-slate-800" title="Like">
             <Heart className={`h-6 w-6 ${isLiked ? 'fill-rose-500 text-rose-500' : ''}`} />
-            <span className="text-[10px] font-bold">{likesCount}</span>
+            <span className="text-[10px] font-bold">{likesCount > 0 ? likesCount : t('action_like', 'Like')}</span>
           </button>
           <button onClick={handleToggleComments} className="flex w-16 flex-col items-center gap-1 rounded-xl p-2 hover:bg-slate-100 dark:hover:bg-slate-800" title="Comment">
             <MessageSquare className="h-6 w-6" />
-            <span className="text-[10px] font-bold">{commentsCount}</span>
+            <span className="text-[10px] font-bold">{commentsCount > 0 ? commentsCount : (isHindi ? 'कमेंट' : 'Comment')}</span>
           </button>
           <button onClick={handleShare} className="flex w-16 flex-col items-center gap-1 rounded-xl p-2 hover:bg-slate-100 dark:hover:bg-slate-800" title={t('action_share', 'Share')}>
             <Share2 className="h-6 w-6" />
@@ -3712,15 +3716,17 @@ export const Shorts: React.FC = () => {
                 )}
 
                 {/* Engagement Metrics Row */}
-                <div className="grid grid-cols-3 gap-2 py-3 border-y border-slate-100 dark:border-white/10 text-center">
-                  <div>
-                    <p className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
-                      {formatViews(likesCount)}
-                    </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {isHindi ? 'पसंद' : 'Likes'}
-                    </p>
-                  </div>
+                <div className={`grid ${likesCount > 0 ? 'grid-cols-3' : 'grid-cols-2'} gap-2 py-3 border-y border-slate-100 dark:border-white/10 text-center`}>
+                  {likesCount > 0 && (
+                    <div>
+                      <p className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
+                        {formatViews(likesCount)}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {isHindi ? 'पसंद' : 'Likes'}
+                      </p>
+                    </div>
+                  )}
                   <div>
                     <p className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
                       {formatViews(activeShort.viewsCount || 0)}
@@ -3771,9 +3777,11 @@ export const Shorts: React.FC = () => {
                     <h4 className="text-xs font-black uppercase tracking-widest text-slate-900 dark:text-white">
                       {isHindi ? 'टिप्पणियां' : 'Comments'}
                     </h4>
-                    <p className="text-[9px] font-bold text-slate-400 uppercase mt-0.5">
-                      {commentsCount} {isHindi ? 'प्रतिक्रियाएं' : 'interactions'}
-                    </p>
+                    {commentsCount > 0 && (
+                      <p className="text-[9px] font-bold text-slate-400 uppercase mt-0.5">
+                        {commentsCount} {isHindi ? 'प्रतिक्रियाएं' : 'interactions'}
+                      </p>
+                    )}
                   </>
                 )}
               </div>
