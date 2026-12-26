@@ -14,10 +14,12 @@ import {
   QueryDocumentSnapshot,
   DocumentData,
   increment,
-  runTransaction
+  runTransaction,
+  arrayUnion,
+  arrayRemove
 } from 'firebase/firestore';
 import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
-import { db, storage, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, storage, handleFirestoreError, OperationType } from '../firebase';
 import { getCloudinaryConfigAsync, videoService } from './videoService';
 import { CommunityPost, PostComment, PostPoll } from '../types';
 
@@ -118,8 +120,39 @@ function saveLocalCountOverride(postId: string, likesCount: number, dislikesCoun
   } catch {}
 }
 
+const memoryUserLikes = new Map<string, Set<string>>();
+const memoryUserDislikes = new Map<string, Set<string>>();
+const memoryUserPollVotes = new Map<string, Record<string, string>>();
+const memoryUserReactionsDirty = new Map<string, boolean>();
+const userReactionWriteQueues = new Map<string, Promise<void>>();
+const userReactionWriteSeq = new Map<string, number>();
+
+function emitReactionsChanged(uid: string) {
+  if (typeof window === 'undefined' || !uid) return;
+  try {
+    window.dispatchEvent(new CustomEvent('socialindia:post_reactions_changed', { detail: { uid } }));
+  } catch {}
+}
+
+function safeSetReactionItem(key: string, value: string) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Evict large non-essential post cache so user reactions never silently drop on quota pressure
+    try {
+      localStorage.removeItem(POSTS_CACHE_KEY);
+      localStorage.setItem(key, value);
+    } catch {}
+  }
+}
+
 function isUserReactionsDirty(uid: string): boolean {
-  if (typeof window === 'undefined' || !uid) return false;
+  if (!uid) return false;
+  if (memoryUserReactionsDirty.has(uid)) {
+    return Boolean(memoryUserReactionsDirty.get(uid));
+  }
+  if (typeof window === 'undefined') return false;
   try {
     return localStorage.getItem(REACTION_DIRTY_KEY(uid)) === '1';
   } catch {
@@ -128,62 +161,79 @@ function isUserReactionsDirty(uid: string): boolean {
 }
 
 function setUserReactionsDirty(uid: string, dirty: boolean) {
-  if (typeof window === 'undefined' || !uid) return;
+  if (!uid) return;
+  memoryUserReactionsDirty.set(uid, dirty);
+  if (typeof window === 'undefined') return;
   try {
-    if (dirty) localStorage.setItem(REACTION_DIRTY_KEY(uid), '1');
+    if (dirty) safeSetReactionItem(REACTION_DIRTY_KEY(uid), '1');
     else localStorage.removeItem(REACTION_DIRTY_KEY(uid));
   } catch {}
 }
 
 function getLocalLikedPosts(uid: string): Set<string> {
-  if (typeof window === 'undefined' || !uid) return new Set();
+  if (!uid) return new Set();
+  if (memoryUserLikes.has(uid)) {
+    return new Set(memoryUserLikes.get(uid)!);
+  }
+  if (typeof window === 'undefined') return new Set();
   try {
     const raw = localStorage.getItem(`si_post_likes_${uid}`);
-    return raw ? new Set(JSON.parse(raw)) : new Set();
+    const parsed = raw ? new Set<string>(JSON.parse(raw)) : new Set<string>();
+    memoryUserLikes.set(uid, parsed);
+    return new Set(parsed);
   } catch {
     return new Set();
   }
 }
 
 function saveLocalLikedPosts(uid: string, set: Set<string>) {
-  if (typeof window === 'undefined' || !uid) return;
-  try {
-    localStorage.setItem(`si_post_likes_${uid}`, JSON.stringify(Array.from(set)));
-  } catch {}
+  if (!uid) return;
+  memoryUserLikes.set(uid, new Set(set));
+  safeSetReactionItem(`si_post_likes_${uid}`, JSON.stringify(Array.from(set)));
 }
 
 function getLocalDislikedPosts(uid: string): Set<string> {
-  if (typeof window === 'undefined' || !uid) return new Set();
+  if (!uid) return new Set();
+  if (memoryUserDislikes.has(uid)) {
+    return new Set(memoryUserDislikes.get(uid)!);
+  }
+  if (typeof window === 'undefined') return new Set();
   try {
     const raw = localStorage.getItem(`si_post_dislikes_${uid}`);
-    return raw ? new Set(JSON.parse(raw)) : new Set();
+    const parsed = raw ? new Set<string>(JSON.parse(raw)) : new Set<string>();
+    memoryUserDislikes.set(uid, parsed);
+    return new Set(parsed);
   } catch {
     return new Set();
   }
 }
 
 function saveLocalDislikedPosts(uid: string, set: Set<string>) {
-  if (typeof window === 'undefined' || !uid) return;
-  try {
-    localStorage.setItem(`si_post_dislikes_${uid}`, JSON.stringify(Array.from(set)));
-  } catch {}
+  if (!uid) return;
+  memoryUserDislikes.set(uid, new Set(set));
+  safeSetReactionItem(`si_post_dislikes_${uid}`, JSON.stringify(Array.from(set)));
 }
 
 function getLocalVotedPolls(uid: string): Record<string, string> {
-  if (typeof window === 'undefined' || !uid) return {};
+  if (!uid) return {};
+  if (memoryUserPollVotes.has(uid)) {
+    return { ...memoryUserPollVotes.get(uid)! };
+  }
+  if (typeof window === 'undefined') return {};
   try {
     const raw = localStorage.getItem(`si_poll_votes_${uid}`);
-    return raw ? JSON.parse(raw) : {};
+    const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    memoryUserPollVotes.set(uid, parsed);
+    return { ...parsed };
   } catch {
     return {};
   }
 }
 
 function saveLocalVotedPolls(uid: string, map: Record<string, string>) {
-  if (typeof window === 'undefined' || !uid) return;
-  try {
-    localStorage.setItem(`si_poll_votes_${uid}`, JSON.stringify(map));
-  } catch {}
+  if (!uid) return;
+  memoryUserPollVotes.set(uid, { ...map });
+  safeSetReactionItem(`si_poll_votes_${uid}`, JSON.stringify(map));
 }
 
 function getDeletedPostIds(): Set<string> {
@@ -259,7 +309,17 @@ function saveLocalPosts(posts: CommunityPost[]) {
   try {
     const cleaned = posts
       .filter(p => p && p.postId && !isLegacySeedPost(p))
-      .map(sanitizePostCounts);
+      .slice(0, 40)
+      .map(p => {
+        const sanitized = sanitizePostCounts(p);
+        if (sanitized.images && sanitized.images.some(img => img.startsWith('data:'))) {
+          return {
+            ...sanitized,
+            images: sanitized.images.filter(img => !img.startsWith('data:'))
+          };
+        }
+        return sanitized;
+      });
     localStorage.setItem(POSTS_CACHE_KEY, JSON.stringify(cleaned));
   } catch {}
 }
@@ -545,8 +605,8 @@ export const postService = {
     };
   },
 
-  async persistUserReactionsToCloud(uid: string): Promise<void> {
-    if (!uid) return;
+  async persistUserReactionsToCloud(uid: string): Promise<boolean> {
+    if (!uid || auth.currentUser?.uid !== uid) return false;
     try {
       await setDoc(
         doc(db, 'users', uid, 'private', 'postReactions'),
@@ -559,14 +619,21 @@ export const postService = {
         { merge: true }
       );
       setUserReactionsDirty(uid, false);
+      return true;
     } catch (err) {
       console.warn('Could not persist user post reactions to cloud:', err);
+      return false;
     }
   },
 
   async syncUserReactionsFromCloud(uid: string, force = false): Promise<{ likedPostIds: Set<string>; dislikedPostIds: Set<string>; pollVotes: Record<string, string> }> {
     if (!uid) {
       return { likedPostIds: new Set(), dislikedPostIds: new Set(), pollVotes: {} };
+    }
+
+    // Never hit private reaction docs before Firebase Auth actually signs in as this user
+    if (auth.currentUser?.uid !== uid) {
+      return this.getUserReactions(uid);
     }
 
     const lastSynced = memoryReactionSyncedAt.get(uid) || 0;
@@ -582,8 +649,11 @@ export const postService = {
 
     const syncTask = (async () => {
       if (isUserReactionsDirty(uid)) {
-        await this.persistUserReactionsToCloud(uid);
-        memoryReactionSyncedAt.set(uid, Date.now());
+        const ok = await this.persistUserReactionsToCloud(uid);
+        if (ok) {
+          memoryReactionSyncedAt.set(uid, Date.now());
+          emitReactionsChanged(uid);
+        }
         return;
       }
 
@@ -610,6 +680,7 @@ export const postService = {
           saveLocalLikedPosts(uid, mergedLikes);
           saveLocalDislikedPosts(uid, mergedDislikes);
           saveLocalVotedPolls(uid, mergedPolls);
+          emitReactionsChanged(uid);
         }
         memoryReactionSyncedAt.set(uid, Date.now());
       } catch (err) {
@@ -1208,13 +1279,13 @@ export const postService = {
     ]);
   },
 
-  // Toggle Like on a post (0ms optimistic response + serialized background cloud sync)
-  async toggleLike(postId: string, uid: string): Promise<{ liked: boolean; likesCount: number; dislikesCount: number }> {
+  // Toggle Like on a post (0ms optimistic response + immediate user reaction write + serialized count sync)
+  async toggleLike(postId: string, uid: string, desiredLiked?: boolean): Promise<{ liked: boolean; likesCount: number; dislikesCount: number }> {
     const likedSet = getLocalLikedPosts(uid);
     const dislikedSet = getLocalDislikedPosts(uid);
     const isCurrentlyLiked = likedSet.has(postId);
     const wasDisliked = dislikedSet.has(postId);
-    const nextLiked = !isCurrentlyLiked;
+    const nextLiked = typeof desiredLiked === 'boolean' ? desiredLiked : !isCurrentlyLiked;
 
     if (nextLiked) {
       likedSet.add(postId);
@@ -1226,13 +1297,15 @@ export const postService = {
     saveLocalLikedPosts(uid, likedSet);
     saveLocalDislikedPosts(uid, dislikedSet);
     setUserReactionsDirty(uid, true);
+    emitReactionsChanged(uid);
 
     const baseList = memoryPostsCache && memoryPostsCache.length > 0 ? memoryPostsCache : getLocalPosts();
     const knownPost = baseList.find(p => p.postId === postId);
 
     const baseLikes = Math.max(0, Number(knownPost?.likesCount) || 0);
     const baseDislikes = Math.max(0, Number(knownPost?.dislikesCount) || 0);
-    const finalLikesCount = Math.max(0, baseLikes + (nextLiked ? 1 : -1));
+    const likedDelta = nextLiked === isCurrentlyLiked ? 0 : nextLiked ? 1 : -1;
+    const finalLikesCount = Math.max(0, baseLikes + likedDelta);
     const finalDislikesCount = (nextLiked && wasDisliked) ? Math.max(0, baseDislikes - 1) : baseDislikes;
 
     // Immediately save optimistic counts & cache so fast reloads never lose them
@@ -1248,6 +1321,42 @@ export const postService = {
         : baseList;
     saveLocalPosts(optimisticList);
     memoryPostsCache = optimisticList;
+
+    // Immediately persist the user's liked/disliked state in exact click order (not blocked behind post count transaction)
+    const seq = (userReactionWriteSeq.get(uid) || 0) + 1;
+    userReactionWriteSeq.set(uid, seq);
+    const prevUserQueue = userReactionWriteQueues.get(uid) || Promise.resolve();
+    const reactionWritePromise = prevUserQueue
+      .catch(() => {})
+      .then(async () => {
+        if (!uid || auth.currentUser?.uid !== uid) return;
+        try {
+          await setDoc(
+            doc(db, 'users', uid, 'private', 'postReactions'),
+            {
+              likedPostIds: nextLiked ? arrayUnion(postId) : arrayRemove(postId),
+              ...(nextLiked ? { dislikedPostIds: arrayRemove(postId) } : {}),
+              updatedAt: new Date().toISOString()
+            },
+            { merge: true }
+          );
+          if (userReactionWriteSeq.get(uid) === seq) {
+            setUserReactionsDirty(uid, false);
+            memoryReactionSyncedAt.set(uid, Date.now());
+          }
+        } catch (err) {
+          console.warn('Immediate post like state write fallback:', err);
+          if (userReactionWriteSeq.get(uid) === seq) {
+            await this.persistUserReactionsToCloud(uid);
+          }
+        }
+      });
+    userReactionWriteQueues.set(uid, reactionWritePromise);
+    reactionWritePromise.finally(() => {
+      if (userReactionWriteQueues.get(uid) === reactionWritePromise) {
+        userReactionWriteQueues.delete(uid);
+      }
+    });
 
     const prevQueue = postReactionWriteQueues.get(postId) || Promise.resolve();
     const nextQueue = prevQueue
@@ -1270,7 +1379,7 @@ export const postService = {
             const data = snap.data();
             const currLikes = Math.max(0, Number(data?.likesCount) || 0);
             const currDislikes = Math.max(0, Number(data?.dislikesCount) || 0);
-            const nextLikes = Math.max(0, currLikes + (nextLiked ? 1 : -1));
+            const nextLikes = Math.max(0, currLikes + likedDelta);
             const nextDislikes = (nextLiked && wasDisliked) ? Math.max(0, currDislikes - 1) : currDislikes;
             tx.update(postRef, {
               likesCount: nextLikes,
@@ -1289,7 +1398,7 @@ export const postService = {
         }
 
         await Promise.allSettled([
-          this.persistUserReactionsToCloud(uid),
+          reactionWritePromise,
           this.saveCloudReactionCounts(postId, finalLikesCount, finalDislikesCount)
         ]);
       });
@@ -1304,13 +1413,13 @@ export const postService = {
     return { liked: nextLiked, likesCount: finalLikesCount, dislikesCount: finalDislikesCount };
   },
 
-  // Toggle Dislike on a post (0ms optimistic response + serialized background cloud sync)
-  async toggleDislike(postId: string, uid: string): Promise<{ disliked: boolean; likesCount: number; dislikesCount: number }> {
+  // Toggle Dislike on a post (0ms optimistic response + immediate user reaction write + serialized count sync)
+  async toggleDislike(postId: string, uid: string, desiredDisliked?: boolean): Promise<{ disliked: boolean; likesCount: number; dislikesCount: number }> {
     const dislikedSet = getLocalDislikedPosts(uid);
     const likedSet = getLocalLikedPosts(uid);
     const isCurrentlyDisliked = dislikedSet.has(postId);
     const wasLiked = likedSet.has(postId);
-    const nextDisliked = !isCurrentlyDisliked;
+    const nextDisliked = typeof desiredDisliked === 'boolean' ? desiredDisliked : !isCurrentlyDisliked;
 
     if (nextDisliked) {
       dislikedSet.add(postId);
@@ -1324,13 +1433,15 @@ export const postService = {
     saveLocalDislikedPosts(uid, dislikedSet);
     saveLocalLikedPosts(uid, likedSet);
     setUserReactionsDirty(uid, true);
+    emitReactionsChanged(uid);
 
     const baseList = memoryPostsCache && memoryPostsCache.length > 0 ? memoryPostsCache : getLocalPosts();
     const knownPost = baseList.find(p => p.postId === postId);
 
     const baseLikes = Math.max(0, Number(knownPost?.likesCount) || 0);
     const baseDislikes = Math.max(0, Number(knownPost?.dislikesCount) || 0);
-    const finalDislikesCount = Math.max(0, baseDislikes + (nextDisliked ? 1 : -1));
+    const dislikedDelta = nextDisliked === isCurrentlyDisliked ? 0 : nextDisliked ? 1 : -1;
+    const finalDislikesCount = Math.max(0, baseDislikes + dislikedDelta);
     const finalLikesCount = (nextDisliked && wasLiked) ? Math.max(0, baseLikes - 1) : baseLikes;
 
     saveLocalCountOverride(postId, finalLikesCount, finalDislikesCount);
@@ -1345,6 +1456,41 @@ export const postService = {
         : baseList;
     saveLocalPosts(optimisticList);
     memoryPostsCache = optimisticList;
+
+    const seq = (userReactionWriteSeq.get(uid) || 0) + 1;
+    userReactionWriteSeq.set(uid, seq);
+    const prevUserQueue = userReactionWriteQueues.get(uid) || Promise.resolve();
+    const reactionWritePromise = prevUserQueue
+      .catch(() => {})
+      .then(async () => {
+        if (!uid || auth.currentUser?.uid !== uid) return;
+        try {
+          await setDoc(
+            doc(db, 'users', uid, 'private', 'postReactions'),
+            {
+              dislikedPostIds: nextDisliked ? arrayUnion(postId) : arrayRemove(postId),
+              ...(nextDisliked ? { likedPostIds: arrayRemove(postId) } : {}),
+              updatedAt: new Date().toISOString()
+            },
+            { merge: true }
+          );
+          if (userReactionWriteSeq.get(uid) === seq) {
+            setUserReactionsDirty(uid, false);
+            memoryReactionSyncedAt.set(uid, Date.now());
+          }
+        } catch (err) {
+          console.warn('Immediate post dislike state write fallback:', err);
+          if (userReactionWriteSeq.get(uid) === seq) {
+            await this.persistUserReactionsToCloud(uid);
+          }
+        }
+      });
+    userReactionWriteQueues.set(uid, reactionWritePromise);
+    reactionWritePromise.finally(() => {
+      if (userReactionWriteQueues.get(uid) === reactionWritePromise) {
+        userReactionWriteQueues.delete(uid);
+      }
+    });
 
     const prevQueue = postReactionWriteQueues.get(postId) || Promise.resolve();
     const nextQueue = prevQueue
@@ -1367,7 +1513,7 @@ export const postService = {
             const data = snap.data();
             const currLikes = Math.max(0, Number(data?.likesCount) || 0);
             const currDislikes = Math.max(0, Number(data?.dislikesCount) || 0);
-            const nextDislikes = Math.max(0, currDislikes + (nextDisliked ? 1 : -1));
+            const nextDislikes = Math.max(0, currDislikes + dislikedDelta);
             const nextLikes = (nextDisliked && wasLiked) ? Math.max(0, currLikes - 1) : currLikes;
             tx.update(postRef, {
               likesCount: nextLikes,
@@ -1386,7 +1532,7 @@ export const postService = {
         }
 
         await Promise.allSettled([
-          this.persistUserReactionsToCloud(uid),
+          reactionWritePromise,
           this.saveCloudReactionCounts(postId, finalLikesCount, finalDislikesCount)
         ]);
       });

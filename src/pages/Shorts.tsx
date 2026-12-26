@@ -2549,7 +2549,7 @@ export const Shorts: React.FC = () => {
 
   const handleShare = () => {
     if (!activeShort) return;
-    const shareUrl = `${window.location.origin}/#/clips/${activeShort.videoId}`;
+    const shareUrl = `${window.location.origin}/clips/${activeShort.videoId}`;
     openShareModal({
       url: shareUrl,
       title: activeShort.title,

@@ -438,16 +438,16 @@ export const HelpPage: React.FC = () => {
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* 1. Community */}
+            {/* 1. Explore */}
             <div 
-              onClick={() => navigate('community')}
+              onClick={() => navigate('explore')}
               className="p-5 bg-white dark:bg-[#181818] border border-slate-200 dark:border-slate-800 rounded-2xl hover:border-[#065fd4] dark:hover:border-[#3ea6ff] transition-all cursor-pointer group shadow-xs"
             >
               <div className="w-10 h-10 rounded-full bg-blue-50 dark:bg-blue-950/60 text-[#065fd4] dark:text-[#3ea6ff] flex items-center justify-center mb-3">
                 <Users className="w-5 h-5" />
               </div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center justify-between">
-                <span>{isHindi ? 'कम्युनिटी से पूछें' : 'Ask the Community'}</span>
+                <span>{isHindi ? 'एक्सप्लोर फ़ीड देखें' : 'Ask on Explore'}</span>
                 <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 transition-transform" />
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">

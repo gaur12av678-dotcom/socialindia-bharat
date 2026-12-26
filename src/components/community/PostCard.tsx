@@ -60,15 +60,25 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
   const { navigate } = useRouter();
   const { t, isHindi } = useTranslation();
 
-  // Reaction states
+  const activeUid = currentUser?.uid || currentUserProfile?.uid || '';
+
+  // Reaction states (hydrated synchronously from local cache to avoid unliked flash on reload)
   const [likesCount, setLikesCount] = useState(Math.max(0, Number(post.likesCount) || 0));
   const [dislikesCount, setDislikesCount] = useState(Math.max(0, Number(post.dislikesCount) || 0));
-  const [isLiked, setIsLiked] = useState(false);
-  const [isDisliked, setIsDisliked] = useState(false);
+  const [isLiked, setIsLiked] = useState(() =>
+    activeUid ? postService.getUserReactions(activeUid).likedPostIds.has(post.postId) : false
+  );
+  const [isDisliked, setIsDisliked] = useState(() =>
+    activeUid ? postService.getUserReactions(activeUid).dislikedPostIds.has(post.postId) : false
+  );
 
   // Poll state
   const [poll, setPoll] = useState(post.poll);
-  const [userVotedOptionId, setUserVotedOptionId] = useState<string | null>(null);
+  const [userVotedOptionId, setUserVotedOptionId] = useState<string | null>(() => {
+    if (!activeUid) return null;
+    const { pollVotes } = postService.getUserReactions(activeUid);
+    return pollVotes[post.postId] || post.poll?.voters?.[activeUid] || null;
+  });
 
   // Comments state
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -101,7 +111,6 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
     return Boolean(post.authorIsVerified || isUserVerified(profile));
   });
 
-  const activeUid = currentUser?.uid || currentUserProfile?.uid || '';
   const currentUsername = (currentUserProfile?.username || '').trim().toLowerCase();
   const postUsername = (post.authorUsername || '').trim().toLowerCase();
   const isAuthor = Boolean(
@@ -202,7 +211,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
     setPoll(post.poll);
   }, [post.postId, post.likesCount, post.dislikesCount, post.commentsCount, post.poll]);
 
-  // Synchronize user reactions & poll votes
+  // Synchronize user reactions & poll votes (waits for authenticated currentUser.uid before reading private cloud doc)
   useEffect(() => {
     const uid = activeUid;
     if (!uid) {
@@ -222,18 +231,33 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
         setUserVotedOptionId(pollVotes[post.postId]);
       } else if (post.poll?.voters && post.poll.voters[uid]) {
         setUserVotedOptionId(post.poll.voters[uid]);
+      } else {
+        setUserVotedOptionId(null);
       }
     };
 
     applyLocalReactions();
-    postService.syncUserReactionsFromCloud(uid).then(() => {
-      applyLocalReactions();
-    }).catch(() => {});
+
+    const handleReactionsChanged = (e: Event) => {
+      const changedUid = (e as CustomEvent)?.detail?.uid as string | undefined;
+      if (!changedUid || changedUid === uid) {
+        applyLocalReactions();
+      }
+    };
+    window.addEventListener('socialindia:post_reactions_changed', handleReactionsChanged);
+
+    // Only hit Firestore private postReactions once Firebase Auth confirms currentUser.uid
+    if (currentUser?.uid && currentUser.uid === uid) {
+      postService.syncUserReactionsFromCloud(currentUser.uid).then(() => {
+        applyLocalReactions();
+      }).catch(() => {});
+    }
 
     return () => {
       cancelled = true;
+      window.removeEventListener('socialindia:post_reactions_changed', handleReactionsChanged);
     };
-  }, [activeUid, post.postId, post.poll]);
+  }, [activeUid, currentUser?.uid, post.postId, post.poll]);
 
   // Load comments when drawer is opened (0ms cached hydration)
   useEffect(() => {
@@ -273,7 +297,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
     }
     setLikesCount(prev => Math.max(0, prev + (!prevLiked ? 1 : -1)));
 
-    void postService.toggleLike(post.postId, currentUser.uid).then(res => {
+    void postService.toggleLike(post.postId, currentUser.uid, !prevLiked).then(res => {
       setIsLiked(res.liked);
       setLikesCount(Math.max(0, res.likesCount));
       setDislikesCount(Math.max(0, res.dislikesCount));
@@ -304,7 +328,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
       setLikesCount(prev => Math.max(0, prev - 1));
     }
 
-    void postService.toggleDislike(post.postId, currentUser.uid).then(res => {
+    void postService.toggleDislike(post.postId, currentUser.uid, !prevDisliked).then(res => {
       setIsDisliked(res.disliked);
       setLikesCount(Math.max(0, res.likesCount));
       setDislikesCount(Math.max(0, res.dislikesCount));
@@ -356,7 +380,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
   };
 
   const handleShare = () => {
-    const shareUrl = `${window.location.origin}/#/@${post.authorUsername}/posts`;
+    const shareUrl = `${window.location.origin}/@${post.authorUsername}/posts`;
     openShareModal({
       url: shareUrl,
       title: `${post.authorDisplayName} on SocialIndia`,

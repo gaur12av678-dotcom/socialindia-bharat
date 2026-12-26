@@ -243,10 +243,13 @@ export const CreatorProfile: React.FC = () => {
     const channelHandle = creator?.username || targetUsername || (currentUserProfile?.username ? currentUserProfile.username : '');
     if (channelHandle) {
       const cleanHandle = channelHandle.startsWith('@') ? channelHandle : `@${channelHandle}`;
-      const newHash = newTab === 'home' ? `#/${cleanHandle}` : `#/${cleanHandle}/${newTab}`;
-      if (window.location.hash !== newHash) {
-        window.location.hash = newHash;
-      }
+      const publicTab = newTab === 'shorts' ? 'clips' : newTab;
+      const targetUrl = newTab === 'home' ? `/${cleanHandle}` : `/${cleanHandle}/${publicTab}`;
+      try {
+        if (window.location.pathname !== targetUrl || window.location.hash) {
+          window.history.replaceState(null, '', targetUrl);
+        }
+      } catch {}
     }
   };
 
@@ -857,7 +860,7 @@ export const CreatorProfile: React.FC = () => {
   const handleShareChannel = () => {
     if (!creator) return;
     const channelUrl = creator.username
-      ? `${window.location.origin}/#/@${creator.username}`
+      ? `${window.location.origin}/@${creator.username}`
       : window.location.href;
     openShareModal({
       url: channelUrl,
@@ -1568,8 +1571,8 @@ export const CreatorProfile: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
                   {channelPlaylists.slice(0, 3).map((pl) => {
                     const plTargetUrl = pl.videoIds && pl.videoIds.length > 0
-                      ? `#/watch/${pl.videoIds[0]}?list=${pl.playlistId}`
-                      : `#/playlist/${pl.playlistId}`;
+                      ? `/watch/${pl.videoIds[0]}?list=${pl.playlistId}`
+                      : `/playlists/${pl.playlistId}`;
                     return (
                       <a
                         key={pl.playlistId}
@@ -1882,8 +1885,8 @@ export const CreatorProfile: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {channelPlaylists.map((pl) => {
                   const plTargetUrl = pl.videoIds && pl.videoIds.length > 0
-                    ? `#/watch/${pl.videoIds[0]}?list=${pl.playlistId}`
-                    : `#/playlist/${pl.playlistId}`;
+                    ? `/watch/${pl.videoIds[0]}?list=${pl.playlistId}`
+                    : `/playlists/${pl.playlistId}`;
                   return (
                     <a
                       key={pl.playlistId}

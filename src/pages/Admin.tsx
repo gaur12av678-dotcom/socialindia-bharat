@@ -5210,7 +5210,7 @@ export const AdminPanel: React.FC = () => {
                               {asset.isExternal ? '0 MB CDN' : `${asset.isExactVideoSize ? '' : '~'}${formatStorageBytes(asset.totalBytes)}`}
                             </span>
                             <a
-                              href={`/#/watch/${vid.videoId}`}
+                              href={`/watch/${vid.videoId}`}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"

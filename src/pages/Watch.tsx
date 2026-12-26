@@ -1942,7 +1942,7 @@ export const Watch: React.FC = () => {
 
   const handleShare = () => {
     if (!video) return;
-    const shareUrl = `${window.location.origin}/#/watch/${video.videoId}`;
+    const shareUrl = `${window.location.origin}/watch/${video.videoId}`;
     const currentProgress = Math.max(0, Math.floor(lastSavedProgressRef.current || 0));
     openShareModal({
       url: shareUrl,
@@ -3581,8 +3581,8 @@ export const Watch: React.FC = () => {
             )
           ) : (
             displayedSidebarVideos.map((v) => {
-              const relWatchUrl = `#/watch/${v.videoId}`;
-              const relCreatorUrl = v.creatorUsername ? `#/@${v.creatorUsername}` : `#/creator/${v.creatorId}`;
+              const relWatchUrl = `/watch/${v.videoId}`;
+              const relCreatorUrl = v.creatorUsername ? `/@${v.creatorUsername}` : `/@${v.creatorId}`;
               const cachedRelCreator = v.creatorId ? userService.getCachedUserProfile(v.creatorId) : null;
               const isRelVerified = cachedRelCreator ? isUserVerified(cachedRelCreator) : false;
               return (
@@ -3797,7 +3797,7 @@ export const Watch: React.FC = () => {
                     label: t('action_share', 'Share'),
                     icon: <Share2 className="w-4 h-4" />,
                     onClick: () => {
-                      const shareUrl = `${window.location.origin}/#/watch/${activeRelatedVideo.videoId}`;
+                      const shareUrl = `${window.location.origin}/watch/${activeRelatedVideo.videoId}`;
                       openShareModal({
                         url: shareUrl,
                         title: activeRelatedVideo.title,

@@ -82,7 +82,7 @@ const sharedNavHtml = `
       <a href="/" style="color:#0f172a;text-decoration:none;">Home</a>
       <a href="/trending" style="color:#0f172a;text-decoration:none;">Trending</a>
       <a href="/clips" style="color:#0f172a;text-decoration:none;">Clips</a>
-      <a href="/community" style="color:#0f172a;text-decoration:none;">Community</a>
+      <a href="/explore" style="color:#0f172a;text-decoration:none;">Community</a>
       <a href="/about" style="color:#0f172a;text-decoration:none;">About</a>
       <a href="/faq" style="color:#0f172a;text-decoration:none;">FAQ</a>
       <a href="/downloads" style="color:#0f172a;text-decoration:none;">Downloads</a>
@@ -99,7 +99,7 @@ const sharedFooterHtml = `
           <a href="/" style="color:#2563eb;text-decoration:none;">Home</a>
           <a href="/trending" style="color:#2563eb;text-decoration:none;">Trending Videos</a>
           <a href="/clips" style="color:#2563eb;text-decoration:none;">Clips &amp; Shorts</a>
-          <a href="/community" style="color:#2563eb;text-decoration:none;">Community</a>
+          <a href="/explore" style="color:#2563eb;text-decoration:none;">Community</a>
           <a href="/search" style="color:#2563eb;text-decoration:none;">Search</a>
           <a href="/studio" style="color:#2563eb;text-decoration:none;">Creator Studio</a>
         </div>
@@ -176,7 +176,7 @@ const pages = [
       <h2>What You Can Do on SocialIndia</h2>
       <ul>
         <li>Watch long-form videos and explore vertical <a href="/clips">SocialIndia Clips</a> in high definition.</li>
-        <li>Share photos, updates, and polls in the <a href="/community">Community Feed</a>.</li>
+        <li>Share photos, updates, and polls in the <a href="/explore">Community Feed</a>.</li>
         <li>Build your channel and track earnings in <a href="/studio">Creator Studio</a>.</li>
         <li>Install the official Android APK or Progressive Web App from the <a href="/downloads">Downloads</a> page.</li>
       </ul>
@@ -186,19 +186,19 @@ const pages = [
     `
   },
   {
-    path: 'community',
-    title: 'Community Posts, Photos & Polls – SocialIndia',
-    description: 'Share photos, updates, and polls in the SocialIndia community. Follow creators, join discussions, and connect with people across India.',
+    path: 'explore',
+    title: 'Explore – Posts, Photos & Polls – SocialIndia',
+    description: 'Explore photos, updates, videos, and polls on SocialIndia. Follow creators, join discussions, and connect with people across India.',
     schema: {
       '@type': 'CollectionPage',
-      'name': 'SocialIndia Community Feed',
-      'url': `${SITE_URL}/community`,
-      'description': 'Share photos, posts, creator updates, and interactive discussions on SocialIndia.'
+      'name': 'SocialIndia Explore Feed',
+      'url': `${SITE_URL}/explore`,
+      'description': 'Explore photos, posts, creator updates, and interactive discussions on SocialIndia.'
     },
-    heading: 'SocialIndia Community Posts, Photos & Discussions',
+    heading: 'Explore SocialIndia Posts, Photos & Discussions',
     content: `
-      <p>Connect with creators, educators, artists, and communities across India. Share photos, status updates, video previews, and interactive polls in the SocialIndia Community Feed.</p>
-      <h2>What Happens in the SocialIndia Community Feed</h2>
+      <p>Connect with creators, educators, artists, and communities across India. Explore photos, status updates, video previews, and interactive polls on SocialIndia.</p>
+      <h2>What Happens on SocialIndia Explore</h2>
       <ul>
         <li><strong>Creator Announcements:</strong> Get early previews of upcoming videos, live broadcasts, and behind-the-scenes photos directly from channels you follow.</li>
         <li><strong>Interactive Polls &amp; Discussions:</strong> Vote on community polls, share feedback in comment threads, and connect with viewers who share your interests.</li>
@@ -373,7 +373,7 @@ const pages = [
       <ul>
         <li><strong>Offline Video &amp; Clips Vault:</strong> Save videos locally on your device so you can watch them smoothly in the full video and Clips player while traveling or on low connectivity.</li>
         <li><strong>Fast Native-Like Experience:</strong> Instant launch from your home screen with push-ready notifications, dark/light themes, and Hindi &amp; English interface support.</li>
-        <li><strong>Create &amp; Chat on the Go:</strong> Upload Clips, post in the <a href="/community">Community Feed</a>, and message creators or friends directly from mobile.</li>
+        <li><strong>Create &amp; Chat on the Go:</strong> Upload Clips, post in the <a href="/explore">Community Feed</a>, and message creators or friends directly from mobile.</li>
       </ul>
       <p>Need help installing or managing offline downloads? Visit our <a href="/help">Help Center</a>, read our <a href="/faq">FAQ</a>, or explore <a href="/trending">Trending Videos</a>.</p>
     `
@@ -484,7 +484,7 @@ const pages = [
       <ul>
         <li>Browse <a href="/trending">Trending Videos</a> across India.</li>
         <li>Explore quick vertical clips in <a href="/clips">SocialIndia Clips</a>.</li>
-        <li>Share photos, polls, and discussions in <a href="/community">Community</a>.</li>
+        <li>Share photos, polls, and discussions in <a href="/explore">Community</a>.</li>
       </ul>
       ${featuredVideosHtml ? `<h2>Featured Videos</h2><ul>${featuredVideosHtml}</ul>` : ''}
     `
@@ -681,8 +681,8 @@ const homepageHtml = applyMetaAndRoot(templateHtml, {
   pageUrl: `${SITE_URL}/`,
   heading: HOME_TITLE,
   content: `
-    <p><strong>SocialIndia</strong> is India’s own social media platform. Watch videos, explore <a href="/clips">Clips</a>, discover creators, share photos and videos in the <a href="/community">Community</a>, and connect and chat with people across Bharat.</p>
-    <p>Explore <a href="/trending">trending videos</a>, swipe through <a href="/clips">SocialIndia Clips</a>, join <a href="/community">community posts and polls</a>, or download the <a href="/downloads">SocialIndia mobile app</a>.</p>
+    <p><strong>SocialIndia</strong> is India’s own social media platform. Watch videos, explore <a href="/clips">Clips</a>, discover creators, share photos and videos in the <a href="/explore">Community</a>, and connect and chat with people across Bharat.</p>
+    <p>Explore <a href="/trending">trending videos</a>, swipe through <a href="/clips">SocialIndia Clips</a>, join <a href="/explore">community posts and polls</a>, or download the <a href="/downloads">SocialIndia mobile app</a>.</p>
     ${featuredVideosHtml ? `<h2>Trending &amp; Featured Videos on SocialIndia</h2><ul>${featuredVideosHtml}</ul>` : ''}
   `
 });

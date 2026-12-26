@@ -38,22 +38,22 @@ export const ROUTE_SEO_META: Record<string, RouteSeoMeta> = {
     canonicalPath: 'clips',
   },
   community: {
-    title: 'Community Posts, Photos & Polls – SocialIndia',
+    title: 'Explore – Posts, Photos & Polls – SocialIndia',
     description:
-      'Share photos, updates, and polls in the SocialIndia community. Follow creators, join discussions, and connect with people across India.',
-    canonicalPath: 'community',
+      'Explore photos, videos, updates, and polls on SocialIndia. Follow creators, join discussions, and connect with people across India.',
+    canonicalPath: 'explore',
   },
   explore: {
-    title: 'Community Posts, Photos & Polls – SocialIndia',
+    title: 'Explore – Posts, Photos & Polls – SocialIndia',
     description:
-      'Share photos, updates, and polls in the SocialIndia community. Follow creators, join discussions, and connect with people across India.',
-    canonicalPath: 'community',
+      'Explore photos, videos, updates, and polls on SocialIndia. Follow creators, join discussions, and connect with people across India.',
+    canonicalPath: 'explore',
   },
   posts: {
-    title: 'Community Posts, Photos & Polls – SocialIndia',
+    title: 'Explore – Posts, Photos & Polls – SocialIndia',
     description:
-      'Share photos, updates, and polls in the SocialIndia community. Follow creators, join discussions, and connect with people across India.',
-    canonicalPath: 'community',
+      'Explore photos, videos, updates, and polls on SocialIndia. Follow creators, join discussions, and connect with people across India.',
+    canonicalPath: 'explore',
   },
   search: {
     title: 'Search Videos, Clips & Creators – SocialIndia',

@@ -196,7 +196,7 @@ export const LikedVideos: React.FC = () => {
       ) : (
         <div className="space-y-3">
           {likedVideos.map((video, index) => {
-            const watchUrl = video.isShort ? `#/clips/${video.videoId}` : `#/watch/${video.videoId}`;
+            const watchUrl = video.isShort ? `/clips/${video.videoId}` : `/watch/${video.videoId}`;
             return (
             <div
               key={video.videoId}

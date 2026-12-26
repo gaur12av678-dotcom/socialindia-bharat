@@ -67,7 +67,7 @@ export class ErrorBoundary extends Component<Props, State> {
       window.history.pushState(null, '', '/downloads');
       window.dispatchEvent(new Event('socialindia:routechange'));
     } catch {
-      window.location.hash = '#/downloads';
+      window.location.assign('/downloads');
     }
     this.setState({ hasError: false, error: null });
   };

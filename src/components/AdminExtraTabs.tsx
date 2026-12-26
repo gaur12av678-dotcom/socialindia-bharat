@@ -351,7 +351,7 @@ export const AdminExtraTabs: React.FC<ExtraTabsProps> = ({
                           headline: 'Promote your business across India on SocialIndia',
                           description: '',
                           ctaText: 'Advertise Now',
-                          ctaUrl: '#/contact',
+                          ctaUrl: '/contact',
                           mediaUrl: '',
                           mediaType: 'video',
                         }),
@@ -458,7 +458,7 @@ export const AdminExtraTabs: React.FC<ExtraTabsProps> = ({
                 <span>CTA Destination URL</span>
                 <input
                   type="text"
-                  placeholder="https://... or #/contact"
+                  placeholder="https://... or /contact"
                   value={videoAdsConfig.platformFallbackSponsor?.ctaUrl || ''}
                   onChange={(e) =>
                     setVideoAdsConfig(prev => ({

@@ -221,7 +221,7 @@ export const SavedVideos: React.FC = () => {
       ) : (
         <div className="space-y-4">
           {savedVideos.map((item) => {
-            const watchUrl = `#/watch/${item.videoId}`;
+            const watchUrl = `/watch/${item.videoId}`;
             return (
               <div
                 key={item.videoId}

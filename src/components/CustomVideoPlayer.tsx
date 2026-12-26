@@ -1207,8 +1207,8 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
   const handleCopyLink = () => {
     const shareUrl = video.isShort
-      ? `${window.location.origin}/#/clips/${video.videoId}`
-      : window.location.href;
+      ? `${window.location.origin}/clips/${video.videoId}`
+      : `${window.location.origin}/watch/${video.videoId}`;
     void safeCopyToClipboard(shareUrl);
     setLinkCopied(true);
     setTimeout(() => setLinkCopied(false), 2200);

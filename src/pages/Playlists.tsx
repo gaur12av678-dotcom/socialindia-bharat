@@ -431,7 +431,7 @@ export const PlaylistsPage: React.FC = () => {
 
   // Share playlist link
   const handleSharePlaylist = (playlist: Playlist) => {
-    const url = `${window.location.origin}/#/playlists/${playlist.playlistId}`;
+    const url = `${window.location.origin}/playlists/${playlist.playlistId}`;
     openShareModal({
       url,
       title: playlist.title,
@@ -815,7 +815,7 @@ export const PlaylistsPage: React.FC = () => {
               ) : (
                 <div className="space-y-1.5">
                   {displayedVideos.map((vid, idx) => {
-                    const vidWatchUrl = `#/watch/${vid.videoId}?list=${selectedPlaylist.playlistId}`;
+                    const vidWatchUrl = `/watch/${vid.videoId}?list=${selectedPlaylist.playlistId}`;
                     return (
                       <div
                         key={vid.videoId}

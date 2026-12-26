@@ -10,13 +10,13 @@ export const AboutPage: React.FC = () => {
 
   const footerSections = isHindi
     ? [
-        { title: 'प्लेटफ़ॉर्म', links: [['होम', 'home'], ['ट्रेंडिंग', 'trending'], ['क्लिप्स', 'shorts'], ['कम्युनिटी', 'community'], ['डाउनलोड्स', 'downloads']] },
+        { title: 'प्लेटफ़ॉर्म', links: [['होम', 'home'], ['ट्रेंडिंग', 'trending'], ['क्लिप्स', 'shorts'], ['एक्सप्लोर', 'explore'], ['डाउनलोड्स', 'downloads']] },
         { title: 'सहायता', links: [['संपर्क करें', 'contact'], ['सामान्य प्रश्न', 'faq'], ['शिकायत निवारण', 'grievance'], ['मदद', 'help']] },
         { title: 'कंपनी', links: [['हमारे बारे में', 'about']] },
         { title: 'कानूनी व समुदाय', links: [['गोपनीयता नीति', 'privacy'], ['उपयोग की शर्तें', 'terms'], ['कम्युनिटी दिशानिर्देश', 'guidelines']] },
       ]
     : [
-        { title: 'Platform', links: [['Home', 'home'], ['Trending', 'trending'], ['Clips', 'shorts'], ['Community', 'community'], ['Downloads', 'downloads']] },
+        { title: 'Platform', links: [['Home', 'home'], ['Trending', 'trending'], ['Clips', 'shorts'], ['Explore', 'explore'], ['Downloads', 'downloads']] },
         { title: 'Support', links: [['Contact', 'contact'], ['FAQ', 'faq'], ['Grievance Redressal', 'grievance'], ['Help', 'help']] },
         { title: 'Company', links: [['About', 'about']] },
         { title: 'Legal & Community', links: [['Privacy Policy', 'privacy'], ['Terms of Use', 'terms'], ['Community Guidelines', 'guidelines']] },

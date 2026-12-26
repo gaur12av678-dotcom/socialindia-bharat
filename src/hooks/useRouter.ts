@@ -43,7 +43,12 @@ export function parseHash(hash: string): Route {
     path = 'shorts';
   }
 
-  // Handle YouTube-style @handle and channel routes: /@handle, /@handle/shorts, /@handle/about, etc.
+  // Normalize legacy /community and /posts URLs to /explore
+  if (path === 'community' || path === 'posts') {
+    path = 'explore';
+  }
+
+  // Handle YouTube-style @handle and channel routes: /@handle, /@handle/clips, /@handle/about, etc.
   if (path.startsWith('@')) {
     param = path.substring(1);
     subTab = parts[1] || searchParams.tab || undefined;
@@ -63,7 +68,7 @@ export function parseHash(hash: string): Route {
     }
   }
 
-  // Handle /shorts?v=VIDEO_ID or /shorts/VIDEO_ID
+  // Handle /clips?v=VIDEO_ID or /clips/VIDEO_ID (plus legacy /shorts)
   if (path === 'shorts') {
     if (!param && searchParams.v) {
       param = searchParams.v;
@@ -81,9 +86,16 @@ export function buildRoutePath(
   searchParams?: Record<string, string>
 ): string {
   const rawPath = (path || 'home').replace(/^\/+/, '');
-  const cleanPath = rawPath === 'shorts' ? 'clips' : rawPath;
+  let cleanPath = rawPath;
+  if (rawPath === 'shorts') cleanPath = 'clips';
+  else if (rawPath === 'community' || rawPath === 'posts') cleanPath = 'explore';
+  else if (rawPath === 'playlist') cleanPath = 'playlists';
+
   let pathname = cleanPath === 'home' ? '/' : `/${cleanPath}`;
-  if (param && cleanPath !== 'home') {
+  if (cleanPath === 'creator' && param) {
+    const cleanHandle = param.replace(/^@/, '');
+    pathname = `/@${encodeURIComponent(cleanHandle)}`;
+  } else if (param && cleanPath !== 'home') {
     pathname += `/${encodeURIComponent(param)}`;
   }
   if (searchParams) {
@@ -95,13 +107,58 @@ export function buildRoutePath(
   return pathname;
 }
 
+function getCanonicalUrlForLocation(): string | null {
+  if (typeof window === 'undefined') return null;
+  const rawHash = window.location.hash || '';
+  const hasLegacyHash = rawHash.startsWith('#/') || rawHash === '#';
+  const currentPathname = window.location.pathname || '/';
+  const needsAliasUpgrade =
+    currentPathname === '/community' ||
+    currentPathname.startsWith('/community/') ||
+    currentPathname === '/posts' ||
+    currentPathname.startsWith('/posts/') ||
+    currentPathname === '/shorts' ||
+    currentPathname.startsWith('/shorts/') ||
+    currentPathname.startsWith('/playlist/');
+
+  if (!hasLegacyHash && !needsAliasUpgrade) return null;
+
+  const parsed = parseHash(rawHash);
+  const subTabSuffix =
+    parsed.path === 'creator' && parsed.param && parsed.subTab
+      ? `/${parsed.subTab === 'shorts' ? 'clips' : parsed.subTab === 'community' ? 'posts' : parsed.subTab}`
+      : '';
+  const queryParams = parsed.searchParams && Object.keys(parsed.searchParams).length > 0
+    ? parsed.searchParams
+    : undefined;
+  const basePath = buildRoutePath(parsed.path, parsed.param, subTabSuffix ? undefined : queryParams);
+  if (subTabSuffix) {
+    const qs = queryParams ? new URLSearchParams(queryParams).toString() : '';
+    return `${basePath}${subTabSuffix}${qs ? `?${qs}` : ''}`;
+  }
+  return basePath;
+}
+
 const ROUTE_CHANGE_EVENT = 'socialindia:routechange';
 
 export function useRouter() {
   const [currentRoute, setCurrentRoute] = useState<Route>(() => parseHash(window.location.hash));
 
   useEffect(() => {
+    const upgradeLegacyUrl = () => {
+      const upgraded = getCanonicalUrlForLocation();
+      if (!upgraded) return;
+      try {
+        if (window.location.pathname + window.location.search !== upgraded || window.location.hash) {
+          window.history.replaceState(null, '', upgraded);
+        }
+      } catch {}
+    };
+
+    upgradeLegacyUrl();
+
     const handleRouteChange = () => {
+      upgradeLegacyUrl();
       stopAllMediaPlayback();
       setCurrentRoute(parseHash(window.location.hash));
     };
@@ -125,14 +182,7 @@ export function useRouter() {
       }
       window.dispatchEvent(new Event(ROUTE_CHANGE_EVENT));
     } catch {
-      const routePath = path === 'shorts' ? 'clips' : path;
-      let newHash = `#/${routePath}`;
-      if (param) newHash += `/${param}`;
-      if (searchParams) {
-        const query = new URLSearchParams(searchParams).toString();
-        if (query) newHash += `?${query}`;
-      }
-      window.location.hash = newHash;
+      window.location.assign(targetUrl);
     }
   };
 
