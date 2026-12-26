@@ -99,6 +99,48 @@ declare global {
 
 const isDocumentBackgrounded = (): boolean => shouldPauseMediaInBackground();
 
+const PLAYER_VOLUME_STORAGE_KEY = 'socialindia_player_volume';
+const PLAYER_MUTED_STORAGE_KEY = 'socialindia_player_muted';
+const PLAYER_VOLUME_EVENT = 'socialindia:player-volume-change';
+
+const clampPlayerVolume = (val: unknown): number => {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 1;
+  return Math.max(0, Math.min(1, num));
+};
+
+const readSavedPlayerVolume = (): number => {
+  try {
+    const raw = localStorage.getItem(PLAYER_VOLUME_STORAGE_KEY);
+    if (raw === null) return 1;
+    return clampPlayerVolume(raw);
+  } catch {
+    return 1;
+  }
+};
+
+const readSavedPlayerMuted = (): boolean => {
+  try {
+    if (readSavedPlayerVolume() === 0) return true;
+    return localStorage.getItem(PLAYER_MUTED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+};
+
+const savePlayerVolumeState = (volume: number, muted: boolean) => {
+  const clamped = clampPlayerVolume(volume);
+  try {
+    localStorage.setItem(PLAYER_VOLUME_STORAGE_KEY, String(clamped));
+    localStorage.setItem(PLAYER_MUTED_STORAGE_KEY, String(muted));
+    window.dispatchEvent(
+      new CustomEvent(PLAYER_VOLUME_EVENT, {
+        detail: { volume: clamped, muted },
+      })
+    );
+  } catch {}
+};
+
 const teardownMediaElement = (el: HTMLMediaElement | null, unloadSrc: boolean) => {
   if (!el) return;
   try {
@@ -168,7 +210,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     videoRef.current = el;
     if (!el) return;
     const muted = isMutedRef.current;
-    const vol = muted ? 0 : Math.max(0.05, volumeRef.current || 1);
+    const vol = muted ? 0 : clampPlayerVolume(volumeRef.current);
     el.muted = muted;
     el.defaultMuted = muted;
     el.volume = vol;
@@ -358,10 +400,10 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const [isCreatorVerified, setIsCreatorVerified] = useState(() =>
     isUserVerified(userService.getCachedUserProfile(video.creatorId))
   );
-  const [isMuted, setIsMuted] = useState(false);
-  const [volume, setVolume] = useState(1);
-  const isMutedRef = useRef(false);
-  const volumeRef = useRef(1);
+  const [isMuted, setIsMuted] = useState<boolean>(() => readSavedPlayerMuted());
+  const [volume, setVolume] = useState<number>(() => readSavedPlayerVolume());
+  const isMutedRef = useRef<boolean>(readSavedPlayerMuted());
+  const volumeRef = useRef<number>(readSavedPlayerVolume());
   isMutedRef.current = isMuted;
   volumeRef.current = volume;
   const ytAutoplayWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -458,6 +500,13 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     clearBufferingTimer();
     setUseFallbackSource(false);
     setAutoMutedByPolicy(false);
+    // Restore user's persisted volume/mute so an autoplay-policy mute on the previous video never carries over
+    const savedVol = readSavedPlayerVolume();
+    const savedMuted = readSavedPlayerMuted();
+    volumeRef.current = savedVol;
+    isMutedRef.current = savedMuted;
+    setVolume(savedVol);
+    setIsMuted(savedMuted);
     setForceRawPlayback(false);
     setMediaError(null);
     setActivePartIndex(0);
@@ -849,7 +898,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         player.mute?.();
       } else {
         player.unMute?.();
-        player.setVolume?.(Math.round(Math.max(0.05, volumeRef.current || 1) * 100));
+        player.setVolume?.(Math.round(clampPlayerVolume(volumeRef.current) * 100));
       }
       player.playVideo?.();
     } catch (_) {}
@@ -932,7 +981,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     claimMediaPlaybackSession(playbackOwnerTokenRef.current, { video: vid });
 
     const muted = isMutedRef.current;
-    const vol = muted ? 0 : Math.max(0.05, volumeRef.current || 1);
+    const vol = muted ? 0 : clampPlayerVolume(volumeRef.current);
     vid.muted = muted;
     vid.defaultMuted = muted;
     vid.volume = vol;
@@ -1183,11 +1232,47 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       const detail = (e as CustomEvent<{ enabled?: boolean }>).detail;
       if (typeof detail?.enabled === 'boolean') setIsCaptionsOn(detail.enabled);
     };
+    const onVolumeChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ volume?: number; muted?: boolean }>).detail;
+      if (typeof detail?.volume === 'number' && typeof detail?.muted === 'boolean') {
+        const nextVol = clampPlayerVolume(detail.volume);
+        volumeRef.current = nextVol;
+        isMutedRef.current = detail.muted;
+        setVolume(nextVol);
+        setIsMuted(detail.muted);
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PLAYER_VOLUME_STORAGE_KEY || e.key === PLAYER_MUTED_STORAGE_KEY) {
+        const nextVol = readSavedPlayerVolume();
+        const nextMuted = readSavedPlayerMuted();
+        volumeRef.current = nextVol;
+        isMutedRef.current = nextMuted;
+        setVolume(nextVol);
+        setIsMuted(nextMuted);
+        if (videoRef.current) {
+          videoRef.current.muted = nextMuted;
+          videoRef.current.defaultMuted = nextMuted;
+          videoRef.current.volume = nextMuted ? 0 : nextVol;
+        }
+        if (ytPlayerRef.current?.setVolume) {
+          if (nextMuted) ytPlayerRef.current.mute?.();
+          else {
+            ytPlayerRef.current.unMute?.();
+            ytPlayerRef.current.setVolume(Math.round(nextVol * 100));
+          }
+        }
+      }
+    };
     window.addEventListener('socialindia:autoplay-change', onAutoplayChange);
     window.addEventListener('socialindia:captions-change', onCaptionsChange);
+    window.addEventListener(PLAYER_VOLUME_EVENT, onVolumeChange);
+    window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener('socialindia:autoplay-change', onAutoplayChange);
       window.removeEventListener('socialindia:captions-change', onCaptionsChange);
+      window.removeEventListener(PLAYER_VOLUME_EVENT, onVolumeChange);
+      window.removeEventListener('storage', onStorage);
     };
   }, []);
 
@@ -1668,6 +1753,16 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
               } catch (_) {}
             }
 
+            // Always apply persisted user volume/mute immediately when YouTube player initializes
+            try {
+              if (isMutedRef.current) {
+                event.target.mute?.();
+              } else {
+                event.target.unMute?.();
+                event.target.setVolume?.(Math.round(clampPlayerVolume(volumeRef.current) * 100));
+              }
+            } catch (_) {}
+
             if (isDocumentBackgrounded() || isUserPausedRef.current || activeAdRef.current || preRollPendingRef.current) {
               try {
                 event.target.pauseVideo();
@@ -1698,6 +1793,13 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                 } catch (_) {}
                 return;
               }
+              try {
+                if (isMutedRef.current) {
+                  event.target.mute?.();
+                } else {
+                  event.target.setVolume?.(Math.round(clampPlayerVolume(volumeRef.current) * 100));
+                }
+              } catch (_) {}
               claimMediaPlaybackSession(playbackOwnerTokenRef.current, { ytHost: ytHostRef.current });
               hasStartedInitialAutoplayRef.current = true;
               clearBufferingTimer();
@@ -1923,7 +2025,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
             ytPlayerRef.current.mute?.();
           } else {
             ytPlayerRef.current.unMute?.();
-            ytPlayerRef.current.setVolume?.(Math.round(Math.max(0.05, volumeRef.current || 1) * 100));
+            ytPlayerRef.current.setVolume?.(Math.round(clampPlayerVolume(volumeRef.current) * 100));
           }
           ytPlayerRef.current.playVideo();
         } catch (_) {}
@@ -1952,7 +2054,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
   const toggleMute = () => {
     const nextMuted = !isMuted;
-    const restoredVol = !nextMuted && volume === 0 ? 1 : volume;
+    const restoredVol = !nextMuted && volume === 0 ? 1 : clampPlayerVolume(volume);
     if (!nextMuted && volume === 0) {
       volumeRef.current = 1;
       setVolume(1);
@@ -1962,39 +2064,42 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     if (!nextMuted) {
       setAutoMutedByPolicy(false);
     }
+    savePlayerVolumeState(restoredVol, nextMuted);
 
     if (parsedMedia.type === 'youtube' && ytPlayerRef.current) {
       if (nextMuted) {
         ytPlayerRef.current.mute();
       } else {
         ytPlayerRef.current.unMute();
-        ytPlayerRef.current.setVolume(restoredVol * 100);
+        ytPlayerRef.current.setVolume(Math.round(restoredVol * 100));
       }
     } else if (videoRef.current) {
       videoRef.current.muted = nextMuted;
       videoRef.current.defaultMuted = nextMuted;
       if (!nextMuted) {
-        videoRef.current.volume = Math.max(0.05, restoredVol);
+        videoRef.current.volume = restoredVol;
       }
     }
   };
 
   const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const newVol = parseFloat(e.target.value);
+    const newVol = clampPlayerVolume(parseFloat(e.target.value));
+    const nextMuted = newVol === 0;
     volumeRef.current = newVol;
-    isMutedRef.current = newVol === 0;
+    isMutedRef.current = nextMuted;
     setVolume(newVol);
-    setIsMuted(newVol === 0);
+    setIsMuted(nextMuted);
     if (newVol > 0) setAutoMutedByPolicy(false);
+    savePlayerVolumeState(newVol, nextMuted);
 
     if (parsedMedia.type === 'youtube' && ytPlayerRef.current) {
-      ytPlayerRef.current.setVolume(newVol * 100);
-      if (newVol === 0) ytPlayerRef.current.mute();
+      ytPlayerRef.current.setVolume(Math.round(newVol * 100));
+      if (nextMuted) ytPlayerRef.current.mute();
       else ytPlayerRef.current.unMute();
     } else if (videoRef.current) {
       videoRef.current.volume = newVol;
-      videoRef.current.muted = newVol === 0;
-      videoRef.current.defaultMuted = newVol === 0;
+      videoRef.current.muted = nextMuted;
+      videoRef.current.defaultMuted = nextMuted;
     }
   };
 
@@ -2215,17 +2320,19 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           e.preventDefault();
           setVolume((prev) => {
             const next = Math.min(1, Math.round((prev + 0.1) * 10) / 10);
+            const nextMuted = next === 0;
             volumeRef.current = next;
-            isMutedRef.current = next === 0;
-            setIsMuted(next === 0);
+            isMutedRef.current = nextMuted;
+            setIsMuted(nextMuted);
             if (next > 0) setAutoMutedByPolicy(false);
+            savePlayerVolumeState(next, nextMuted);
             if (videoRef.current) {
               videoRef.current.volume = next;
-              videoRef.current.muted = next === 0;
-              videoRef.current.defaultMuted = next === 0;
+              videoRef.current.muted = nextMuted;
+              videoRef.current.defaultMuted = nextMuted;
             }
             if (ytPlayerRef.current?.setVolume) {
-              ytPlayerRef.current.setVolume(next * 100);
+              ytPlayerRef.current.setVolume(Math.round(next * 100));
               if (next > 0) ytPlayerRef.current.unMute?.();
             }
             return next;
@@ -2235,17 +2342,21 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
           e.preventDefault();
           setVolume((prev) => {
             const next = Math.max(0, Math.round((prev - 0.1) * 10) / 10);
+            const nextMuted = next === 0;
             volumeRef.current = next;
-            isMutedRef.current = next === 0;
-            setIsMuted(next === 0);
+            isMutedRef.current = nextMuted;
+            setIsMuted(nextMuted);
+            if (next > 0) setAutoMutedByPolicy(false);
+            savePlayerVolumeState(next, nextMuted);
             if (videoRef.current) {
               videoRef.current.volume = next;
-              videoRef.current.muted = next === 0;
-              videoRef.current.defaultMuted = next === 0;
+              videoRef.current.muted = nextMuted;
+              videoRef.current.defaultMuted = nextMuted;
             }
             if (ytPlayerRef.current?.setVolume) {
-              ytPlayerRef.current.setVolume(next * 100);
-              if (next === 0) ytPlayerRef.current.mute?.();
+              ytPlayerRef.current.setVolume(Math.round(next * 100));
+              if (nextMuted) ytPlayerRef.current.mute?.();
+              else ytPlayerRef.current.unMute?.();
             }
             return next;
           });
