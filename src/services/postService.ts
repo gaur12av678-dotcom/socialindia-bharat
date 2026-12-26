@@ -21,74 +21,55 @@ import { db, storage, handleFirestoreError, OperationType } from '../firebase';
 import { getCloudinaryConfigAsync, videoService } from './videoService';
 import { CommunityPost, PostComment, PostPoll } from '../types';
 
-// Curated default community posts so community feed & channel posts tabs are vibrant from day one
-export const DEFAULT_COMMUNITY_POSTS: CommunityPost[] = [
-  {
-    postId: 'post_nature_1',
-    authorId: 'c_nature_india',
-    authorDisplayName: 'Nature Explorer',
-    authorUsername: 'nature_india',
-    authorPhotoURL: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?w=200&auto=format&fit=crop&q=80',
-    authorRole: 'creator',
-    content: 'हिमालय की वादियों में आज की सुबह! 🏔️ हम अपने नए 4K वाइल्डलाइफ डॉक्यूमेंट्री के आखिरी चरण पर काम कर रहे हैं। क्या आप इस शुक्रवार का प्रीमियर देखने के लिए तैयार हैं? अपनी राय कमेंट्स में बताएं! 📸',
-    postType: 'image',
-    images: [
-      'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=1200&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1518770660439-4636190af475?w=1200&auto=format&fit=crop&q=80'
-    ],
-    likesCount: 1420,
-    dislikesCount: 12,
-    commentsCount: 89,
-    sharesCount: 154,
-    createdAt: new Date(Date.now() - 3600000 * 5).toISOString(),
-    updatedAt: new Date(Date.now() - 3600000 * 5).toISOString()
-  },
-  {
-    postId: 'post_techguru_poll',
-    authorId: 'c_techguru',
-    authorDisplayName: 'Tech Guru India',
-    authorUsername: 'techguru',
-    authorPhotoURL: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&auto=format&fit=crop&q=80',
-    authorRole: 'creator',
-    content: 'सुपर पोल टाइम! 📊 आपमें से कितने लोग 5G स्मार्टफोन पर पूरी तरह स्विच कर चुके हैं और सबसे बेहतरीन वैल्यू-फॉर-मनी 5G नेटवर्क किसे मानते हैं?',
-    postType: 'poll',
-    poll: {
-      options: [
-        { id: 'opt_1', text: 'Jio True 5G (अनलिमिटेड डेटा)', votesCount: 540 },
-        { id: 'opt_2', text: 'Airtel 5G Plus (हाई स्पीड & कवरेज)', votesCount: 382 },
-        { id: 'opt_3', text: 'Vi 5G (इंतज़ार कर रहा हूँ)', votesCount: 84 },
-        { id: 'opt_4', text: 'अभी भी 4G चला रहा हूँ', votesCount: 114 }
-      ],
-      totalVotes: 1120,
-      voters: {}
-    },
-    likesCount: 890,
-    dislikesCount: 5,
-    commentsCount: 67,
-    sharesCount: 92,
-    createdAt: new Date(Date.now() - 3600000 * 18).toISOString(),
-    updatedAt: new Date(Date.now() - 3600000 * 18).toISOString()
-  },
-  {
-    postId: 'post_gaurav_saini_update',
-    authorId: 'c_gaurav_saini',
-    authorDisplayName: 'Gaurav Saini',
-    authorUsername: 'gaurav_saini',
-    authorPhotoURL: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80',
-    authorRole: 'creator',
-    content: 'Big announcement family! ❤️ सोशलइंडिया पर 10,000 फ़ॉलोअर्स पूरे होने की ख़ुशी में इस रविवार को एक खास लाइव Q&A स्ट्रीम करेंगे। अपने सवाल #AskGaurav के साथ नीचे लिखें!',
-    postType: 'text',
-    likesCount: 654,
-    dislikesCount: 2,
-    commentsCount: 43,
-    sharesCount: 38,
-    createdAt: new Date(Date.now() - 3600000 * 28).toISOString(),
-    updatedAt: new Date(Date.now() - 3600000 * 28).toISOString()
+// Legacy test/seed posts intentionally removed so Explore only shows real community posts
+export const DEFAULT_COMMUNITY_POSTS: CommunityPost[] = [];
+
+const LEGACY_SEED_POST_IDS = new Set([
+  'post_nature_1',
+  'post_techguru_poll',
+  'post_gaurav_saini_update',
+]);
+
+const LEGACY_SEED_AUTHOR_IDS = new Set([
+  'c_nature_india',
+  'c_techguru',
+  'c_gaurav_saini',
+]);
+
+const LEGACY_SEED_USERNAMES = new Set([
+  'nature_india',
+  'techguru',
+  'gaurav_saini',
+]);
+
+function isLegacySeedPost(p: Partial<CommunityPost> | null | undefined): boolean {
+  if (!p) return false;
+  const id = typeof p.postId === 'string' ? p.postId : '';
+  if (
+    LEGACY_SEED_POST_IDS.has(id) ||
+    id.startsWith('post_nature_') ||
+    id.startsWith('post_techguru_') ||
+    id.startsWith('post_gaurav_')
+  ) {
+    return true;
   }
-];
+  const authorId = typeof p.authorId === 'string' ? p.authorId : '';
+  if (LEGACY_SEED_AUTHOR_IDS.has(authorId)) {
+    return true;
+  }
+  const authorUsername = typeof p.authorUsername === 'string' ? p.authorUsername.toLowerCase() : '';
+  if (LEGACY_SEED_USERNAMES.has(authorUsername) && authorId.startsWith('c_')) {
+    return true;
+  }
+  return false;
+}
 
 // In-memory cache for instant transitions
 let memoryPostsCache: CommunityPost[] | null = null;
+let hasHydratedPostsFromCloud = false;
+const POSTS_CACHE_KEY = 'si_community_posts';
+const POSTS_CACHE_VERSION_KEY = 'si_community_posts_cache_v';
+const POSTS_CACHE_VERSION = '2';
 const memoryCommentsCache = new Map<string, PostComment[]>();
 const memoryReactionSyncPromises = new Map<string, Promise<void>>();
 const memoryReactionSyncedAt = new Map<string, number>();
@@ -234,36 +215,68 @@ function sanitizePostCounts(p: CommunityPost): CommunityPost {
   };
 }
 
+function hasVerifiedPostsCache(): boolean {
+  if (hasHydratedPostsFromCloud) return true;
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(POSTS_CACHE_VERSION_KEY) === POSTS_CACHE_VERSION;
+  } catch {
+    return false;
+  }
+}
+
+function markPostsCacheVerified() {
+  hasHydratedPostsFromCloud = true;
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(POSTS_CACHE_VERSION_KEY, POSTS_CACHE_VERSION);
+  } catch {}
+}
+
 function getLocalPosts(): CommunityPost[] {
   const deletedIds = getDeletedPostIds();
-  if (typeof window === 'undefined') return DEFAULT_COMMUNITY_POSTS.filter(p => !deletedIds.has(p.postId)).map(sanitizePostCounts);
+  if (typeof window === 'undefined') return [];
   try {
-    const raw = localStorage.getItem('si_community_posts');
+    const raw = localStorage.getItem(POSTS_CACHE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as CommunityPost[];
       if (Array.isArray(parsed)) {
-        return parsed.filter(p => p && !deletedIds.has(p.postId)).map(sanitizePostCounts);
+        const cleaned = parsed
+          .filter(p => p && p.postId && !deletedIds.has(p.postId) && !isLegacySeedPost(p))
+          .map(sanitizePostCounts);
+        if (cleaned.length !== parsed.length) {
+          saveLocalPosts(cleaned);
+        }
+        return cleaned;
       }
     }
   } catch {}
-  return DEFAULT_COMMUNITY_POSTS.filter(p => !deletedIds.has(p.postId)).map(sanitizePostCounts);
+  return [];
 }
 
 function saveLocalPosts(posts: CommunityPost[]) {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem('si_community_posts', JSON.stringify(posts.map(sanitizePostCounts)));
+    const cleaned = posts
+      .filter(p => p && p.postId && !isLegacySeedPost(p))
+      .map(sanitizePostCounts);
+    localStorage.setItem(POSTS_CACHE_KEY, JSON.stringify(cleaned));
   } catch {}
 }
 
 function upsertCachedPosts(posts: CommunityPost[]) {
   if (!posts || posts.length === 0) return;
+  const deletedIds = getDeletedPostIds();
   const map = new Map<string, CommunityPost>();
   for (const existing of memoryPostsCache || getLocalPosts()) {
-    if (existing?.postId) map.set(existing.postId, sanitizePostCounts(existing));
+    if (existing?.postId && !deletedIds.has(existing.postId) && !isLegacySeedPost(existing)) {
+      map.set(existing.postId, sanitizePostCounts(existing));
+    }
   }
   for (const incoming of posts) {
-    if (incoming?.postId) map.set(incoming.postId, sanitizePostCounts(incoming));
+    if (incoming?.postId && !deletedIds.has(incoming.postId) && !isLegacySeedPost(incoming)) {
+      map.set(incoming.postId, sanitizePostCounts(incoming));
+    }
   }
   const merged = Array.from(map.values()).sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -422,7 +435,9 @@ export const postService = {
       if (snap.exists()) {
         const data = snap.data();
         if (Array.isArray(data.posts)) {
-          return data.posts.map(sanitizePostCounts);
+          return data.posts
+            .filter((p: CommunityPost) => p && p.postId && !isLegacySeedPost(p))
+            .map(sanitizePostCounts);
         }
       }
     } catch (err) {
@@ -440,10 +455,7 @@ export const postService = {
       const local = getLocalPosts();
       const deletedIds = getDeletedPostIds();
       const userPosts = local.filter(
-        p => !deletedIds.has(p.postId) &&
-             !p.postId.startsWith('post_nature_') && 
-             !p.postId.startsWith('post_techguru_') && 
-             !p.postId.startsWith('post_gaurav_')
+        p => !deletedIds.has(p.postId) && !isLegacySeedPost(p)
       );
 
       if (userPosts.length === 0) return;
@@ -855,7 +867,7 @@ export const postService = {
         snap.docs.forEach(d => {
           const data = d.data() as CommunityPost;
           const p = sanitizePostCounts({ ...data, postId: data.postId || d.id });
-          if (!deletedIds.has(p.postId)) {
+          if (!deletedIds.has(p.postId) && !isLegacySeedPost(p)) {
             postMap.set(p.postId, p);
           }
         });
@@ -868,7 +880,7 @@ export const postService = {
     try {
       const sharedFeed = await this.getFromSharedCloudFeed();
       for (const p of sharedFeed) {
-        if (!deletedIds.has(p.postId) && !postMap.has(p.postId)) {
+        if (!deletedIds.has(p.postId) && !isLegacySeedPost(p) && !postMap.has(p.postId)) {
           postMap.set(p.postId, sanitizePostCounts(p));
         }
       }
@@ -879,15 +891,8 @@ export const postService = {
     // 3. Add local user posts (optimistic / offline cache)
     const local = getLocalPosts();
     for (const lp of local) {
-      if (!deletedIds.has(lp.postId) && !postMap.has(lp.postId)) {
+      if (!deletedIds.has(lp.postId) && !isLegacySeedPost(lp) && !postMap.has(lp.postId)) {
         postMap.set(lp.postId, sanitizePostCounts(lp));
-      }
-    }
-
-    // 4. Fallback to curated default posts if feed is brand new
-    for (const def of DEFAULT_COMMUNITY_POSTS) {
-      if (!deletedIds.has(def.postId) && !postMap.has(def.postId)) {
-        postMap.set(def.postId, sanitizePostCounts(def));
       }
     }
 
@@ -903,13 +908,13 @@ export const postService = {
       }
       return sanitizePostCounts(p);
     });
-    saveLocalPosts(allPosts);
-    memoryPostsCache = allPosts;
-
     // Sort newest first
     allPosts.sort((a, b) => {
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
+    saveLocalPosts(allPosts);
+    memoryPostsCache = allPosts;
+    markPostsCacheVerified();
 
     if (filter?.authorId || filter?.authorUsername) {
       const matchId = filter.authorId;
@@ -932,15 +937,26 @@ export const postService = {
     posts: CommunityPost[];
     hasMore: boolean;
     nextLocalOffset: number;
+    isCloudBacked: boolean;
   } {
     const pageSize = options?.pageSize ?? 5;
     const postType = options?.postType ?? 'all';
+    const isCloudBacked = hasVerifiedPostsCache();
+    if (!isCloudBacked) {
+      return {
+        posts: [],
+        hasMore: true,
+        nextLocalOffset: 0,
+        isCloudBacked: false,
+      };
+    }
+
     const deletedIds = getDeletedPostIds();
     const localOverrides = getLocalCountOverrides();
     const baseList = memoryPostsCache && memoryPostsCache.length > 0 ? memoryPostsCache : getLocalPosts();
 
     const filtered = baseList
-      .filter(p => p && !deletedIds.has(p.postId) && (postType === 'all' || p.postType === postType))
+      .filter(p => p && p.postId && !deletedIds.has(p.postId) && !isLegacySeedPost(p) && (postType === 'all' || p.postType === postType))
       .map(p => {
         const override = localOverrides[p.postId];
         if (override) {
@@ -954,11 +970,12 @@ export const postService = {
     return {
       posts: slice,
       hasMore: slice.length < filtered.length,
-      nextLocalOffset: slice.length
+      nextLocalOffset: slice.length,
+      isCloudBacked: true,
     };
   },
 
-  // Fetch a single page of posts (cursor-based Firestore pagination + local fallback)
+  // Fetch a single page of posts (cursor-based Firestore pagination unified with shared cloud feed)
   async getPostsPage(options?: {
     pageSize?: number;
     cursor?: QueryDocumentSnapshot<DocumentData> | null;
@@ -974,10 +991,13 @@ export const postService = {
     const pageSize = options?.pageSize ?? 5;
     const postType = options?.postType ?? 'all';
     let currentCursor = options?.cursor ?? null;
+    const isFirstPage = !options?.cursor;
     const localOffset = options?.localOffset ?? 0;
 
     // Trigger background sync of any unsynced local posts
     this.syncLocalPostsToCloud().catch(console.warn);
+
+    const deletedIds = getDeletedPostIds();
 
     try {
       const collected: CommunityPost[] = [];
@@ -987,6 +1007,9 @@ export const postService = {
 
       // Scan ordered chunks from Firestore
       const maxChunks = postType === 'all' ? 1 : 3;
+      const sharedFeedPromise = isFirstPage ? this.getFromSharedCloudFeed() : Promise.resolve<CommunityPost[]>([]);
+      const cloudCountsPromise = this.getCloudReactionCounts();
+
       for (let i = 0; i < maxChunks; i++) {
         let snap;
         try {
@@ -1014,7 +1037,6 @@ export const postService = {
           break;
         }
 
-        const deletedIds = getDeletedPostIds();
         anySnapshotFound = true;
         currentCursor = snap.docs[snap.docs.length - 1];
         const batch = snap.docs
@@ -1022,7 +1044,7 @@ export const postService = {
             const data = d.data() as CommunityPost;
             return sanitizePostCounts({ ...data, postId: data.postId || d.id });
           })
-          .filter(p => !deletedIds.has(p.postId));
+          .filter(p => !deletedIds.has(p.postId) && !isLegacySeedPost(p));
 
         const matching = postType === 'all'
           ? batch
@@ -1042,36 +1064,56 @@ export const postService = {
 
       if (anySnapshotFound && collected.length > 0) {
         const [cloudCounts, sharedFeed] = await Promise.all([
-          this.getCloudReactionCounts(),
-          this.getFromSharedCloudFeed()
+          cloudCountsPromise,
+          sharedFeedPromise
         ]);
-        const sharedById = new Map<string, CommunityPost>(sharedFeed.map(p => [p.postId, p]));
-        const localById = new Map<string, CommunityPost>(getLocalPosts().map(p => [p.postId, p]));
         const localOverrides = getLocalCountOverrides();
-
-        // When we reach the end of Firestore posts, append any missing curated defaults on the final page
-        if (firestoreExhausted && !options?.cursor) {
-          const deletedIds = getDeletedPostIds();
-          const seen = new Set(collected.map(p => p.postId));
-          const matchingDefaults = DEFAULT_COMMUNITY_POSTS.filter(
-            def => !deletedIds.has(def.postId) && !seen.has(def.postId) && (postType === 'all' || def.postType === postType)
-          ).map(def => sanitizePostCounts(sharedById.get(def.postId) || localById.get(def.postId) || def));
-          collected.push(...matchingDefaults);
+        const mergedMap = new Map<string, CommunityPost>();
+        for (const p of collected) {
+          mergedMap.set(p.postId, p);
         }
 
-        const hydrated = collected.map(p => {
-          const override = localOverrides[p.postId];
-          const cloudCount = cloudCounts[p.postId];
-          if (override && (!cloudCount || override.updatedAt >= (Number(cloudCount.updatedAt) || 0))) {
-            return sanitizePostCounts({ ...p, likesCount: override.likesCount, dislikesCount: override.dislikesCount });
+        // Keep page 1 strictly consistent with shared cloud feed so posts never swap between cache and cloud
+        if (isFirstPage && sharedFeed.length > 0) {
+          const oldestCollectedMs = collected.reduce(
+            (min, p) => Math.min(min, new Date(p.createdAt).getTime() || Infinity),
+            Infinity
+          );
+          for (const sp of sharedFeed) {
+            if (deletedIds.has(sp.postId) || isLegacySeedPost(sp) || mergedMap.has(sp.postId)) continue;
+            if (postType !== 'all' && sp.postType !== postType) continue;
+            const spMs = new Date(sp.createdAt).getTime() || 0;
+            if (firestoreExhausted || spMs >= oldestCollectedMs) {
+              mergedMap.set(sp.postId, sanitizePostCounts(sp));
+            }
           }
-          if (cloudCount) {
-            return sanitizePostCounts({ ...p, likesCount: cloudCount.likesCount, dislikesCount: cloudCount.dislikesCount });
-          }
-          return sanitizePostCounts(p);
-        });
+        }
 
-        upsertCachedPosts(hydrated);
+        const hydrated = Array.from(mergedMap.values())
+          .map(p => {
+            const override = localOverrides[p.postId];
+            const cloudCount = cloudCounts[p.postId];
+            if (override && (!cloudCount || override.updatedAt >= (Number(cloudCount.updatedAt) || 0))) {
+              return sanitizePostCounts({ ...p, likesCount: override.likesCount, dislikesCount: override.dislikesCount });
+            }
+            if (cloudCount) {
+              return sanitizePostCounts({ ...p, likesCount: cloudCount.likesCount, dislikesCount: cloudCount.dislikesCount });
+            }
+            return sanitizePostCounts(p);
+          })
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+        if (isFirstPage) {
+          if (firestoreExhausted && postType === 'all') {
+            memoryPostsCache = hydrated;
+            saveLocalPosts(hydrated);
+          } else {
+            upsertCachedPosts(hydrated);
+          }
+          markPostsCacheVerified();
+        } else {
+          upsertCachedPosts(hydrated);
+        }
 
         return {
           posts: hydrated,
@@ -1086,7 +1128,6 @@ export const postService = {
     }
 
     // Shared cloud feed + Local cache fallback (guarantees cross-device sync between Mobile and Web)
-    const deletedIds = getDeletedPostIds();
     const [sharedFeed, cloudCounts] = await Promise.all([
       this.getFromSharedCloudFeed(),
       this.getCloudReactionCounts()
@@ -1094,13 +1135,10 @@ export const postService = {
     const localOverrides = getLocalCountOverrides();
     const localMap = new Map<string, CommunityPost>();
     for (const p of sharedFeed) {
-      if (!deletedIds.has(p.postId)) localMap.set(p.postId, p);
+      if (!deletedIds.has(p.postId) && !isLegacySeedPost(p)) localMap.set(p.postId, p);
     }
     for (const p of getLocalPosts()) {
-      if (!deletedIds.has(p.postId) && !localMap.has(p.postId)) localMap.set(p.postId, p);
-    }
-    for (const p of DEFAULT_COMMUNITY_POSTS) {
-      if (!deletedIds.has(p.postId) && !localMap.has(p.postId)) localMap.set(p.postId, p);
+      if (!deletedIds.has(p.postId) && !isLegacySeedPost(p) && !localMap.has(p.postId)) localMap.set(p.postId, p);
     }
     const localAll = Array.from(localMap.values())
       .map(p => {
@@ -1115,6 +1153,13 @@ export const postService = {
         return sanitizePostCounts(p);
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    if (isFirstPage) {
+      memoryPostsCache = localAll;
+      saveLocalPosts(localAll);
+      markPostsCacheVerified();
+    }
+
     const filteredLocal = postType === 'all'
       ? localAll
       : localAll.filter(p => p.postType === postType);
@@ -1183,7 +1228,7 @@ export const postService = {
     setUserReactionsDirty(uid, true);
 
     const baseList = memoryPostsCache && memoryPostsCache.length > 0 ? memoryPostsCache : getLocalPosts();
-    const knownPost = baseList.find(p => p.postId === postId) || DEFAULT_COMMUNITY_POSTS.find(p => p.postId === postId);
+    const knownPost = baseList.find(p => p.postId === postId);
 
     const baseLikes = Math.max(0, Number(knownPost?.likesCount) || 0);
     const baseDislikes = Math.max(0, Number(knownPost?.dislikesCount) || 0);
@@ -1281,7 +1326,7 @@ export const postService = {
     setUserReactionsDirty(uid, true);
 
     const baseList = memoryPostsCache && memoryPostsCache.length > 0 ? memoryPostsCache : getLocalPosts();
-    const knownPost = baseList.find(p => p.postId === postId) || DEFAULT_COMMUNITY_POSTS.find(p => p.postId === postId);
+    const knownPost = baseList.find(p => p.postId === postId);
 
     const baseLikes = Math.max(0, Number(knownPost?.likesCount) || 0);
     const baseDislikes = Math.max(0, Number(knownPost?.dislikesCount) || 0);

@@ -9,21 +9,33 @@ import { MessageSquare, Image as ImageIcon, Video as VideoIcon, BarChart2, Loade
 
 const PAGE_SIZE = 5;
 
+const FILTER_OPTIONS: Array<{
+  id: 'all' | 'video' | 'image' | 'poll';
+  labelEn: string;
+  labelHi: string;
+}> = [
+  { id: 'all', labelEn: 'All', labelHi: 'सभी' },
+  { id: 'video', labelEn: 'Videos', labelHi: 'वीडियो' },
+  { id: 'image', labelEn: 'Photos', labelHi: 'फ़ोटो' },
+  { id: 'poll', labelEn: 'Polls', labelHi: 'पोल' },
+];
+
 export const CommunityPage: React.FC = () => {
   const { isHindi } = useTranslation();
   const initialCached = React.useMemo(
     () => postService.getCachedPostsPage({ pageSize: PAGE_SIZE, postType: 'all' }),
     []
   );
-  const [posts, setPosts] = useState<CommunityPost[]>(initialCached.posts);
-  const [loading, setLoading] = useState(initialCached.posts.length === 0);
+  const hasInitialCloudPosts = initialCached.isCloudBacked && initialCached.posts.length > 0;
+  const [posts, setPosts] = useState<CommunityPost[]>(hasInitialCloudPosts ? initialCached.posts : []);
+  const [loading, setLoading] = useState(!hasInitialCloudPosts);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(initialCached.hasMore);
+  const [hasMore, setHasMore] = useState(hasInitialCloudPosts ? initialCached.hasMore : false);
   const [filterType, setFilterType] = useState<'all' | 'video' | 'image' | 'poll'>('all');
 
   const cursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
-  const localOffsetRef = useRef<number>(initialCached.nextLocalOffset);
+  const localOffsetRef = useRef<number>(hasInitialCloudPosts ? initialCached.nextLocalOffset : 0);
   const requestSeqRef = useRef<number>(0);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
@@ -33,21 +45,22 @@ export const CommunityPage: React.FC = () => {
       pageSize: PAGE_SIZE,
       postType: activeFilter
     });
+    const canUseCached = cached.isCloudBacked && cached.posts.length > 0 && !options?.forceSpinner;
 
-    if (cached.posts.length > 0 && !options?.forceSpinner) {
+    if (canUseCached) {
       setPosts(cached.posts);
       setHasMore(cached.hasMore);
       localOffsetRef.current = cached.nextLocalOffset;
       setLoading(false);
       setRefreshing(true);
     } else {
+      setPosts([]);
+      setHasMore(false);
+      localOffsetRef.current = 0;
       setLoading(true);
       setRefreshing(false);
     }
     cursorRef.current = null;
-    if (cached.posts.length === 0 || options?.forceSpinner) {
-      localOffsetRef.current = 0;
-    }
 
     try {
       const page = await postService.getPostsPage({
@@ -57,7 +70,28 @@ export const CommunityPage: React.FC = () => {
         postType: activeFilter
       });
       if (seq !== requestSeqRef.current) return;
-      setPosts(page.posts);
+      setPosts(prev => {
+        if (
+          prev.length === page.posts.length &&
+          prev.length > 0 &&
+          prev.every((p, idx) => p.postId === page.posts[idx]?.postId)
+        ) {
+          return page.posts.map((fresh, idx) => {
+            const existing = prev[idx];
+            if (
+              existing.likesCount === fresh.likesCount &&
+              existing.dislikesCount === fresh.dislikesCount &&
+              existing.commentsCount === fresh.commentsCount &&
+              existing.sharesCount === fresh.sharesCount &&
+              existing.updatedAt === fresh.updatedAt
+            ) {
+              return existing;
+            }
+            return fresh;
+          });
+        }
+        return page.posts;
+      });
       cursorRef.current = page.cursor;
       localOffsetRef.current = page.nextLocalOffset;
       setHasMore(page.hasMore);
@@ -182,66 +216,69 @@ export const CommunityPage: React.FC = () => {
       {/* Create Community Post Box */}
       <CreatePostBox />
 
-      {/* Clean Segmented Filter Bar */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#16161b] border border-slate-200 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => setFilterType('all')}
-          className={`px-2 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer truncate ${
-            filterType === 'all'
-              ? 'bg-white dark:bg-[#23232a] text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700/80'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
-          }`}
+      {/* Sticky Home-style Filter Chip Bar */}
+      <div className="si-filter-bar sticky top-0 z-20 -mx-3 sm:-mx-4 px-3 sm:px-4 bg-white/95 dark:bg-[#0f0f0f]/95 backdrop-blur-md border-b border-[#e5e5e5] dark:border-[#262626] transition-colors">
+        <div
+          aria-label={isHindi ? 'एक्सप्लोर फ़िल्टर' : 'Explore filters'}
+          data-no-scrollbar="true"
+          className="flex items-center gap-2 overflow-x-auto scrollbar-none no-scrollbar py-2.5 scroll-smooth select-none"
         >
-          {isHindi ? 'सभी' : 'All'}
-        </button>
+          {FILTER_OPTIONS.map((opt) => {
+            const isSelected = filterType === opt.id;
+            const label = isHindi ? opt.labelHi : opt.labelEn;
+            const Icon =
+              opt.id === 'video'
+                ? VideoIcon
+                : opt.id === 'image'
+                  ? ImageIcon
+                  : opt.id === 'poll'
+                    ? BarChart2
+                    : null;
 
-        <button
-          type="button"
-          onClick={() => setFilterType('video')}
-          className={`px-2 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer truncate ${
-            filterType === 'video'
-              ? 'bg-white dark:bg-[#23232a] text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700/80'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
-          }`}
-        >
-          <VideoIcon className="w-3.5 h-3.5 shrink-0" />
-          <span>{isHindi ? 'वीडियो' : 'Videos'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setFilterType('image')}
-          className={`px-2 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer truncate ${
-            filterType === 'image'
-              ? 'bg-white dark:bg-[#23232a] text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700/80'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
-          }`}
-        >
-          <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-          <span>{isHindi ? 'फ़ोटो' : 'Photos'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setFilterType('poll')}
-          className={`px-2 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer truncate ${
-            filterType === 'poll'
-              ? 'bg-white dark:bg-[#23232a] text-slate-900 dark:text-white shadow-xs border border-slate-200/80 dark:border-slate-700/80'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-transparent'
-          }`}
-        >
-          <BarChart2 className="w-3.5 h-3.5 shrink-0" />
-          <span>{isHindi ? 'पोल' : 'Polls'}</span>
-        </button>
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => {
+                  if (filterType !== opt.id) {
+                    setFilterType(opt.id);
+                  }
+                }}
+                className={`h-8 px-3.5 rounded-lg text-xs whitespace-nowrap transition-all duration-150 cursor-pointer select-none active:scale-95 shrink-0 flex items-center justify-center gap-1.5 border ${
+                  isSelected
+                    ? 'si-chip-active shadow-xs'
+                    : 'si-chip-inactive'
+                }`}
+              >
+                {Icon && <Icon className="w-3.5 h-3.5 shrink-0" />}
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Posts List Feed */}
       {loading ? (
-        <div className="space-y-4 py-4">
+        <div className="space-y-4">
           {[...Array(3)].map((_, i) => (
-            <div key={i} className="h-52 rounded-xl bg-white dark:bg-[#121215] border border-slate-200 dark:border-slate-800 p-4 flex items-center justify-center">
-              <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
+            <div
+              key={i}
+              className="rounded-xl bg-white dark:bg-[#121215] border border-slate-200 dark:border-slate-800 p-4 space-y-3 animate-pulse"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-slate-200 dark:bg-[#23232a] shrink-0" />
+                <div className="space-y-1.5 flex-1">
+                  <div className="h-3.5 w-32 rounded bg-slate-200 dark:bg-[#23232a]" />
+                  <div className="h-2.5 w-20 rounded bg-slate-100 dark:bg-[#1c1c22]" />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="h-3 w-full rounded bg-slate-100 dark:bg-[#1c1c22]" />
+                <div className="h-3 w-4/5 rounded bg-slate-100 dark:bg-[#1c1c22]" />
+              </div>
+              <div className="h-44 w-full rounded-lg bg-slate-100 dark:bg-[#1c1c22]" />
             </div>
           ))}
         </div>
