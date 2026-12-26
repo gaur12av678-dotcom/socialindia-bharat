@@ -180,8 +180,6 @@ const pages = [
         <li>Build your channel and track earnings in <a href="/studio">Creator Studio</a>.</li>
         <li>Install the official Android APK or Progressive Web App from the <a href="/downloads">Downloads</a> page.</li>
       </ul>
-      <h2>Official Platform Notice</h2>
-      <p><strong>SocialIndia</strong> (<code>https://socialindia.web.app</code>) is an independent Indian social media and video-sharing platform for watching videos, Clips, community posts, and chat. We are <strong>not</strong> an SMM panel, paid follower/engagement reseller, or unrelated aggregator service.</p>
       <h2>Founder &amp; Contact</h2>
       <p>Gaurav Saini, Founder – SocialIndia.</p>
       <p>General inquiries &amp; support: socialindia.ib@gmail.com · India</p>
@@ -280,7 +278,7 @@ const pages = [
           'name': 'How do I unlock monetization on SocialIndia?',
           'acceptedAnswer': {
             '@type': 'Answer',
-            'text': 'Monetization unlocks when your channel reaches 500 followers and at least 1,000 views on any single video.'
+            'text': 'Monetization unlocks when your channel reaches 500 followers plus either 1,000 valid watch hours in the last 12 months or 1,000,000 valid Clips views in the last 90 days (subject to original content and platform review).'
           }
         },
         {
@@ -301,7 +299,7 @@ const pages = [
       <h2>How do I convert points into wallet balance?</h2>
       <p>You can convert accumulated reward points into wallet balance directly from the Wallet or Reward Points section inside your account settings.</p>
       <h2>How do I unlock creator monetization?</h2>
-      <p>Monetization unlocks when your channel reaches 500 followers and at least 1,000 views on any single video. Manage your channel in <a href="/studio">Creator Studio</a>.</p>
+      <p>Monetization unlocks when your channel reaches 500 followers plus either 1,000 valid watch hours in the last 12 months or 1,000,000 valid Clips views in the last 90 days (subject to original content and platform review). Manage your channel in <a href="/studio">Creator Studio</a>.</p>
       <h2>Is SocialIndia free to use?</h2>
       <p>Yes. Watching videos, exploring Clips, sharing photos and videos, and chatting with people are completely free for all users.</p>
       <p>Need more assistance? Visit the <a href="/help">Help Center</a> or <a href="/contact">Contact Us</a>.</p>
@@ -507,7 +505,7 @@ const pages = [
       <ul>
         <li><strong>Video &amp; Clips Publishing:</strong> Upload high-definition videos and vertical Clips with custom thumbnails, SEO-friendly titles, descriptions, categories, and tags.</li>
         <li><strong>Audience &amp; Engagement Analytics:</strong> Monitor video views, likes, comments, shares, and follower growth in real time.</li>
-        <li><strong>Monetization &amp; Payouts:</strong> Track progress toward the 500-follower and 1,000-view monetization milestone and manage UPI withdrawal requests.</li>
+        <li><strong>Monetization &amp; Payouts:</strong> Track progress toward 500 followers plus either 1,000 valid watch hours (12 months) or 1,000,000 valid Clips views (90 days), and manage UPI withdrawal requests.</li>
         <li><strong>Captions &amp; Sound Library:</strong> Enhance accessibility and creativity with subtitles and curated background audio tracks.</li>
       </ul>
       <p>Need tips on getting started? Read our <a href="/faq">FAQ</a> or browse the <a href="/help">Help Center</a>.</p>
@@ -535,8 +533,7 @@ function buildSubpageJsonLd(schemaNode, breadcrumbItems) {
       'areaServed': {
         '@type': 'Country',
         'name': 'India'
-      },
-      'disambiguatingDescription': 'Official SocialIndia (socialindia.web.app) video-sharing and social community platform built by Bharat — unrelated to SMM panels or gated-community software.'
+      }
     }
   ];
 

@@ -79,8 +79,8 @@ export const FAQPage: React.FC = () => {
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-medium">
               {isHindi 
-                ? 'उ: चैनल मोनेटाइजेशन के लिए: (1) कम से कम 500 फ़ॉलोअर्स, और (2) किसी भी एक वीडियो पर कम से कम 1,000 व्यूज होने आवश्यक हैं। दोनों शर्तें पूरी होने के बाद आप सेटिंग्स > मोनेटाइजेशन से सीधे आवेदन कर सकते हैं।' 
-                : 'A: To qualify for the SocialIndia Partner Program, you need: (1) At least 500 channel followers, and (2) At least 1,000 views on ANY single video. Note that your view requirement is evaluated on your single highest-viewed video, not total channel views. Once both milestones are met, you can apply directly from Settings > Monetization.'}
+                ? 'उ: चैनल मोनेटाइजेशन के लिए: (1) कम से कम 500 फ़ॉलोअर्स, और (2) दोनों में से कोई एक लक्ष्य पूरा होना आवश्यक है — पिछले 12 महीनों में 1,000+ वैध वॉच घंटे या पिछले 90 दिनों में 10,00,000 (10 लाख) वैध क्लिप्स व्यूज़। साथ ही मौलिक सामग्री, असली इंगेजमेंट और प्लेटफ़ॉर्म समीक्षा आवश्यक है। शर्तें पूरी होने के बाद आप सेटिंग्स > मोनेटाइजेशन से सीधे आवेदन कर सकते हैं।' 
+                : 'A: To qualify for the SocialIndia Partner Program, you need: (1) At least 500 channel followers, and (2) Either 1,000+ valid watch hours in the last 12 months OR 1,000,000+ valid Clips views in the last 90 days. Channels must also follow our original content and authentic engagement rules and pass platform review. Once eligible, you can apply directly from Settings > Monetization.'}
             </p>
           </div>
 

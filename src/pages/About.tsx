@@ -58,17 +58,6 @@ export const AboutPage: React.FC = () => {
           </p>
         </section>
 
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#161616] sm:p-8">
-          <h2 className="text-xs font-black uppercase tracking-widest text-slate-500">
-            {isHindi ? 'आधिकारिक प्लेटफ़ॉर्म सूचना' : 'Official Platform Notice'}
-          </h2>
-          <p className="mt-2 text-sm leading-7 text-slate-600 dark:text-slate-300">
-            {isHindi
-              ? 'SocialIndia (socialindia.web.app) वीडियो, क्लिप्स, कम्युनिटी और चैट के लिए एक स्वतंत्र भारतीय सोशल मीडिया प्लेटफ़ॉर्म है। हमारा किसी भी SMM पैनल, पेड फ़ॉलोअर/इंगेजमेंट रिसेलर या किसी अन्य असंबंधित वेबसाइट से कोई संबंध नहीं है।'
-              : 'SocialIndia (socialindia.web.app) is an independent Indian social media and video-sharing platform for videos, Clips, community posts, and chat. We are not an SMM panel, paid follower/engagement reseller, or unrelated aggregator service.'}
-          </p>
-        </section>
-
         <section className="grid gap-5 rounded-3xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#161616] sm:grid-cols-2 sm:p-8">
           <div>
             <h2 className="text-xs font-black uppercase tracking-widest text-slate-500">{isHindi ? 'संस्थापक' : 'Founder'}</h2>

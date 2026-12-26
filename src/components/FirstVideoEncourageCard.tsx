@@ -328,8 +328,8 @@ export const FirstVideoEncourageCard: React.FC<FirstVideoEncourageCardProps> = (
             </p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
               {isHindi
-                ? '500 फ़ॉलोअर्स व 1K व्यूज़ पर कमाई शुरू करें'
-                : '500 followers & 1K views unlocks payouts'}
+                ? '500 फ़ॉलोअर्स + 1,000 वॉच घंटे या 10 लाख क्लिप्स व्यूज़'
+                : '500 followers + 1,000 watch hrs or 1M Clips views'}
             </p>
           </div>
         </div>
