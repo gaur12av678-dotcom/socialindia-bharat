@@ -60,8 +60,7 @@ import {
   Trash2,
   Loader2,
   Smartphone,
-  UserPlus,
-  Mic
+  UserPlus
 } from 'lucide-react';
 import { getInitials, formatTimeAgo, formatShortDate, stopAllMediaPlayback } from '../utils/videoUtils';
 import { authService } from '../services/authService';
@@ -70,7 +69,6 @@ import { UserAvatar } from './UserAvatar';
 import { searchHistoryService, SearchHistoryEntry, POPULAR_SEARCH_SUGGESTIONS } from '../services/searchHistoryService';
 import { CreateActionSheet } from './shorts/CreateActionSheet';
 import { MobileShortsStudio } from './shorts/MobileShortsStudio';
-import { VoiceSearchModal } from './VoiceSearchModal';
 import { chatService } from '../services/chatService';
 import { hasCreatorUploadedLocally } from '../utils/creatorEncouragement';
 import { setPendingUploadFile } from '../utils/pendingUploadMedia';
@@ -150,7 +148,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(typeof window !== 'undefined' ? window.innerWidth >= 768 : false);
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const [voiceSearchOpen, setVoiceSearchOpen] = useState(false);
   const [searchSuggestionsOpen, setSearchSuggestionsOpen] = useState(false);
   const [searchHistory, setSearchHistory] = useState<SearchHistoryEntry[]>(() => searchHistoryService.getHistory());
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -541,53 +538,52 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   />
                 </div>
 
-                {/* Center / Prominent Search bar with YouTube-style Voice Mic & Search History Dropdown */}
-                <div ref={searchContainerRef} className="hidden md:flex flex-1 max-w-2xl mx-auto items-center gap-3 relative">
-                  <form onSubmit={handleSearchSubmit} className="flex-1 relative">
-                    <div className="relative w-full flex items-center h-11 px-1.5 rounded-full border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#121215] shadow-xs focus-within:border-slate-300 dark:focus-within:border-slate-700 transition-all">
-                      {/* Left Magnifying Glass Icon matching Capture_9477b767.PNG */}
-                      <Search className="w-4.5 h-4.5 text-slate-400 dark:text-slate-500 shrink-0 ml-3.5 mr-2 pointer-events-none stroke-[2.2]" />
-
-                      <input
-                        type="text"
-                        placeholder={isHindi ? 'वीडियो, चैनल और क्रिएटर्स खोजें...' : 'Search videos, channels and creators...'}
-                        value={searchQuery}
-                        onFocus={() => setSearchSuggestionsOpen(true)}
-                        onChange={(e) => {
-                          setSearchQuery(e.target.value);
-                          setSearchSuggestionsOpen(true);
-                        }}
-                        className="w-full py-2 bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none text-sm font-medium pr-2"
-                      />
-
-                      {searchQuery && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSearchQuery('');
+                {/* Center Desktop Search Bar */}
+                <div className="hidden md:flex flex-1 min-w-0 items-center justify-center px-3 lg:px-6">
+                  <div ref={searchContainerRef} className="relative w-full max-w-[440px] lg:max-w-[480px] xl:max-w-[520px]">
+                    <form onSubmit={handleSearchSubmit} className="w-full">
+                      <div className="flex items-center w-full h-[38px] rounded-full border border-slate-300/80 dark:border-white/[0.14] bg-white dark:bg-[#121212] hover:border-slate-300 dark:hover:border-white/[0.24] focus-within:border-[#065fd4] dark:focus-within:border-[#3ea6ff] focus-within:ring-2 focus-within:ring-[#065fd4]/15 dark:focus-within:ring-[#3ea6ff]/15 overflow-hidden transition-colors">
+                        <input
+                          type="text"
+                          placeholder={isHindi ? 'खोजें' : 'Search'}
+                          value={searchQuery}
+                          onFocus={() => setSearchSuggestionsOpen(true)}
+                          onChange={(e) => {
+                            setSearchQuery(e.target.value);
                             setSearchSuggestionsOpen(true);
                           }}
-                          className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 mr-1 cursor-pointer transition-colors"
-                          title="Clear text"
+                          className="flex-1 min-w-0 h-full pl-4 pr-2 bg-transparent text-[13.5px] font-normal text-slate-900 dark:text-[#f1f1f1] placeholder:text-slate-500 dark:placeholder:text-[#888888] focus:outline-none"
+                        />
+
+                        {searchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery('');
+                              setSearchSuggestionsOpen(true);
+                            }}
+                            className="w-7 h-7 mr-1 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-slate-200 dark:hover:bg-white/[0.08] cursor-pointer transition-colors shrink-0"
+                            aria-label={isHindi ? 'साफ़ करें' : 'Clear search'}
+                            title={isHindi ? 'साफ़ करें' : 'Clear text'}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+
+                        <button
+                          type="submit"
+                          className="w-12 h-full bg-slate-50 hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.11] border-l border-slate-200/80 dark:border-white/[0.12] text-slate-600 hover:text-slate-900 dark:text-[#d4d4d4] dark:hover:text-white transition-colors cursor-pointer flex items-center justify-center shrink-0"
+                          aria-label={t('search_button', 'Search')}
+                          title={t('search_button', 'Search')}
                         >
-                          <X className="w-4 h-4" />
+                          <Search className="w-4 h-4 stroke-[2]" />
                         </button>
-                      )}
+                      </div>
+                    </form>
 
-                      {/* Right Circular Search Button inside the pill matching Capture_9477b767.PNG */}
-                      <button 
-                        type="submit"
-                        className="w-8.5 h-8.5 rounded-full bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/60 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors cursor-pointer flex items-center justify-center shrink-0 mr-1 active:scale-95"
-                        aria-label={t('search_button', 'Search')}
-                        title={t('search_button', 'Search')}
-                      >
-                        <Search className="w-4 h-4 stroke-[2.2]" />
-                      </button>
-                    </div>
-
-                    {/* YouTube-style Search History & Suggestions Dropdown */}
+                    {/* Search History & Suggestions Dropdown */}
                     {searchSuggestionsOpen && (
-                      <div className="absolute left-0 right-0 top-full mt-2 bg-white dark:bg-[#1c1d22] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xl py-2.5 z-50 overflow-hidden text-sm">
+                      <div className="absolute left-0 right-0 top-full mt-1.5 bg-white dark:bg-[#1c1d22] border border-slate-200/90 dark:border-slate-800 rounded-xl shadow-xl py-2 z-50 overflow-hidden text-sm">
                         {(() => {
                           const queryTrim = searchQuery.trim().toLowerCase();
                           const matchedHistory = queryTrim
@@ -702,8 +698,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                         })()}
                       </div>
                     )}
-                  </form>
-
+                  </div>
                 </div>
 
                 {/* Right Controls */}
@@ -2005,7 +2000,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           {/* Native Mobile Top Search Bar */}
           <form
             onSubmit={handleSearchSubmit}
-            className="h-14 px-2 flex items-center gap-1.5 border-b border-slate-100 dark:border-white/[0.06] shrink-0"
+            className="h-14 pl-2 pr-3 flex items-center gap-1.5 border-b border-slate-100 dark:border-white/[0.06] shrink-0"
           >
             <button
               type="button"
@@ -2050,15 +2045,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 </>
               )}
             </div>
-
-            <button
-              type="button"
-              onClick={() => setVoiceSearchOpen(true)}
-              className="min-w-[40px] min-h-[40px] rounded-full bg-[#f2f2f2] dark:bg-[#222222] text-slate-900 dark:text-white active:scale-95 flex items-center justify-center cursor-pointer shrink-0 transition-transform"
-              aria-label={isHindi ? 'बोलकर खोजें' : 'Voice search'}
-            >
-              <Mic className="w-[18px] h-[18px] stroke-[2.1]" />
-            </button>
           </form>
 
           {/* Flat Native Recent Searches & Suggestions List */}
@@ -2183,13 +2169,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           </div>
         </div>
       )}
-
-      {/* VOICE SEARCH MODAL */}
-      <VoiceSearchModal
-        isOpen={voiceSearchOpen}
-        onClose={() => setVoiceSearchOpen(false)}
-        onTranscript={(transcript) => executeSearch(transcript)}
-      />
 
       {/* Hidden Native Mobile Video Gallery Picker (Mounted in AppShell so it persists after sheet closes) */}
       <input

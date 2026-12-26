@@ -13,7 +13,6 @@ import {
   Play,
   Users,
   TrendingUp,
-  Mic,
 } from 'lucide-react';
 import { userService } from '../services/userService';
 import { subscriptionService } from '../services/subscriptionService';
@@ -26,7 +25,6 @@ import {
 import { isUserVerified } from '../utils/userUtils';
 import { useTranslation } from '../i18n';
 import { UserAvatar } from '../components/UserAvatar';
-import { VoiceSearchModal } from '../components/VoiceSearchModal';
 import {
   searchHistoryService,
   SearchHistoryEntry,
@@ -411,7 +409,6 @@ export const Search: React.FC = () => {
   const { isHindi } = useTranslation();
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [voiceSearchOpen, setVoiceSearchOpen] = useState(false);
   const [videos, setVideos] = useState<Video[]>([]);
   const [matchingUsers, setMatchingUsers] = useState<User[]>([]);
   const [loadingVideos, setLoadingVideos] = useState(false);
@@ -828,7 +825,7 @@ export const Search: React.FC = () => {
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2 sm:py-6 space-y-4 sm:space-y-6">
       {/* Mobile Native Top Search Bar */}
-      <div className="flex items-center gap-1.5 md:hidden -mx-2">
+      <div className="flex items-center gap-1.5 md:hidden -mx-2 pr-2">
         <button
           type="button"
           onClick={() => navigate('home')}
@@ -868,15 +865,6 @@ export const Search: React.FC = () => {
             </>
           )}
         </form>
-
-        <button
-          type="button"
-          onClick={() => setVoiceSearchOpen(true)}
-          aria-label={isHindi ? 'बोलकर खोजें' : 'Voice search'}
-          className="min-w-[40px] min-h-[40px] rounded-full bg-[#f2f2f2] dark:bg-[#222222] text-slate-900 dark:text-white active:scale-95 flex items-center justify-center cursor-pointer shrink-0 transition-transform"
-        >
-          <Mic className="w-[18px] h-[18px] stroke-[2.1]" />
-        </button>
       </div>
 
       {/* Empty Query View: Native Flat Recent Searches on Mobile, Structured on Desktop */}
@@ -1208,11 +1196,6 @@ export const Search: React.FC = () => {
           </div>
         </div>
       )}
-      <VoiceSearchModal
-        isOpen={voiceSearchOpen}
-        onClose={() => setVoiceSearchOpen(false)}
-        onTranscript={(transcript) => handleRecentClick(transcript)}
-      />
     </div>
   );
 };
