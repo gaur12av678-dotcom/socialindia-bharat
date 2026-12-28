@@ -55,6 +55,7 @@ import {
   Clock
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
+import { SocialIndiaLogo } from '../components/SocialIndiaLogo';
 import { EmojiText } from '../components/EmojiGraphic';
 import { ChatTray, ChatTrayTab } from '../components/chat/ChatTray';
 import { StickerGraphic, GifGraphic } from '../components/chat/ChatStickersAndGifs';
@@ -205,6 +206,17 @@ export const ChatPage: React.FC = () => {
   const [isSending, setIsSending] = useState(false);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const isCurrentSession = Boolean(activeUid && chatStateUid === activeUid);
+  const isChatThreadActive = Boolean(isCurrentSession && selectedUserId);
+
+  useLayoutEffect(() => {
+    window.dispatchEvent(new CustomEvent('socialindia:chat-thread-change', { detail: { isOpen: isChatThreadActive } }));
+  }, [isChatThreadActive]);
+
+  useEffect(() => {
+    return () => {
+      window.dispatchEvent(new CustomEvent('socialindia:chat-thread-change', { detail: { isOpen: false } }));
+    };
+  }, []);
 
   // Media attachment, Link, Tray (Emoji/Sticker/GIF) & Header Menu states
   const [showTray, setShowTray] = useState(false);
@@ -2770,7 +2782,7 @@ export const ChatPage: React.FC = () => {
 
   if (appLoading && !activeUid) {
     return (
-      <div className="h-[100dvh] flex bg-[#f4f6f9] dark:bg-[#0b0e14] overflow-hidden animate-pulse">
+      <div className="h-[calc(100dvh-56px-env(safe-area-inset-bottom,0px))] md:h-[100dvh] flex bg-[#f4f6f9] dark:bg-[#0b0e14] overflow-hidden animate-pulse">
         <div className="w-full md:w-[340px] lg:w-[360px] bg-white dark:bg-[#0e1116] border-r border-slate-200/80 dark:border-white/[0.07] p-4 space-y-4">
           <div className="h-10 bg-slate-200/80 dark:bg-white/[0.06] rounded-xl w-full" />
           <div className="h-9 bg-slate-100 dark:bg-white/[0.04] rounded-xl w-full" />
@@ -2795,7 +2807,7 @@ export const ChatPage: React.FC = () => {
 
   if (!activeUid) {
     return (
-      <div className="min-h-screen bg-[#f4f6f9] dark:bg-[#0b0e14] flex flex-col items-center justify-center p-6 text-center">
+      <div className="min-h-[calc(100dvh-56px-env(safe-area-inset-bottom,0px))] md:min-h-screen bg-[#f4f6f9] dark:bg-[#0b0e14] flex flex-col items-center justify-center p-6 text-center">
         <div className="w-14 h-14 bg-blue-50 dark:bg-blue-500/15 border border-blue-200/70 dark:border-blue-500/25 rounded-2xl text-blue-600 dark:text-blue-400 flex items-center justify-center mb-4">
           <Lock className="w-6 h-6" />
         </div>
@@ -2818,7 +2830,7 @@ export const ChatPage: React.FC = () => {
   }
 
   return (
-    <div className="h-[100dvh] w-full max-w-full min-w-0 flex bg-[#f4f6f9] dark:bg-[#0b0e14] text-slate-900 dark:text-slate-100 overflow-hidden select-none">
+    <div className={`${isChatThreadActive ? 'h-[100dvh]' : 'h-[calc(100dvh-56px-env(safe-area-inset-bottom,0px))]'} md:h-[100dvh] w-full max-w-full min-w-0 flex bg-[#f4f6f9] dark:bg-[#0b0e14] text-slate-900 dark:text-slate-100 overflow-hidden select-none`}>
       
       {/* Hidden File Input for Media Upload (up to 5 photos at once from gallery) */}
       <input
@@ -2851,19 +2863,14 @@ export const ChatPage: React.FC = () => {
       <div className={`w-full md:w-[340px] lg:w-[360px] shrink-0 overflow-hidden border-r border-slate-200/80 dark:border-white/[0.07] flex flex-col h-full bg-white dark:bg-[#0e1116] ${isCurrentSession && selectedUserId ? 'hidden md:flex' : 'flex'}`}>
         
         {/* Search header bar */}
-        <div className="px-3.5 pt-3.5 pb-0 border-b border-slate-200/80 dark:border-white/[0.08] space-y-2.5 shrink-0">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => navigate('home')}
-              className="min-h-[38px] min-w-[38px] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/[0.06] rounded-lg text-slate-600 dark:text-slate-300 shrink-0 cursor-pointer transition-colors"
-              title={isHindi ? 'होम पर वापस जाएं' : 'Back to Home'}
-              aria-label={isHindi ? 'होम पर वापस जाएं' : 'Back to Home'}
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <h1 className="min-w-0 flex-1 truncate font-semibold text-[16px] tracking-tight text-slate-950 dark:text-white">
-              {isHindi ? 'संदेश' : 'Messages'}
-            </h1>
+        <div className="px-3.5 pt-3.5 pb-3 border-b border-slate-200/80 dark:border-white/[0.08] space-y-2.5 shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1 flex items-center">
+              <SocialIndiaLogo
+                onClick={() => navigate('home')}
+                forceWhiteText={false}
+              />
+            </div>
             <button
               type="button"
               onClick={() => setShowCreateGroup(true)}
@@ -2896,9 +2903,9 @@ export const ChatPage: React.FC = () => {
             )}
           </div>
 
-          {/* Clean underline filter tabs */}
+          {/* Soft rounded-full pill filter tabs (blue active tint) */}
           <div
-            className="flex items-center gap-4 pt-0.5 overflow-x-auto no-scrollbar"
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-0.5"
             role="tablist"
             aria-label={isHindi ? 'चैट फ़िल्टर' : 'Chat filters'}
           >
@@ -2918,32 +2925,26 @@ export const ChatPage: React.FC = () => {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setChatFilter(tab.id)}
-                  className={`relative shrink-0 inline-flex items-center gap-1.5 pb-2.5 pt-1 text-[13px] transition-colors cursor-pointer whitespace-nowrap focus:outline-none ${
+                  className={`h-8 shrink-0 inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 text-[13px] leading-none transition-colors cursor-pointer whitespace-nowrap focus:outline-none ${
                     active
-                      ? 'font-semibold text-slate-950 dark:text-white'
-                      : 'font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                      ? 'bg-blue-100 text-blue-700 font-semibold dark:bg-blue-500/25 dark:text-blue-300'
+                      : 'bg-slate-100 text-slate-600 font-medium hover:bg-slate-200/70 dark:bg-white/[0.08] dark:text-slate-300 dark:hover:bg-white/[0.13]'
                   }`}
                 >
                   <span>{tab.label}</span>
                   {typeof tab.count === 'number' && tab.count > 0 && (
                     <span
-                      className={`text-[11px] font-medium tabular-nums leading-none ${
-                        tab.accent
-                          ? 'text-blue-600 dark:text-blue-400 font-semibold'
-                          : active
-                            ? 'text-slate-600 dark:text-slate-300'
-                            : 'text-slate-400 dark:text-slate-500'
+                      className={`text-[11px] font-semibold tabular-nums leading-none ${
+                        active
+                          ? 'text-blue-700/80 dark:text-blue-200'
+                          : tab.accent
+                            ? 'text-blue-600 dark:text-blue-400'
+                            : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       {tab.count}
                     </span>
                   )}
-                  <span
-                    aria-hidden="true"
-                    className={`absolute inset-x-0 bottom-0 h-[2px] rounded-full transition-opacity duration-150 ${
-                      active ? 'bg-slate-900 dark:bg-white opacity-100' : 'opacity-0'
-                    }`}
-                  />
                 </button>
               );
             })}
@@ -3152,7 +3153,7 @@ export const ChatPage: React.FC = () => {
                               title={isOfficialCreatorCommunity(s) ? 'Official Community' : 'Verified account'}
                               aria-label={isOfficialCreatorCommunity(s) ? 'Official Community' : 'Verified account'}
                             >
-                              <Check className="h-2.5 w-2.5 stroke-[4]" />
+                              <Check className="h-2.5 w-2.5 text-white" stroke="#ffffff" strokeWidth={3.5} />
                             </span>
                           ) : null;
                         })()}
@@ -3298,7 +3299,7 @@ export const ChatPage: React.FC = () => {
                             title={isOfficialCommunity ? 'Official Community' : 'Verified account'}
                             aria-label={isOfficialCommunity ? 'Official Community' : 'Verified account'}
                           >
-                            <Check className="h-2.5 w-2.5 stroke-[4]" />
+                            <Check className="h-2.5 w-2.5 text-white" stroke="#ffffff" strokeWidth={3.5} />
                           </span>
                         ) : null;
                       })()}
@@ -4964,7 +4965,7 @@ export const ChatPage: React.FC = () => {
                           title={isOfficialCommunity ? 'Official Community' : 'Verified account'}
                           aria-label={isOfficialCommunity ? 'Official Community' : 'Verified account'}
                         >
-                          <Check className="h-2.5 w-2.5 stroke-[4]" />
+                          <Check className="h-2.5 w-2.5 text-white" stroke="#ffffff" strokeWidth={3.5} />
                         </span>
                       )}
                       {isCurrentUserGroupAdmin && (

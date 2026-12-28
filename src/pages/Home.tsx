@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { videoService } from '../services/videoService';
 import { recommendationService, NOT_INTERESTED_EVENT } from '../services/recommendationService';
 import { Video } from '../types';
@@ -12,6 +12,7 @@ import { useTranslation } from '../i18n';
 import { ShortsLogo } from '../components/ShortsLogo';
 import { Subscriptions } from './Subscriptions';
 import { Trending } from './Trending';
+const LazyCommunityPage = lazy(() => import('./Community').then((m) => ({ default: m.CommunityPage })));
 import { prewarmVideoPlayback } from '../utils/videoUtils';
 import { ActiveDownloadItem, downloadService } from '../services/downloadService';
 import { savedVideoService } from '../services/savedVideoService';
@@ -423,7 +424,7 @@ export const Home: React.FC = () => {
   const openHomeShort = React.useCallback((id: string) => navigate('shorts', id), [navigate]);
   const openSignInFromCard = React.useCallback(() => navigate('signin'), [navigate]);
   const [selectedCategory, setSelectedCategory] = useState(route.searchParams?.category || persistentHomeCategory || 'All');
-  const [mobileFeedTab, setMobileFeedTab] = useState<'all' | 'trending' | 'following'>('all');
+  const [mobileFeedTab, setMobileFeedTab] = useState<'all' | 'trending' | 'explore' | 'following'>('all');
   const [trendingRefreshSignal, setTrendingRefreshSignal] = useState(0);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
@@ -1353,6 +1354,7 @@ export const Home: React.FC = () => {
 
   const isFollowingFeed = isMobileViewport && mobileFeedTab === 'following';
   const isTrendingFeed = isMobileViewport && mobileFeedTab === 'trending';
+  const isExploreFeed = isMobileViewport && mobileFeedTab === 'explore';
 
   // Stable YouTube-style feed layout:
   // For 'All': Top 3 videos in Row 1 above Shorts shelf, then More Videos below Shorts.
@@ -1484,11 +1486,11 @@ export const Home: React.FC = () => {
       {/* Top Filter Bar: Mobile Instagram-style All/Following tabs | Desktop YouTube-style Category Chips */}
       <div className="si-filter-bar sticky top-0 z-20 bg-white/98 dark:bg-[#0f0f0f]/98 md:bg-white/95 md:dark:bg-[#0f0f0f] md:backdrop-blur-md border-b border-[#e5e5e5] dark:border-[#262626] transition-colors shadow-2xs">
         <div className="relative max-w-7xl mx-auto px-3 sm:px-6">
-          {/* Mobile Only: Clean 3-Tab Filter Bar (All · Trending · Following) */}
+          {/* Mobile Only: Clean 4-Tab Filter Bar (All · Trending · Explore · Following) */}
           <div
             role="navigation"
             aria-label={isHindi ? 'होम फ़ीड फ़िल्टर' : 'Home feed filter'}
-            className="grid grid-cols-3 md:hidden w-full"
+            className="grid grid-cols-4 md:hidden w-full"
           >
             <button
               type="button"
@@ -1500,7 +1502,7 @@ export const Home: React.FC = () => {
                 }
                 window.scrollTo({ top: 0, behavior: 'instant' });
               }}
-              className={`relative h-10 text-[13.5px] transition-colors cursor-pointer flex items-center justify-center select-none ${
+              className={`relative h-10 text-[13px] transition-colors cursor-pointer flex items-center justify-center select-none whitespace-nowrap px-1 ${
                 mobileFeedTab === 'all'
                   ? 'font-bold text-slate-900 dark:text-white'
                   : 'font-medium text-slate-500 dark:text-slate-400 active:text-slate-800 dark:active:text-slate-200'
@@ -1508,7 +1510,7 @@ export const Home: React.FC = () => {
             >
               <span>{isHindi ? 'सभी' : 'All'}</span>
               {mobileFeedTab === 'all' && (
-                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-10 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
+                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-9 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
               )}
             </button>
 
@@ -1519,7 +1521,7 @@ export const Home: React.FC = () => {
                 setMobileFeedTab('trending');
                 window.scrollTo({ top: 0, behavior: 'instant' });
               }}
-              className={`relative h-10 text-[13.5px] transition-colors cursor-pointer flex items-center justify-center select-none ${
+              className={`relative h-10 text-[13px] transition-colors cursor-pointer flex items-center justify-center select-none whitespace-nowrap px-1 ${
                 mobileFeedTab === 'trending'
                   ? 'font-bold text-slate-900 dark:text-white'
                   : 'font-medium text-slate-500 dark:text-slate-400 active:text-slate-800 dark:active:text-slate-200'
@@ -1527,7 +1529,26 @@ export const Home: React.FC = () => {
             >
               <span>{isHindi ? 'ट्रेंडिंग' : 'Trending'}</span>
               {mobileFeedTab === 'trending' && (
-                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-12 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
+                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-11 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              aria-current={mobileFeedTab === 'explore' ? 'true' : undefined}
+              onClick={() => {
+                setMobileFeedTab('explore');
+                window.scrollTo({ top: 0, behavior: 'instant' });
+              }}
+              className={`relative h-10 text-[13px] transition-colors cursor-pointer flex items-center justify-center select-none whitespace-nowrap px-1 ${
+                mobileFeedTab === 'explore'
+                  ? 'font-bold text-slate-900 dark:text-white'
+                  : 'font-medium text-slate-500 dark:text-slate-400 active:text-slate-800 dark:active:text-slate-200'
+              }`}
+            >
+              <span>{isHindi ? 'एक्सप्लोर' : 'Explore'}</span>
+              {mobileFeedTab === 'explore' && (
+                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-11 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
               )}
             </button>
 
@@ -1538,7 +1559,7 @@ export const Home: React.FC = () => {
                 setMobileFeedTab('following');
                 window.scrollTo({ top: 0, behavior: 'instant' });
               }}
-              className={`relative h-10 text-[13.5px] transition-colors cursor-pointer flex items-center justify-center select-none ${
+              className={`relative h-10 text-[13px] transition-colors cursor-pointer flex items-center justify-center select-none whitespace-nowrap px-1 ${
                 mobileFeedTab === 'following'
                   ? 'font-bold text-slate-900 dark:text-white'
                   : 'font-medium text-slate-500 dark:text-slate-400 active:text-slate-800 dark:active:text-slate-200'
@@ -1546,7 +1567,7 @@ export const Home: React.FC = () => {
             >
               <span>{isHindi ? 'फ़ॉलोइंग' : 'Following'}</span>
               {mobileFeedTab === 'following' && (
-                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-12 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
+                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-11 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
               )}
             </button>
           </div>
@@ -1643,6 +1664,17 @@ export const Home: React.FC = () => {
         </div>
       ) : isTrendingFeed ? (
         <Trending embedded refreshSignal={trendingRefreshSignal} />
+      ) : isExploreFeed ? (
+        <Suspense
+          fallback={
+            <div className="max-w-[600px] mx-auto px-3 py-4 space-y-3 animate-pulse">
+              <div className="h-24 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+              <div className="h-44 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+            </div>
+          }
+        >
+          <LazyCommunityPage embedded />
+        </Suspense>
       ) : isFollowingFeed ? (
         <Subscriptions
           embedded

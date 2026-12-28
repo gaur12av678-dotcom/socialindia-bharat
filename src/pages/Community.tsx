@@ -20,7 +20,7 @@ const FILTER_OPTIONS: Array<{
   { id: 'poll', labelEn: 'Polls', labelHi: 'पोल' },
 ];
 
-export const CommunityPage: React.FC = () => {
+export const CommunityPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { isHindi } = useTranslation();
   const initialCached = React.useMemo(
     () => postService.getCachedPostsPage({ pageSize: PAGE_SIZE, postType: 'all' }),
@@ -188,36 +188,38 @@ export const CommunityPage: React.FC = () => {
   }, [hasMore, loading, loadingMore, loadMorePosts]);
 
   return (
-    <div className="max-w-[600px] mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4">
+    <div className={`max-w-[600px] mx-auto px-3 sm:px-4 ${embedded ? 'py-3 space-y-3' : 'py-4 sm:py-6 space-y-4'}`}>
       
       {/* Clean Editorial Header */}
-      <div className="flex items-center justify-between gap-4 px-0.5">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-            {isHindi ? 'एक्सप्लोर' : 'Explore'}
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {isHindi ? 'फ़ोटो, वीडियो और पोस्ट के ज़रिए सबके साथ जुड़ें' : 'Photos, videos and updates from the community'}
-          </p>
-        </div>
+      {!embedded && (
+        <div className="flex items-center justify-between gap-4 px-0.5">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+              {isHindi ? 'एक्सप्लोर' : 'Explore'}
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {isHindi ? 'फ़ोटो, वीडियो और पोस्ट के ज़रिए सबके साथ जुड़ें' : 'Photos, videos and updates from the community'}
+            </p>
+          </div>
 
-        <button
-          type="button"
-          onClick={() => loadInitialPosts(filterType)}
-          disabled={loading || refreshing}
-          className="h-9 w-9 flex items-center justify-center border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#121215] hover:bg-slate-50 dark:hover:bg-slate-800/80 rounded-lg text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
-          title={isHindi ? 'फ़ीड रीफ़्रेश करें' : 'Refresh Feed'}
-          aria-label={isHindi ? 'फ़ीड रीफ़्रेश करें' : 'Refresh Feed'}
-        >
-          <RefreshCw className={`w-4 h-4 ${loading || refreshing ? 'animate-spin text-blue-600' : ''}`} />
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => loadInitialPosts(filterType)}
+            disabled={loading || refreshing}
+            className="h-9 w-9 flex items-center justify-center border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#121215] hover:bg-slate-50 dark:hover:bg-slate-800/80 rounded-lg text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+            title={isHindi ? 'फ़ीड रीफ़्रेश करें' : 'Refresh Feed'}
+            aria-label={isHindi ? 'फ़ीड रीफ़्रेश करें' : 'Refresh Feed'}
+          >
+            <RefreshCw className={`w-4 h-4 ${loading || refreshing ? 'animate-spin text-blue-600' : ''}`} />
+          </button>
+        </div>
+      )}
 
       {/* Create Community Post Box */}
       <CreatePostBox />
 
       {/* Sticky Home-style Filter Chip Bar */}
-      <div className="si-filter-bar sticky top-0 z-20 -mx-3 sm:-mx-4 px-3 sm:px-4 bg-white/95 dark:bg-[#0f0f0f]/95 backdrop-blur-md border-b border-[#e5e5e5] dark:border-[#262626] transition-colors">
+      <div className={`si-filter-bar sticky ${embedded ? 'top-10 z-10' : 'top-0 z-20'} -mx-3 sm:-mx-4 px-3 sm:px-4 bg-white/95 dark:bg-[#0f0f0f]/95 backdrop-blur-md border-b border-[#e5e5e5] dark:border-[#262626] transition-colors`}>
         <div
           aria-label={isHindi ? 'एक्सप्लोर फ़िल्टर' : 'Explore filters'}
           data-no-scrollbar="true"

@@ -926,7 +926,7 @@ export const ChatInfoModal: React.FC<ChatInfoModalProps> = ({
               </h4>
               {session.isVerified && (
                 <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-blue-600 text-white">
-                  <Check className="h-2.5 w-2.5 stroke-[4]" />
+                  <Check className="h-2.5 w-2.5 text-white" stroke="#ffffff" strokeWidth={3.5} />
                 </span>
               )}
             </div>

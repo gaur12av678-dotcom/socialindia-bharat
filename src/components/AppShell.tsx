@@ -132,17 +132,35 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     return () => window.removeEventListener('socialindia:ambient-mode-change', handleAmbientChange);
   }, []);
 
+  const [isChatThreadOpen, setIsChatThreadOpen] = useState(false);
+
+  useEffect(() => {
+    const handleChatThreadChange = (event: Event) => {
+      const isOpen = Boolean((event as CustomEvent<{ isOpen?: boolean }>).detail?.isOpen);
+      setIsChatThreadOpen(isOpen);
+    };
+    window.addEventListener('socialindia:chat-thread-change', handleChatThreadChange);
+    return () => window.removeEventListener('socialindia:chat-thread-change', handleChatThreadChange);
+  }, []);
+
+  useEffect(() => {
+    if (!isChatPage) {
+      setIsChatThreadOpen(false);
+    }
+  }, [isChatPage]);
+
   // Mobile bottom bar & tools hidden on:
   // 1. Settings ('settings')
   // 2. Search ('search' and when mobile search bar is active)
   // 3. Admin Hub ('admin')
   // 4. Watch ('watch')
+  // 5. Active chat conversation thread (kept visible on chat directory list)
   const shouldHideBottomNav = 
     isWatchPage ||
+    (isChatPage && isChatThreadOpen) ||
     route.path === 'upload' ||
     route.path === 'settings' ||
     route.path === 'search' ||
-    isChatPage ||
     isNotificationsPage ||
     route.path === 'admin';
   const [sidebarOpen, setSidebarOpen] = useState(typeof window !== 'undefined' ? window.innerWidth >= 768 : false);
@@ -871,7 +889,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                     void import('../pages/Chat');
                   }}
                   onClick={() => navigate('chat')}
-                  className={`p-2 rounded-xl transition-colors cursor-pointer relative ${
+                  className={`hidden md:inline-flex items-center justify-center p-2 rounded-xl transition-colors cursor-pointer relative ${
                     isShortsPage
                       ? 'hover:bg-white/10 text-white'
                       : 'hover:bg-[#eff6ff] dark:hover:bg-[#1e293b] text-slate-700 dark:text-slate-300'
@@ -1812,7 +1830,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           {(() => {
             const isHomeActive = route.path === 'home' && !route.searchParams?.category;
             const isClipsActive = route.path === 'shorts';
-            const isExploreActive = route.path === 'explore' || route.path === 'community';
+            const isChatTabActive = route.path === 'chat' || route.path === 'messages';
             const isYouActive =
               route.path === 'profile-menu' || route.path === 'creator' || route.path === 'channel';
 
@@ -1893,26 +1911,39 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                   </span>
                 </button>
 
-                {/* Explore */}
+                {/* Chat (moved from top bar, replacing Explore) */}
                 <button
                   type="button"
-                  onClick={() => navigate('explore')}
-                  aria-current={isExploreActive ? 'page' : undefined}
+                  onPointerDown={() => {
+                    void import('../pages/Chat');
+                    if (activeUid) void chatService.warmUserChats(activeUid);
+                  }}
+                  onClick={() => navigate('chat')}
+                  aria-current={isChatTabActive ? 'page' : undefined}
+                  aria-label={isHindi ? 'मैसेज और चैट' : 'Messages & Chat'}
                   className={`relative flex flex-col items-center justify-center gap-0.5 min-w-0 h-full px-1 transition-colors duration-150 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 cursor-pointer ${
-                    isExploreActive ? activeTone : inactiveTone
+                    isChatTabActive ? activeTone : inactiveTone
                   }`}
                 >
-                  {isExploreActive && (
+                  {isChatTabActive && (
                     <span
                       aria-hidden="true"
                       className={`absolute top-0 left-1/2 -translate-x-1/2 w-5 h-[2.5px] rounded-b-full ${indicatorTone}`}
                     />
                   )}
-                  <span className="h-6 w-6 flex items-center justify-center">
-                    <Globe className="w-[21px] h-[21px]" strokeWidth={isExploreActive ? 2.4 : 1.85} />
+                  <span className="relative h-6 w-6 flex items-center justify-center">
+                    <MessageCircle className="w-[21px] h-[21px]" strokeWidth={isChatTabActive ? 2.4 : 1.85} />
+                    {unreadChatCount > 0 && (
+                      <span
+                        aria-label={isHindi ? `${unreadChatCount} अपठित संदेश` : `${unreadChatCount} unread messages`}
+                        className="absolute -top-1 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white text-[9.5px] font-bold leading-none flex items-center justify-center ring-2 ring-white dark:ring-[#0f0f0f]"
+                      >
+                        {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                      </span>
+                    )}
                   </span>
-                  <span className={`text-[10.5px] leading-none truncate max-w-full ${isExploreActive ? 'font-bold' : 'font-medium'}`}>
-                    {isHindi ? 'एक्सप्लोर' : 'Explore'}
+                  <span className={`text-[10.5px] leading-none truncate max-w-full ${isChatTabActive ? 'font-bold' : 'font-medium'}`}>
+                    {isHindi ? 'चैट' : 'Chat'}
                   </span>
                 </button>
 

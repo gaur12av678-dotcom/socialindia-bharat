@@ -390,6 +390,15 @@ html:not(.dark) :is(button,a,[role="button"],[role="tab"],[role="menuitem"]):is(
   -webkit-text-fill-color: #1f2937 !important;
 }
 
+/* Preserve crisp white text/icons inside nested saturated blue badges (verified ticks, unread pills) */
+html:not(.dark) :is(span,div):is([class*="bg-blue-500"],[class*="bg-blue-600"],[class*="bg-blue-700"]).text-white,
+html:not(.dark) :is(span,div):is([class*="bg-blue-500"],[class*="bg-blue-600"],[class*="bg-blue-700"]).text-white :is(span,svg,i),
+html:not(.dark) :is(button,a,[role="button"]):hover :is(span,div):is([class*="bg-blue-500"],[class*="bg-blue-600"],[class*="bg-blue-700"]).text-white,
+html:not(.dark) :is(button,a,[role="button"]):hover :is(span,div):is([class*="bg-blue-500"],[class*="bg-blue-600"],[class*="bg-blue-700"]).text-white :is(span,svg,i) {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
 /* ============================================================
    FOLLOW / FOLLOWING BUTTONS: Guaranteed Contrast Everywhere
    ============================================================ */
