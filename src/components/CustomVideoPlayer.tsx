@@ -16,7 +16,7 @@ import {
   ensureYouTubeIframeApi,
   shouldPauseMediaInBackground,
 } from '../utils/videoUtils';
-import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
+import { PUBLIC_ADS_DISABLED, ADSTERRA_ADS_ENABLED } from '../config/adsConfig';
 import { useRouter } from '../hooks/useRouter';
 import { useTranslation } from '../i18n';
 import { playbackProgressService } from '../services/playbackProgressService';
@@ -441,6 +441,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
   const [showNativeOverlayAd, setShowNativeOverlayAd] = useState(false);
   const nativeAdDecisionRef = useRef<{ videoId: string; shouldShow: boolean } | null>(null);
   const nativeAdDismissedRef = useRef<string | null>(null);
+  const pausedForNativeAdRef = useRef(false);
 
   // YouTube Mobile Features State
   const [isScreenLocked, setIsScreenLocked] = useState(false);
@@ -545,6 +546,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     setShowNativeOverlayAd(false);
     nativeAdDecisionRef.current = null;
     nativeAdDismissedRef.current = null;
+    pausedForNativeAdRef.current = false;
     lastMidRollSlotRef.current = 0;
     hasAppliedSeekRef.current = false;
     lastSeekTriggerRef.current = seekTrigger;
@@ -1576,7 +1578,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
   // Trigger Adsterra Native Banner overlay once playback actually starts (every 3 eligible views)
   useEffect(() => {
-    if (PUBLIC_ADS_DISABLED || videoAdsConfig?.enabled === false) {
+    if (!ADSTERRA_ADS_ENABLED || videoAdsConfig?.enabled === false) {
       setShowNativeOverlayAd(false);
       return;
     }
@@ -1598,7 +1600,6 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
       videoId: video.videoId,
       isLive: Boolean(video.isLive),
       viewerUid: viewerProfile?.uid || null,
-      isPro: Boolean(viewerProfile?.isPro),
       videoAdsConfig,
     });
     nativeAdDecisionRef.current = { videoId: video.videoId, shouldShow: decision.shouldShowAd };
@@ -1613,7 +1614,6 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     activePlayerAd,
     mediaError,
     viewerProfile?.uid,
-    viewerProfile?.isPro,
     videoAdsConfig,
   ]);
 
@@ -2798,24 +2798,43 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         </div>
       )}
 
-      {/* ADSTERRA NATIVE BANNER PLAYER OVERLAY (non-interruptive, 5s auto-dismiss, 1 per 3 views) */}
+      {/* FULL-FRAME YOUTUBE-STYLE SKIPPABLE ADSTERRA AD (pauses video on render, auto-resumes on skip/end, 1 per 3 views) */}
       <AdsterraNativePlayerOverlay
-        key={`adsterra-native-${video.videoId}`}
+        key={`adsterra-full-ad-${video.videoId}`}
         isVisible={showNativeOverlayAd && !activePlayerAd && !mediaError}
-        durationSeconds={videoAdsConfig?.nativeOverlayDurationSeconds || 5}
-        liftAboveControls={controlsVisible}
+        durationSeconds={Math.max(10, videoAdsConfig?.nativeOverlayDurationSeconds || 10)}
         isHindi={isHindi}
         onRendered={() => {
           confirmNativePlayerAdRendered({
             videoId: video.videoId,
             viewerUid: viewerProfile?.uid || null,
           });
+          // Pause underlying video only once the real ad creative has rendered
+          pausedForNativeAdRef.current = true;
+          clearYtAutoplayWatchdog();
+          try {
+            ytPlayerRef.current?.pauseVideo?.();
+          } catch (_) {}
+          if (videoRef.current && !videoRef.current.paused) {
+            videoRef.current.pause();
+          }
         }}
         onDismiss={() => {
           nativeAdDismissedRef.current = video.videoId;
           setShowNativeOverlayAd(false);
+          if (pausedForNativeAdRef.current) {
+            pausedForNativeAdRef.current = false;
+            if (isMountedRef.current && !isDocumentBackgrounded() && !isUserPausedRef.current && !activeAdRef.current) {
+              if (parsedMedia.type === 'youtube' && ytPlayerRef.current) {
+                startYouTubePlaybackWithFallback(ytPlayerRef.current);
+              } else if (videoRef.current) {
+                attemptDirectPlay();
+              }
+            }
+          }
         }}
         onUnavailable={() => {
+          pausedForNativeAdRef.current = false;
           releaseFailedNativePlayerAdAttempt({
             videoId: video.videoId,
             viewerUid: viewerProfile?.uid || null,

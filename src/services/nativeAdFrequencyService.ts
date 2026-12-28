@@ -1,11 +1,11 @@
 import { VideoAdsConfig } from '../types';
-import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
+import { ADSTERRA_ADS_ENABLED } from '../config/adsConfig';
 
 export const NATIVE_PLAYER_AD_FREQUENCY = 3;
 export const AD_CONSENT_STORAGE_KEY = 'si_ad_consent';
 const FREQ_STORAGE_PREFIX = 'si_native_player_ad_freq_';
 const SESSION_SEEN_PREFIX = 'si_native_player_ad_seen_';
-const SAME_VIDEO_COOLDOWN_MS = 10 * 60 * 1000;
+const SAME_VIDEO_COOLDOWN_MS = 5 * 60 * 1000;
 
 export interface NativeAdFrequencyState {
   eligibleViews: number;
@@ -160,7 +160,7 @@ export function evaluateNativePlayerAdEligibility(
   const videoId = (input.videoId || '').trim();
   const state = readFrequencyState(input.viewerUid);
 
-  if (PUBLIC_ADS_DISABLED) {
+  if (!ADSTERRA_ADS_ENABLED) {
     return { shouldShowAd: false, eligibleViews: state.eligibleViews, reason: 'ads_disabled' };
   }
   if (!videoId) {
@@ -174,9 +174,6 @@ export function evaluateNativePlayerAdEligibility(
   }
   if (input.isLive) {
     return { shouldShowAd: false, eligibleViews: state.eligibleViews, reason: 'live_stream' };
-  }
-  if (input.isPro && (input.videoAdsConfig?.skipForGoPro ?? true)) {
-    return { shouldShowAd: false, eligibleViews: state.eligibleViews, reason: 'pro_ad_free' };
   }
   if (!hasAdConsent()) {
     return { shouldShowAd: false, eligibleViews: state.eligibleViews, reason: 'consent_or_privacy_blocked' };

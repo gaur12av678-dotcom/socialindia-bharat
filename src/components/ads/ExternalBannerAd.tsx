@@ -1,5 +1,6 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
-import { PUBLIC_ADS_DISABLED } from '../../config/adsConfig';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { X } from 'lucide-react';
+import { ADSTERRA_ADS_ENABLED } from '../../config/adsConfig';
 
 interface ExternalBannerAdProps {
   adKey?: string;
@@ -13,21 +14,46 @@ interface ExternalBannerAdProps {
 type AdLoadStatus = 'loading' | 'loaded' | 'empty';
 
 export const ExternalBannerAd: React.FC<ExternalBannerAdProps> = ({
-  adKey = 'ccae10195e294c81346cb1778cc17697',
-  scriptSrc = 'https://bicea.org/22/ccae10195e294c81346cb1778cc17697',
-  width = 300,
-  height = 250,
+  adKey = 'a87583553f4aeee22f68cfeda92d3612',
+  scriptSrc = 'https://bicea.org/22/a87583553f4aeee22f68cfeda92d3612',
+  width = 320,
+  height = 50,
   className = '',
-  label = 'Advertisement',
+  label = 'Sponsored',
 }) => {
   const instanceId = useId();
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
-  const [adStatus, setAdStatus] = useState<AdLoadStatus>(PUBLIC_ADS_DISABLED ? 'empty' : 'loading');
+  const [adStatus, setAdStatus] = useState<AdLoadStatus>(ADSTERRA_ADS_ENABLED ? 'loading' : 'empty');
+  const [dismissed, setDismissed] = useState(false);
+  const [scale, setScale] = useState(1);
+  const wrapperRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (PUBLIC_ADS_DISABLED) return;
+    setDismissed(false);
+  }, [adKey, scriptSrc]);
+
+  useEffect(() => {
+    if (!ADSTERRA_ADS_ENABLED || dismissed) return;
+    const el = wrapperRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateScale = () => {
+      const available = Math.max(0, el.clientWidth - 2);
+      if (available > 0 && available < width) {
+        setScale(Math.max(0.7, available / width));
+      } else {
+        setScale(1);
+      }
+    };
+    updateScale();
+    const ro = new ResizeObserver(updateScale);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [width, adStatus, dismissed]);
+
+  useEffect(() => {
+    if (!ADSTERRA_ADS_ENABLED || dismissed) return;
     const handleOnline = () => {
       setIsOnline(true);
       setAdStatus('loading');
@@ -42,10 +68,10 @@ export const ExternalBannerAd: React.FC<ExternalBannerAdProps> = ({
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
+  }, [dismissed]);
 
   useEffect(() => {
-    if (PUBLIC_ADS_DISABLED || !isOnline) {
+    if (!ADSTERRA_ADS_ENABLED || dismissed || !isOnline) {
       setAdStatus('empty');
       return;
     }
@@ -73,7 +99,7 @@ export const ExternalBannerAd: React.FC<ExternalBannerAdProps> = ({
       window.removeEventListener('message', handleMessage);
       window.clearTimeout(fallbackTimer);
     };
-  }, [instanceId, isOnline, adKey, scriptSrc]);
+  }, [instanceId, isOnline, adKey, scriptSrc, dismissed]);
 
   const srcDoc = useMemo(() => {
     const safeKey = adKey.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -136,13 +162,16 @@ export const ExternalBannerAd: React.FC<ExternalBannerAdProps> = ({
           var w = Math.max(rect.width || 0, el.offsetWidth || 0, attrW);
           var h = Math.max(rect.height || 0, el.offsetHeight || 0, attrH);
 
+          var minW = Math.min(120, Math.round(${width} * 0.5));
+          var minH = Math.min(50, Math.round(${height} * 0.7));
+
           // Ignore tiny 1x1 tracking pixels; require an actual ad creative footprint
           if (tag === 'IFRAME' || tag === 'INS' || tag === 'OBJECT' || tag === 'EMBED' || tag === 'CANVAS' || tag === 'VIDEO') {
-            return w >= 50 && h >= 50;
+            return w >= minW && h >= minH;
           }
           if (tag === 'IMG') {
             if (el.complete) {
-              return w >= 50 && h >= 50 && el.naturalWidth >= 50;
+              return w >= minW && h >= minH && el.naturalWidth >= minW;
             }
             if (!el.__siWatched) {
               el.__siWatched = true;
@@ -154,7 +183,7 @@ export const ExternalBannerAd: React.FC<ExternalBannerAdProps> = ({
             var nested = el.querySelector('iframe, img, ins, a, object, embed, canvas, video');
             if (nested && isVisibleCreative(nested)) return true;
           }
-          return w >= 50 && h >= 50 && ((el.children && el.children.length > 0) || (el.textContent || '').trim().length > 0);
+          return w >= minW && h >= minH && ((el.children && el.children.length > 0) || (el.textContent || '').trim().length > 0);
         }
 
         function scanForCreative() {
@@ -212,46 +241,59 @@ export const ExternalBannerAd: React.FC<ExternalBannerAdProps> = ({
 </html>`;
   }, [adKey, scriptSrc, width, height, instanceId]);
 
-  if (PUBLIC_ADS_DISABLED || !isOnline || adStatus === 'empty') {
+  if (!ADSTERRA_ADS_ENABLED || dismissed || !isOnline || adStatus === 'empty') {
     return null;
   }
 
   const isLoading = adStatus === 'loading';
+  const scaledWidth = Math.round(width * scale);
+  const scaledHeight = Math.round(height * scale);
 
   return (
     <div
+      ref={wrapperRef}
       aria-hidden={isLoading}
       style={
         isLoading
           ? {
               height: 0,
               minHeight: 0,
-              marginTop: 0,
-              marginBottom: 0,
-              paddingTop: 0,
-              paddingBottom: 0,
-              borderWidth: 0,
+              margin: 0,
+              padding: 0,
               overflow: 'hidden',
               opacity: 0,
               pointerEvents: 'none',
             }
           : undefined
       }
-      className={
-        isLoading
-          ? 'w-full'
-          : `w-full overflow-hidden rounded-2xl border border-slate-200/70 dark:border-[#334155] bg-white dark:bg-[#111827] p-2.5 flex flex-col items-center justify-center ${className}`
-      }
+      className={isLoading ? 'w-full' : `w-full flex justify-center ${className}`}
     >
-      {!isLoading && (
-        <p className="w-full text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 pb-1.5 text-left">
-          {label}
-        </p>
-      )}
-      <div className="w-full flex items-center justify-center">
+      <div
+        className={
+          isLoading
+            ? ''
+            : 'overflow-hidden rounded-xl border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#111827] flex flex-col'
+        }
+        style={isLoading ? undefined : { width: scaledWidth + 2 }}
+      >
+        {!isLoading && (
+          <div className="h-5 px-2 flex items-center justify-between border-b border-slate-100 dark:border-white/[0.08] bg-slate-50/80 dark:bg-white/[0.04]">
+            <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400 leading-none">
+              {label}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDismissed(true)}
+              aria-label="Close advertisement"
+              className="w-4 h-4 rounded flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
         <div
-          className="mx-auto flex items-center justify-center overflow-hidden rounded-xl max-w-full"
-          style={{ width, height }}
+          className="overflow-hidden flex items-start justify-center"
+          style={{ width: scaledWidth, height: scaledHeight }}
         >
           <iframe
             title={label}
@@ -260,8 +302,13 @@ export const ExternalBannerAd: React.FC<ExternalBannerAdProps> = ({
             height={height}
             scrolling="no"
             frameBorder={0}
-            className="border-0 overflow-hidden block mx-auto max-w-full"
-            style={{ width, height }}
+            className="border-0 overflow-hidden block shrink-0"
+            style={{
+              width,
+              height,
+              transform: scale < 1 ? `scale(${scale})` : undefined,
+              transformOrigin: 'top center',
+            }}
           />
         </div>
       </div>

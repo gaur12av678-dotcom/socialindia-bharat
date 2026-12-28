@@ -25,7 +25,7 @@ import { SponsoredAdCard } from '../components/ads/SponsoredAdCard';
 import { AdSenseSlot } from '../components/ads/AdSenseSlot';
 import { FollowSnowman } from '../components/ChristmasCelebration';
 import { ExternalBannerAd } from '../components/ads/ExternalBannerAd';
-import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
+import { PUBLIC_ADS_DISABLED, ADSTERRA_ADS_ENABLED } from '../config/adsConfig';
 import { CustomVideoPlayer } from '../components/CustomVideoPlayer';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { MediaActionMenu } from '../components/MediaActionMenu';
@@ -3451,7 +3451,7 @@ export const Watch: React.FC = () => {
                             e.stopPropagation();
                             navigate('watch', pVid.videoId, playlistNavParams);
                           }}
-                          className={`block text-[12.5px] line-clamp-2 leading-snug cursor-pointer ${
+                          className={`text-[12.5px] line-clamp-2 leading-snug cursor-pointer ${
                             isCurrent
                               ? 'font-semibold text-slate-950 dark:text-white'
                               : 'font-medium text-slate-800 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white'
@@ -3492,6 +3492,19 @@ export const Watch: React.FC = () => {
             />
           )}
 
+        {/* External Adsterra Banner (compact 320x50 above category chips, YouTube-style right sidebar) */}
+        {ADSTERRA_ADS_ENABLED && isOnline && (
+          <ExternalBannerAd
+            key={video.videoId}
+            adKey="a87583553f4aeee22f68cfeda92d3612"
+            scriptSrc="https://bicea.org/22/a87583553f4aeee22f68cfeda92d3612"
+            width={320}
+            height={50}
+            label={isHindi ? 'विज्ञापन' : 'Sponsored'}
+            className="px-2 sm:px-0"
+          />
+        )}
+
         {/* Category Filter Bar (Desktop) */}
         {(isOnline || displayedSidebarVideos.length > 0) && (
           <div className="hidden md:flex items-center gap-2 overflow-x-auto pb-0.5 scrollbar-none">
@@ -3512,16 +3525,6 @@ export const Watch: React.FC = () => {
                 </button>
               );
             })}
-          </div>
-        )}
-
-        {/* External Native / Iframe Ad Banner (300x250 above Suggested videos) */}
-        {!PUBLIC_ADS_DISABLED && isOnline && (
-          <div className="px-3.5 sm:px-0">
-            <ExternalBannerAd
-              key={video.videoId}
-              label={isHindi ? 'विज्ञापन' : 'Advertisement'}
-            />
           </div>
         )}
 
@@ -3659,7 +3662,7 @@ export const Watch: React.FC = () => {
                     </a>
 
                     {/* Video Info */}
-                    <div className="min-w-0 flex-1 flex flex-col justify-between pr-0.5 md:pr-0 md:py-0.5">
+                    <div className="min-w-0 flex-1 flex flex-col justify-start pr-0.5 md:pr-0 md:py-0.5">
                       <a
                         href={relWatchUrl}
                         draggable={true}
@@ -3676,7 +3679,7 @@ export const Watch: React.FC = () => {
                           navigate('watch', v.videoId);
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
-                        className="block text-[15px] sm:text-[14px] md:text-[13.5px] font-medium text-slate-950 dark:text-[#f1f1f1] leading-[1.35] line-clamp-2 mb-0.5 md:mb-0 cursor-pointer"
+                        className="text-[15px] sm:text-[14px] md:text-[13.5px] font-medium text-slate-950 dark:text-[#f1f1f1] leading-[1.3] line-clamp-2 mb-0.5 md:mb-0 cursor-pointer"
                       >
                         {v.title}
                       </a>
