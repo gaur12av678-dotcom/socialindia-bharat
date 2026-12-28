@@ -93,6 +93,7 @@ export const ChatImageMessage: React.FC<ChatImageMessageProps> = ({
 
   return (
     <div
+      onContextMenu={(e) => e.preventDefault()}
       className={`mb-2 relative group overflow-hidden rounded-xl bg-slate-200/70 dark:bg-black/35 ${
         status !== 'loaded' && !isUploading
           ? 'min-w-[210px] sm:min-w-[240px] min-h-[168px]'
@@ -107,6 +108,8 @@ export const ChatImageMessage: React.FC<ChatImageMessageProps> = ({
           loading="eager"
           decoding="async"
           referrerPolicy="no-referrer"
+          draggable={false}
+          onContextMenu={(e) => e.preventDefault()}
           onLoad={handleImgLoad}
           onError={handleImgError}
           onClick={() => !isUploading && status === 'loaded' && onOpenLightbox()}

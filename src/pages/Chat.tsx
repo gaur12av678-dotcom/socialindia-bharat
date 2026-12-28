@@ -3788,6 +3788,7 @@ export const ChatPage: React.FC = () => {
                                         {/* Media content: Video */}
                                         {m.mediaUrl && m.mediaType === 'video' && (
                                           <div
+                                            onContextMenu={(e) => e.preventDefault()}
                                             className={`relative group overflow-hidden bg-black cursor-pointer ${
                                               isStandaloneVideo ? 'rounded-2xl' : 'mb-1.5 rounded-xl'
                                             }`}
@@ -3798,6 +3799,11 @@ export const ChatPage: React.FC = () => {
                                               muted
                                               playsInline
                                               preload="metadata"
+                                              draggable={false}
+                                              disablePictureInPicture
+                                              disableRemotePlayback
+                                              controlsList="nodownload noplaybackrate noremoteplayback"
+                                              onContextMenu={(e) => e.preventDefault()}
                                               className="max-h-72 w-full bg-black object-cover pointer-events-none block"
                                             />
                                             {m.deliveryStatus !== 'uploading' && (
