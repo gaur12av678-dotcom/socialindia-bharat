@@ -662,7 +662,7 @@ export const UploadPage: React.FC = () => {
             : 'Share your videos and clips with viewers across SocialIndia.'}
         </p>
         <button
-          onClick={() => navigate('login')}
+          onClick={() => navigate('signin')}
           className="mt-6 px-6 py-2.5 bg-[#065fd4] hover:bg-[#054fb1] text-white text-xs font-black rounded-full shadow-md transition-all cursor-pointer"
         >
           {isHindi ? 'अभी साइन इन करें' : 'Sign In Now'}

@@ -3,6 +3,7 @@ import {
   GoogleAuthProvider,
   getRedirectResult,
   signInWithRedirect,
+  browserPopupRedirectResolver,
 } from 'firebase/auth';
 import { auth } from '../firebase';
 import { SocialIndiaLogo } from './SocialIndiaLogo';
@@ -62,7 +63,7 @@ export const AndroidOAuthBridge: React.FC = () => {
     let active = true;
     (async () => {
       try {
-        const redirectResult = await getRedirectResult(auth);
+        const redirectResult = await getRedirectResult(auth, browserPopupRedirectResolver);
         if (!active) return;
 
         if (redirectResult && redirectResult.user) {
@@ -105,7 +106,7 @@ export const AndroidOAuthBridge: React.FC = () => {
 
     try {
       sessionStorage.setItem(ANDROID_OAUTH_SESSION_KEY, '1');
-      await signInWithRedirect(auth, provider);
+      await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
     } catch (err: any) {
       try {
         sessionStorage.removeItem(ANDROID_OAUTH_SESSION_KEY);

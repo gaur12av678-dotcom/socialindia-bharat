@@ -281,7 +281,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
   const handleLike = () => {
     if (!currentUser) {
       addToast(isHindi ? 'लाइक करने के लिए कृपया साइन इन करें।' : 'Please sign in to like this post.', 'info');
-      navigate('login');
+      navigate('signin');
       return;
     }
 
@@ -312,7 +312,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
   const handleDislike = () => {
     if (!currentUser) {
       addToast(isHindi ? 'डिसलाइक करने के लिए कृपया साइन इन करें।' : 'Please sign in to react to this post.', 'info');
-      navigate('login');
+      navigate('signin');
       return;
     }
 
@@ -343,7 +343,7 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
   const handleVote = (optionId: string) => {
     if (!currentUser) {
       addToast(isHindi ? 'वोट करने के लिए कृपया साइन इन करें।' : 'Please sign in to vote in this poll.', 'info');
-      navigate('login');
+      navigate('signin');
       return;
     }
     if (!poll || userVotedOptionId === optionId) return;

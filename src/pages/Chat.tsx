@@ -2820,7 +2820,7 @@ export const ChatPage: React.FC = () => {
             : 'Sign in to access your encrypted messages, creator conversations, and private groups.'}
         </p>
         <button 
-          onClick={() => navigate('login')} 
+          onClick={() => navigate('signin')} 
           className="mt-5 min-h-[42px] px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-xl shadow-xs transition-colors cursor-pointer"
         >
           {t('sign_in', 'Sign In Now')}

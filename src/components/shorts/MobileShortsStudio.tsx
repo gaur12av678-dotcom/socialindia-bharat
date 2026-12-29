@@ -1553,7 +1553,7 @@ export const MobileShortsStudio: React.FC<MobileShortsStudioProps> = ({
     setPublishError(null);
     if (!currentUser || !currentUserProfile) {
       addToast('Please sign in to publish Clips.', 'error');
-      navigate('login');
+      navigate('signin');
       return;
     }
 

@@ -112,7 +112,7 @@ export const WatchHistory: React.FC = () => {
           {isHindi ? 'SocialIndia पर देखे गए वीडियो का रिकॉर्ड रखें।' : "Track what you've watched on SocialIndia."}
         </p>
         <button
-          onClick={() => navigate('login')}
+          onClick={() => navigate('signin')}
           className="mt-5 px-6 py-2.5 bg-[#065fd4] hover:bg-[#054fb1] text-white font-bold text-xs rounded-full shadow-md cursor-pointer"
         >
           {t('sign_in', 'Sign In')}

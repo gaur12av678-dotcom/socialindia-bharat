@@ -477,7 +477,7 @@ export const PlaylistsPage: React.FC = () => {
             : 'Create custom playlists, save videos to watch later, and organize your favorite creator content.'}
         </p>
         <button
-          onClick={() => navigate('login')}
+          onClick={() => navigate('signin')}
           className="mt-6 px-8 py-3 bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-extrabold text-xs uppercase tracking-wider rounded-full shadow-lg shadow-blue-500/25 transition-all cursor-pointer active:scale-95"
         >
           {isHindi ? 'साइन इन करें' : 'Sign In Now'}

@@ -439,7 +439,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       pending();
     } else if (!authLoading) {
       pendingProtectedActionRef.current = null;
-      navigate('login');
+      navigate('signin');
     }
   }, [activeUid, authLoading, navigate]);
 
@@ -449,7 +449,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     } else if (authLoading) {
       pendingProtectedActionRef.current = action;
     } else {
-      navigate('login');
+      navigate('signin');
     }
   };
 
@@ -1322,7 +1322,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
             <div ref={guestRef} className="flex items-center gap-2 relative">
               <button
                 type="button"
-                onClick={() => navigate('login')}
+                onClick={() => navigate('signin')}
                 className={`px-3 sm:px-3.5 py-1.5 rounded-full border font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 shrink-0 ${
                   isShortsPage
                     ? 'border-white/30 text-white hover:bg-white/10'

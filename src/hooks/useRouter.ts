@@ -88,6 +88,7 @@ export function buildRoutePath(
   const rawPath = (path || 'home').replace(/^\/+/, '');
   let cleanPath = rawPath;
   if (rawPath === 'shorts') cleanPath = 'clips';
+  else if (rawPath === 'login') cleanPath = 'signin';
   else if (rawPath === 'community' || rawPath === 'posts') cleanPath = 'explore';
   else if (rawPath === 'playlist') cleanPath = 'playlists';
 
@@ -113,6 +114,8 @@ function getCanonicalUrlForLocation(): string | null {
   const hasLegacyHash = rawHash.startsWith('#/') || rawHash === '#';
   const currentPathname = window.location.pathname || '/';
   const needsAliasUpgrade =
+    currentPathname === '/login' ||
+    currentPathname.startsWith('/login/') ||
     currentPathname === '/community' ||
     currentPathname.startsWith('/community/') ||
     currentPathname === '/posts' ||

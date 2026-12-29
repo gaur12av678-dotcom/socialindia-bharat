@@ -250,7 +250,7 @@ export const NotificationsPage: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => navigate('login')}
+              onClick={() => navigate('signin')}
               className="min-h-[44px] px-6 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-sm font-semibold cursor-pointer active:scale-[0.98] transition-all"
             >
               {isHindi ? 'साइन इन करें' : 'Sign in'}

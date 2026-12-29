@@ -87,7 +87,7 @@ export const CreatePostBox: React.FC<CreatePostBoxProps> = ({ onPostCreated, cla
           {isHindi ? 'कम्युनिटी पोस्ट, इमेज या वीडियो शेयर करने के लिए साइन इन करें।' : 'Sign in to publish community posts, share photos, or post videos.'}
         </p>
         <button
-          onClick={() => navigate('login')}
+          onClick={() => navigate('signin')}
           className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
         >
           {isHindi ? 'साइन इन करें' : 'Sign In'}

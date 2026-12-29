@@ -113,7 +113,7 @@ export const LikedVideos: React.FC = () => {
             : 'Videos you like across SocialIndia will appear here so you can easily find and rewatch them anytime.'}
         </p>
         <button
-          onClick={() => navigate('login')}
+          onClick={() => navigate('signin')}
           className="mt-5 px-6 py-2.5 bg-[#065fd4] hover:bg-[#054fb1] text-white font-bold text-sm rounded-full shadow-md transition-all active:scale-95 cursor-pointer"
         >
           {t('sign_in', 'Sign In')}

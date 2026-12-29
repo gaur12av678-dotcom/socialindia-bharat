@@ -5,6 +5,7 @@ import {
   indexedDBLocalPersistence,
   browserLocalPersistence,
   inMemoryPersistence,
+  browserPopupRedirectResolver,
   Auth,
 } from 'firebase/auth';
 import { getFirestore, initializeFirestore } from 'firebase/firestore';
@@ -43,6 +44,7 @@ let primaryAuth: Auth;
 try {
   primaryAuth = initializeAuth(app, {
     persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence],
+    popupRedirectResolver: browserPopupRedirectResolver,
   });
 } catch {
   primaryAuth = getAuth(app);
@@ -72,6 +74,7 @@ export function getVaultAuth(uid: string): Auth {
   try {
     vaultAuth = initializeAuth(vaultApp, {
       persistence: [indexedDBLocalPersistence, browserLocalPersistence, inMemoryPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
     });
   } catch {
     vaultAuth = getAuth(vaultApp);

@@ -10,6 +10,7 @@ import {
   signInWithCredential,
   getRedirectResult,
   GoogleAuthProvider,
+  browserPopupRedirectResolver,
   User as FirebaseUser 
 } from 'firebase/auth';
 import { auth } from '../firebase';
@@ -318,7 +319,7 @@ export const authService = {
         throw new Error(`No account found with username "${clean}". Please verify your username or enter your email address.`);
       }
       if (!userDoc.email || userDoc.email.endsWith('@socialindia.com')) {
-        throw new Error(`The account "${clean}" does not have an external Gmail address. Please use the Instant Password Reset option.`);
+        throw new Error(`The account "${clean}" does not have an external email address linked for password reset.`);
       }
       targetEmail = userDoc.email;
       foundUsername = userDoc.username;
@@ -527,12 +528,12 @@ export const authService = {
     }
     provider.setCustomParameters(customParams);
     try {
-      const result = await signInWithPopup(auth, provider);
+      const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
       return await this.syncGoogleUserProfile(result.user);
     } catch (popupErr: any) {
       // If browser blocked popup window, fallback to redirect flow only when top-level (never inside an iframe)
       if (popupErr?.code === 'auth/popup-blocked' && !isEmbeddedIframe()) {
-        await signInWithRedirect(auth, provider);
+        await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
         return new Promise(() => {});
       }
       throw popupErr;
@@ -542,7 +543,7 @@ export const authService = {
   // Check if returning from Google OAuth redirect flow
   async checkRedirectResult(): Promise<{ userProfile: User; emailVerified: boolean; isNewUser: boolean } | null> {
     try {
-      const result = await getRedirectResult(auth);
+      const result = await getRedirectResult(auth, browserPopupRedirectResolver);
       if (result && result.user) {
         return await this.syncGoogleUserProfile(result.user);
       }

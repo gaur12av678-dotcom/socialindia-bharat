@@ -250,7 +250,7 @@ export const ROUTE_SEO_META: Record<string, RouteSeoMeta> = {
   login: {
     title: 'Sign In – SocialIndia',
     description: DEFAULT_DESCRIPTION,
-    canonicalPath: 'login',
+    canonicalPath: 'signin',
     noIndex: true,
   },
   signin: {
