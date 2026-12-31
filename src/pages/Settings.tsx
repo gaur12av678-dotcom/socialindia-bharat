@@ -57,6 +57,7 @@ import { isUserVerified } from '../utils/userUtils';
 import { verificationService } from '../services/verificationService';
 import { monetizationService, MONETIZATION_THRESHOLDS } from '../services/monetizationService';
 import { DailyMissionsPanel } from '../components/rewards/DailyMissionsPanel';
+import { DeleteAccountPanel } from '../components/settings/DeleteAccountPanel';
 import {
   AndroidAppUpdateConfig,
   CHECK_APP_UPDATE_EVENT,
@@ -3394,39 +3395,27 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           {/* TAB: DELETE ACCOUNT                                    */}
           {/* ====================================================== */}
           {activeTab === 'delete_account' && (
-            <div className="space-y-6">
+            <div className="space-y-5">
               <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
                 <h2 className="text-lg font-bold text-rose-600 dark:text-rose-400 tracking-tight">
                   {isHindi ? 'खाता हटाएं' : 'Delete account'}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  {isHindi ? 'खाता स्थायी रूप से हटाने से पहले आवश्यक जानकारी पढ़ें।' : 'Important details before requesting permanent account removal.'}
+                  {isHindi
+                    ? 'खाता स्थायी रूप से हटाने का सत्यापित अनुरोध नीचे से भेजें।'
+                    : 'Submit a verified request to permanently delete your account and data.'}
                 </p>
               </div>
-              <div className="p-4 rounded-xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50 flex items-start gap-3">
-                <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                <div className="space-y-2 text-xs text-rose-800 dark:text-rose-200 leading-relaxed">
-                  <p className="font-semibold">
-                    {isHindi
-                      ? 'चेतावनी: अपना खाता हटाने से आपका सारा चैनल डेटा, वीडियो और पॉइंट्स स्थायी रूप से हट जाएंगे।'
-                      : 'Warning: Deleting your account will permanently delete all your channel data, videos, and points.'}
-                  </p>
-                  <p className="text-rose-700/90 dark:text-rose-300/90">
-                    {isHindi
-                      ? 'खाता हटाने के अनुरोध या सहायता के लिए कृपया सपोर्ट या ग्रीवांस केंद्र से संपर्क करें।'
-                      : 'To submit a verified account deletion request, please contact Support via Feedback or Help & FAQ.'}
-                  </p>
-                  <div className="pt-1 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => navigate('delete-account')}
-                      className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs cursor-pointer transition-colors"
-                    >
-                      {isHindi ? 'खाता हटाने का अनुरोध भेजें' : 'Open deletion form'}
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <DeleteAccountPanel
+                uid={currentUser?.uid}
+                defaultName={currentUserProfile?.displayName || currentUser?.displayName || ''}
+                defaultEmail={currentUser?.email || ''}
+                defaultUsername={currentUserProfile?.username || ''}
+                isHindi={isHindi}
+                compact
+                onOpenPublicPage={() => navigate('delete-account')}
+                onToast={(message, type) => addToast(message, type)}
+              />
             </div>
           )}
 
