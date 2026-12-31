@@ -29,6 +29,7 @@ const Downloads = lazyWithRetry(() => import('./pages/Downloads').then(m => ({ d
 const ChatPage = lazyWithRetry(() => import('./pages/Chat').then(m => ({ default: m.ChatPage })));
 const GetAppPage = lazyWithRetry(() => import('./pages/GetApp').then(m => ({ default: m.GetAppPage })));
 const DeleteAccountPage = lazyWithRetry(() => import('./pages/DeleteAccount').then(m => ({ default: m.DeleteAccountPage })));
+const PlayStoreKitPage = lazyWithRetry(() => import('./pages/PlayStoreKit').then(m => ({ default: m.PlayStoreKitPage })));
 
 const CHUNK_RELOAD_GUARD_KEY = 'socialindia_chunk_reload_at';
 
@@ -502,6 +503,7 @@ function MainAppContent() {
       'app',
       'delete-account',
       'account-deletion',
+      'playstore-kit',
     ]);
     if (!exemptPaths.has(route.path)) {
       try {
@@ -570,6 +572,9 @@ function MainAppContent() {
   }
   if (route.path === 'delete-account' || route.path === 'account-deletion') {
     return <Suspense fallback={<RouteFallback />}><DeleteAccountPage /></Suspense>;
+  }
+  if (route.path === 'playstore-kit') {
+    return <Suspense fallback={<RouteFallback />}><PlayStoreKitPage /></Suspense>;
   }
   if (
     route.path === 'download-app' ||

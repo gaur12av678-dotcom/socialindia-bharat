@@ -7,7 +7,7 @@ import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { adService } from '../services/adService';
 import { AdCampaign } from '../types';
-import { Flame, ArrowRight, Play, RotateCw, ArrowDown, ChevronLeft, ChevronRight, MoreVertical, Share2, ArrowDownToLine, Bookmark, Clock, Ban, WifiOff } from 'lucide-react';
+import { Flame, ArrowRight, Play, RotateCw, ArrowDown, ChevronLeft, ChevronRight, MoreVertical, Share2, ArrowDownToLine, Bookmark, Clock, Ban, Flag, WifiOff } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { ShortsLogo } from '../components/ShortsLogo';
 import { Subscriptions } from './Subscriptions';
@@ -20,6 +20,7 @@ import { playlistService } from '../services/playlistService';
 import { openShareModal } from '../components/ShareModal';
 import { MediaActionMenu } from '../components/MediaActionMenu';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
+import { ReportVideoModal } from '../components/ReportVideoModal';
 import { AdSenseSlot } from '../components/ads/AdSenseSlot';
 import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
 import { resetBodyScrollIfIdle } from '../utils/scrollLock';
@@ -97,6 +98,7 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
   const [imgFailed, setImgFailed] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
   const [downloadState, setDownloadState] = useState<ActiveDownloadItem | undefined>(() =>
     downloadService.getDownloadState(short.videoId)
   );
@@ -386,6 +388,21 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
                   setShowMenu(false);
                 },
               },
+              {
+                id: 'report',
+                label: isHindi ? 'क्लिप रिपोर्ट करें' : 'Report Clip',
+                icon: <Flag className="w-4 h-4" />,
+                tone: 'danger',
+                onClick: () => {
+                  setShowMenu(false);
+                  if (!currentUserUid) {
+                    addToast(isHindi ? 'रिपोर्ट करने के लिए कृपया साइन इन करें' : 'Please sign in to report content', 'info');
+                    onRequireSignIn();
+                    return;
+                  }
+                  setReportModalOpen(true);
+                },
+              },
             ]}
           />
         </div>
@@ -395,6 +412,14 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
           video={short}
           isOpen={playlistModalOpen}
           onClose={() => setPlaylistModalOpen(false)}
+        />
+      )}
+      {reportModalOpen && (
+        <ReportVideoModal
+          video={short}
+          isOpen={reportModalOpen}
+          onClose={() => setReportModalOpen(false)}
+          isClip={true}
         />
       )}
     </div>

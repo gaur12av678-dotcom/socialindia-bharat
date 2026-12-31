@@ -10,6 +10,7 @@ import { videoService } from '../services/videoService';
 import { recommendationService } from '../services/recommendationService';
 import { UserAvatar } from './UserAvatar';
 import { SaveToPlaylistModal } from './SaveToPlaylistModal';
+import { ReportVideoModal } from './ReportVideoModal';
 import { ShortsLogo } from './ShortsLogo';
 import { userService } from '../services/userService';
 import { playbackProgressService } from '../services/playbackProgressService';
@@ -25,6 +26,7 @@ import {
   Bookmark, 
   Clock, 
   Ban,
+  Flag,
   Play
 } from 'lucide-react';
 
@@ -94,6 +96,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
   });
   const [showMenu, setShowMenu] = useState(false);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   // Dynamic live stream status - reacts immediately when live stream ends
@@ -629,6 +632,22 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                     },
                   } satisfies MediaActionMenuItem]
                 : []),
+              {
+                id: 'report',
+                label: isHindi ? 'रिपोर्ट करें' : 'Report',
+                icon: <Flag className="w-4 h-4" />,
+                tone: 'danger',
+                dividerBefore: hideNotInterested,
+                onClick: () => {
+                  setShowMenu(false);
+                  if (!currentUser) {
+                    addToast(isHindi ? 'रिपोर्ट करने के लिए कृपया साइन इन करें' : 'Please sign in to report content', 'info');
+                    navigate('signin');
+                    return;
+                  }
+                  setReportModalOpen(true);
+                },
+              },
             ]}
           />
         </div>
@@ -639,6 +658,15 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
           video={video}
           isOpen={playlistModalOpen}
           onClose={() => setPlaylistModalOpen(false)}
+        />
+      )}
+
+      {reportModalOpen && (
+        <ReportVideoModal
+          video={video}
+          isOpen={reportModalOpen}
+          onClose={() => setReportModalOpen(false)}
+          isClip={Boolean(video.isShort)}
         />
       )}
     </div>

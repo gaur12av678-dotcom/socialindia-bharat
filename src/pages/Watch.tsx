@@ -28,6 +28,7 @@ import { FollowSnowman } from '../components/ChristmasCelebration';
 import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
 import { CustomVideoPlayer } from '../components/CustomVideoPlayer';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
+import { ReportVideoModal } from '../components/ReportVideoModal';
 import { MediaActionMenu } from '../components/MediaActionMenu';
 import { UserAvatar } from '../components/UserAvatar';
 import { VideoCommentsPanel } from '../components/VideoCommentsPanel';
@@ -717,6 +718,7 @@ export const Watch: React.FC = () => {
   const [reportTargetId, setReportTargetId] = useState('');
   const [reportReason, setReportReason] = useState<'spam' | 'misleading' | 'harassment' | 'copyright' | 'inappropriate' | 'other'>('spam');
   const [reportDetails, setReportDetails] = useState('');
+  const [reportTargetVideo, setReportTargetVideo] = useState<Video | null>(null);
 
   // Offline Download & Theater Mode state
   const [isDownloaded, setIsDownloaded] = useState(false);
@@ -4031,6 +4033,21 @@ export const Watch: React.FC = () => {
                       setActiveRelatedMenuId(null);
                     },
                   },
+                  {
+                    id: 'report',
+                    label: isHindi ? 'रिपोर्ट करें' : 'Report',
+                    icon: <Flag className="w-4 h-4" />,
+                    tone: 'danger',
+                    onClick: () => {
+                      setActiveRelatedMenuId(null);
+                      if (!currentUser) {
+                        addToast(isHindi ? 'रिपोर्ट करने के लिए कृपया साइन इन करें' : 'Please sign in to report content', 'info');
+                        navigate('signin');
+                        return;
+                      }
+                      setReportTargetVideo(activeRelatedVideo);
+                    },
+                  },
                 ]}
               />
             );
@@ -4131,6 +4148,15 @@ export const Watch: React.FC = () => {
           setSavedWatchLaterMap(prev => ({ ...prev, [target.videoId]: isNowSaved }));
         }}
       />
+
+      {reportTargetVideo && (
+        <ReportVideoModal
+          video={reportTargetVideo}
+          isOpen={Boolean(reportTargetVideo)}
+          onClose={() => setReportTargetVideo(null)}
+          isClip={Boolean(reportTargetVideo.isShort)}
+        />
+      )}
     </div>
   );
 };
