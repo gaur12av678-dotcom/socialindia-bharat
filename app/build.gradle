@@ -10,12 +10,12 @@ def androidVersionName = (System.getenv("ANDROID_VERSION_NAME") ?: project.findP
 
 android {
     namespace 'us.ci.socialindia'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId "us.ci.socialindia"
         minSdk 24
-        targetSdk 34
+        targetSdk 36
         versionCode androidVersionCode
         versionName androidVersionName
 

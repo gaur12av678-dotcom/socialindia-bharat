@@ -3419,10 +3419,10 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                   <div className="pt-1 flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => navigate('feedback')}
+                      onClick={() => navigate('delete-account')}
                       className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs cursor-pointer transition-colors"
                     >
-                      {isHindi ? 'अनुरोध भेजें' : 'Contact support'}
+                      {isHindi ? 'खाता हटाने का अनुरोध भेजें' : 'Open deletion form'}
                     </button>
                   </div>
                 </div>

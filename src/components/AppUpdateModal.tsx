@@ -46,7 +46,7 @@ export const AppUpdateModal: React.FC = () => {
       const currentInfo = getInstalledAndroidAppInfo();
       setInstalledInfo(currentInfo);
 
-      if (!currentInfo.isAndroidApk) return;
+      if (!currentInfo.isAndroidApk || !currentInfo.hasNativeUpdater) return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         if (manual) {
           addToast(

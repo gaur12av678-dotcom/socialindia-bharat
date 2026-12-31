@@ -97,6 +97,18 @@ export const ROUTE_SEO_META: Record<string, RouteSeoMeta> = {
       'Submit a formal content, privacy, or safety grievance to the SocialIndia Grievance & Support Team and receive a tracking ID.',
     canonicalPath: 'grievance',
   },
+  'delete-account': {
+    title: 'Delete Account & Data – SocialIndia',
+    description:
+      'Request permanent deletion of your SocialIndia account, profile, uploaded videos, Clips, and associated data.',
+    canonicalPath: 'delete-account',
+  },
+  'account-deletion': {
+    title: 'Delete Account & Data – SocialIndia',
+    description:
+      'Request permanent deletion of your SocialIndia account, profile, uploaded videos, Clips, and associated data.',
+    canonicalPath: 'delete-account',
+  },
   downloads: {
     title: 'Download SocialIndia App – Android APK & PWA',
     description:
