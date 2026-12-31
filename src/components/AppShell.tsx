@@ -536,10 +536,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                 : isProfilePage || isWatchPage || isSettingsPage || isDownloadsPage || isNotificationsPage || route.path === 'upload' || route.path === 'search'
                   ? 'hidden md:flex sticky top-0 bg-white dark:bg-[#0f0f0f] border-b border-slate-100 dark:border-slate-800'
                   : isShortsPage 
-                    ? 'hidden md:flex md:sticky top-0 bg-white dark:bg-[#0f0f0f] border-b border-slate-100 dark:border-slate-800 shadow-none' 
+                    ? 'hidden md:flex md:sticky top-0 shadow-none bg-white dark:bg-[#0f0f0f] border-b border-slate-100 dark:border-slate-800' 
                     : 'flex sticky top-0 bg-white dark:bg-[#0f0f0f] border-b border-slate-100 dark:border-slate-800'
           }`}>
-            
               <>
                 {/* Left Section */}
                 <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 min-w-0">

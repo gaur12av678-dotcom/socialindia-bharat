@@ -1,5 +1,6 @@
 import React from 'react';
 import { SantaCap, useChristmasActive } from './ChristmasCelebration';
+import { NewYearDoodleLogo, useNewYearDoodleActive } from './NewYearDoodleLogo';
 
 interface SocialIndiaLogoProps {
   className?: string;
@@ -17,6 +18,7 @@ export const SocialIndiaLogo: React.FC<SocialIndiaLogoProps> = ({
   forceWhiteText = false
 }) => {
   const isChristmas = useChristmasActive();
+  const isNewYearDoodle = useNewYearDoodleActive();
 
   const iconSizes = {
     sm: 'w-6 h-6',
@@ -52,6 +54,14 @@ export const SocialIndiaLogo: React.FC<SocialIndiaLogoProps> = ({
       className={`flex items-center gap-2 select-none group overflow-visible ${onClick ? 'cursor-pointer' : ''} ${className}`}
     >
       {showText && !forceWhiteText ? (
+        !isChristmas && isNewYearDoodle && size !== 'sm' ? (
+          <NewYearDoodleLogo
+            size={size}
+            iconSizeClass={iconSizes[size]}
+            textSizeClass={textSizes[size]}
+            fullLogoHeightClass={fullLogoHeights[size]}
+          />
+        ) : (
         <>
           {/* Light mode: official full uncropped transparent logo */}
           <span className="relative inline-flex shrink-0 dark:hidden overflow-visible">
@@ -90,6 +100,7 @@ export const SocialIndiaLogo: React.FC<SocialIndiaLogoProps> = ({
             </span>
           </div>
         </>
+        )
       ) : (
         <>
           {/* Official SocialIndia Logo Icon */}
@@ -131,4 +142,3 @@ export const SocialIndiaLogo: React.FC<SocialIndiaLogoProps> = ({
     </div>
   );
 };
-

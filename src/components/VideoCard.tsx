@@ -279,15 +279,13 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
         onClick={handleCardClick}
         draggable={true}
         title={video.title}
-        className={`relative block w-full ${video.isShort ? 'aspect-[9/16] max-w-[240px]' : 'aspect-video'} bg-slate-100 dark:bg-[#1a2333] shrink-0 ${
-          fullBleedMobile && !video.isShort ? 'rounded-none sm:rounded-xl' : 'rounded-xl'
-        } overflow-hidden cursor-pointer`}
+        className={`relative block w-full ${video.isShort ? 'aspect-[9/16] max-w-[240px]' : 'aspect-video'} bg-[#f2f2f2] dark:bg-[#212121] shrink-0 ${
+          fullBleedMobile && !video.isShort ? 'rounded-none sm:rounded-xl sm:group-hover:rounded-lg' : 'rounded-xl sm:group-hover:rounded-lg'
+        } overflow-hidden cursor-pointer transition-[border-radius] duration-200`}
       >
         {/* Progressive shimmer placeholder while image loads */}
         {!imageLoaded && !imageFailed && (
-          <div className="absolute inset-0 bg-slate-200 dark:bg-slate-800 animate-pulse flex items-center justify-center">
-            <div className="w-8 h-8 rounded-full bg-slate-300 dark:bg-slate-700/50" />
-          </div>
+          <div className="absolute inset-0 bg-[#e5e5e5] dark:bg-[#272727] animate-pulse" />
         )}
 
         {video.thumbnailUrl && !imageFailed ? (
@@ -318,12 +316,36 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             }}
           />
         ) : (
-          <div className="w-full h-full bg-gradient-to-br from-slate-800 via-slate-900 to-blue-950 flex flex-col items-center justify-center p-4 text-center pointer-events-none">
+          <div className="w-full h-full bg-gradient-to-br from-[#212121] via-[#181818] to-[#0f0f0f] flex flex-col items-center justify-center p-4 text-center pointer-events-none">
             <div className="w-11 h-11 rounded-full bg-white/15 backdrop-blur-xs flex items-center justify-center text-white mb-2">
               <Play className="w-5 h-5 fill-current ml-0.5" />
             </div>
-            <span className="text-xs font-semibold text-white/80 line-clamp-1 max-w-[85%]">{video.title}</span>
+            <span className="text-xs font-medium text-white/80 line-clamp-1 max-w-[85%]">{video.title}</span>
           </div>
+        )}
+
+        {/* Desktop hover Watch Later quick action (YouTube style) */}
+        {!video.isShort && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!currentUser) {
+                addToast(isHindi ? 'वीडियो सहेजने के लिए कृपया साइन इन करें' : 'Please sign in to save videos', 'info');
+                navigate('signin');
+                return;
+              }
+              savedVideoService.saveVideo(currentUser.uid, video);
+              playlistService.syncVideoInSavedPlaylist(currentUser.uid, video, true).catch(console.warn);
+              addToast(isHindi ? 'बाद में देखने के लिए सहेजा गया!' : 'Saved to Watch Later!', 'success');
+            }}
+            title={isHindi ? 'बाद में देखें' : 'Watch later'}
+            aria-label={isHindi ? 'बाद में देखें' : 'Save to Watch Later'}
+            className="hidden sm:flex absolute top-2 right-2 z-10 w-8 h-8 rounded-sm bg-black/80 hover:bg-black text-white items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer"
+          >
+            <Clock className="w-4 h-4 stroke-[2]" />
+          </button>
         )}
         {isLive ? (
           <div className="absolute bottom-2 right-2 px-2 py-0.5 bg-red-600 text-white font-black text-[10px] rounded-md tracking-wider shadow-md flex items-center gap-1.5 uppercase pointer-events-none">
@@ -378,18 +400,18 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
         )}
       </a>
 
-      {/* Content block */}
+      {/* Content block (YouTube mobile & desktop anatomy) */}
       <div
         className={
           fullBleedMobile
-            ? 'mt-0 px-3.5 pt-3 pb-1 sm:mt-3 sm:px-0 sm:pt-0 sm:pb-0 flex items-start gap-3'
-            : 'mt-3 flex items-start gap-3'
+            ? 'px-3 pt-3 pb-0.5 sm:px-0 sm:pt-3 sm:pb-0 flex items-start gap-3'
+            : 'pt-3 flex items-start gap-3'
         }
       >
         <a
           href={creatorUrl}
           onClick={handleCreatorClick}
-          className="shrink-0 block mt-0.5"
+          className="shrink-0 block mt-0.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           title={video.creatorDisplayName || video.creatorUsername}
         >
           <UserAvatar
@@ -397,24 +419,24 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             fallbackPhotoURL={video.creatorPhotoURL}
             fallbackDisplayName={video.creatorDisplayName || video.creatorUsername}
             size="sm"
-            className="border border-slate-100 dark:border-slate-800 shadow-xs cursor-pointer hover:opacity-90"
+            className="w-9 h-9 cursor-pointer hover:opacity-90 transition-opacity"
           />
         </a>
 
         {/* Video metadata */}
-        <div className="flex-1 min-w-0 pr-0.5 sm:pr-1">
+        <div className="flex-1 min-w-0 pr-0.5">
           <a
             href={watchUrl}
             onPointerDown={handleCardPointerDown}
             onClick={handleCardClick}
             draggable={true}
             title={video.title}
-            className="block text-[15px] sm:text-[14px] font-medium sm:font-bold text-[#0f0f0f] dark:text-[#f1f1f1] leading-[1.35] sm:leading-snug line-clamp-2 mb-0.5 sm:mb-1 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors cursor-pointer"
+            className="block text-[15px] sm:text-[16px] font-medium sm:font-semibold text-[#0f0f0f] dark:text-[#f1f1f1] leading-[1.35] sm:leading-[1.375] line-clamp-2 mb-1 cursor-pointer"
           >
             {video.title}
           </a>
 
-          {/* Mobile: Crisp YouTube-style single metadata line (Channel • views • time) */}
+          {/* Mobile: Crisp YouTube-style single metadata line (Channel · views · time) */}
           <div className="flex sm:hidden items-center gap-1 text-[12px] leading-[1.35] text-[#606060] dark:text-[#aaaaaa] font-normal min-w-0 overflow-hidden">
             <a
               href={creatorUrl}
@@ -423,16 +445,16 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             >
               <span className="truncate">{video.creatorDisplayName || video.creatorUsername || 'Creator'}</span>
               {isVerified && (
-                <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white" title="Verified Creator" aria-label="Verified Creator">
+                <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[#606060] dark:bg-[#aaaaaa] text-white dark:text-[#0f0f0f]" title="Verified Creator" aria-label="Verified Creator">
                   <svg className="h-2.5 w-2.5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                     <path d="m5 12.5 4.2 4.2L19 7" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </span>
               )}
             </a>
-            <span aria-hidden="true" className="shrink-0">•</span>
+            <span aria-hidden="true" className="shrink-0">·</span>
             {isLive ? (
-              <span className="shrink-0 text-red-600 dark:text-red-400 font-semibold whitespace-nowrap">
+              <span className="shrink-0 text-red-600 dark:text-red-400 font-medium whitespace-nowrap tabular-nums">
                 {formatLocalizedViews(video.viewsCount || 0)} {isHindi ? 'लाइव' : 'watching'}
               </span>
             ) : (
@@ -440,7 +462,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
                 <span className="shrink-0 whitespace-nowrap tabular-nums">
                   {formatLocalizedViews(video.viewsCount || 0)}
                 </span>
-                <span aria-hidden="true" className="shrink-0">•</span>
+                <span aria-hidden="true" className="shrink-0">·</span>
                 <span className="shrink-0 whitespace-nowrap">
                   {formatTime(video.createdAt)}
                 </span>
@@ -448,32 +470,32 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
             )}
           </div>
 
-          {/* Desktop: Classic 2-line creator + views/time */}
-          <div className="hidden sm:flex flex-col text-[12px] text-slate-600 dark:text-slate-400 font-medium leading-relaxed">
+          {/* Desktop: Classic YouTube 2-line creator + views · time */}
+          <div className="hidden sm:flex flex-col text-[14px] text-[#606060] dark:text-[#aaaaaa] font-normal leading-[1.4]">
             <a 
               href={creatorUrl}
               onClick={handleCreatorClick}
-              className="hover:text-slate-900 dark:hover:text-white transition-colors truncate w-fit font-semibold flex items-center gap-1 cursor-pointer"
+              className="hover:text-[#0f0f0f] dark:hover:text-white transition-colors truncate w-fit flex items-center gap-1 cursor-pointer"
             >
-              <span>{video.creatorDisplayName || video.creatorUsername || 'Creator'}</span>
+              <span className="truncate">{video.creatorDisplayName || video.creatorUsername || 'Creator'}</span>
               {isVerified && (
-                <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm" title="Verified Creator" aria-label="Verified Creator">
+                <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[#606060] dark:bg-[#aaaaaa] text-white dark:text-[#0f0f0f]" title="Verified Creator" aria-label="Verified Creator">
                   <svg className="h-2.5 w-2.5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                     <path d="m5 12.5 4.2 4.2L19 7" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </span>
               )}
             </a>
-            <div className="flex items-center gap-1 mt-0.5 text-slate-500 dark:text-slate-400">
+            <div className="flex items-center gap-1">
               {isLive ? (
-                <span className="text-red-600 dark:text-red-400 font-bold flex items-center gap-1.5">
+                <span className="text-red-600 dark:text-red-400 font-medium flex items-center gap-1.5 tabular-nums">
                   <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse" />
                   {formatLocalizedViews(video.viewsCount || 0)} {isHindi ? 'लाइव देख रहे हैं' : 'watching now'}
                 </span>
               ) : (
                 <>
                   <span className="tabular-nums">{formatLocalizedViews(video.viewsCount || 0)}</span>
-                  <span className="text-[8px] opacity-40">•</span>
+                  <span aria-hidden="true">·</span>
                   <span>{formatTime(video.createdAt)}</span>
                 </>
               )}
@@ -496,13 +518,13 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
               }
               setShowMenu(nextOpen);
             }}
-            className="w-10 h-10 -mr-2.5 -mt-1.5 sm:w-9 sm:h-9 sm:-mr-1.5 sm:-mt-1 flex items-center justify-center text-[#0f0f0f]/80 hover:text-[#0f0f0f] dark:text-[#aaaaaa] dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 cursor-pointer transition-colors"
+            className="w-10 h-10 -mr-2.5 -mt-1.5 sm:w-9 sm:h-9 sm:-mr-2 sm:-mt-1 flex items-center justify-center text-[#0f0f0f] dark:text-[#f1f1f1] sm:opacity-80 sm:group-hover:opacity-100 rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.1] active:scale-95 cursor-pointer transition-all"
             title={isHindi ? 'वीडियो विकल्प' : 'Video options'}
             aria-label={isHindi ? 'वीडियो विकल्प' : 'Video options'}
             aria-haspopup="menu"
             aria-expanded={showMenu}
           >
-            <MoreVertical className="w-[18px] h-[18px]" />
+            <MoreVertical className="w-5 h-5" />
           </button>
 
           <MediaActionMenu

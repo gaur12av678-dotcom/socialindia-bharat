@@ -151,7 +151,7 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
         animationDelay: `${(idx % 3) * 35}ms`,
         animationFillMode: 'both'
       }}
-      className={`si-card-animate w-[42vw] min-w-[144px] max-w-[168px] shrink-0 snap-start md:w-full md:min-w-0 md:max-w-none md:shrink group relative select-none ${showMenu ? 'z-[60]' : 'z-0'}`}
+      className={`si-card-animate w-[42vw] min-w-[148px] max-w-[172px] shrink-0 snap-start md:w-full md:min-w-0 md:max-w-none md:shrink group relative select-none ${showMenu ? 'z-[60]' : 'z-0'}`}
     >
       <a
         href={clipUrl}
@@ -167,10 +167,10 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
           });
         }}
         onClick={handleClipClick}
-        className="block relative aspect-[9/16] w-full rounded-2xl overflow-hidden bg-[#dbe2ee] dark:bg-slate-800 shadow-md cursor-pointer transition-transform active:scale-[0.98]"
+        className="block relative aspect-[9/16] w-full rounded-xl overflow-hidden bg-[#f2f2f2] dark:bg-[#212121] cursor-pointer transition-transform duration-150 active:scale-[0.98]"
       >
         {short.thumbnailUrl && !imgLoaded && !imgFailed && (
-          <div className="absolute inset-0 bg-[#dbe2ee] dark:bg-slate-800 animate-pulse z-0" />
+          <div className="absolute inset-0 bg-[#e5e5e5] dark:bg-[#272727] animate-pulse z-0" />
         )}
         {short.thumbnailUrl && !imgFailed ? (
           <img
@@ -181,31 +181,25 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
             fetchPriority={idx < 3 ? 'high' : 'auto'}
             decoding="async"
             draggable={false}
+            referrerPolicy="no-referrer"
             onLoad={() => setImgLoaded(true)}
             onError={() => {
               setImgFailed(true);
               setImgLoaded(true);
             }}
-            className={`w-full h-full object-cover group-hover:scale-105 transition-all duration-300 pointer-events-none select-none ${
+            className={`w-full h-full object-cover group-hover:scale-[1.03] transition-[transform,opacity] duration-200 pointer-events-none select-none ${
               imgLoaded ? 'opacity-100' : 'opacity-0'
             }`}
           />
         ) : (
-          <div className="w-full h-full bg-gradient-to-br from-indigo-900 to-slate-900 flex flex-col items-center justify-center p-3 text-center pointer-events-none">
-            <ShortsLogo className="w-8 h-8 mb-1" />
-            <span className="text-[11px] text-white/70 font-semibold truncate max-w-[90%]">{short.title}</span>
+          <div className="w-full h-full bg-gradient-to-br from-[#212121] via-[#181818] to-[#0f0f0f] flex flex-col items-center justify-center p-3 text-center pointer-events-none">
+            <ShortsLogo className="w-8 h-8 mb-1.5" />
+            <span className="text-[11px] text-white/75 font-medium line-clamp-2 max-w-[90%]">{short.title}</span>
           </div>
         )}
 
         {/* Subtle bottom scrim */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/10 group-hover:from-black/65 transition-colors pointer-events-none" />
-
-        {/* Play Button Overlay on Hover */}
-        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-          <div className="w-10 h-10 rounded-full bg-white/25 backdrop-blur-md flex items-center justify-center text-white border border-white/40 shadow-lg">
-            <Play className="w-5 h-5 fill-current ml-0.5" />
-          </div>
-        </div>
+        <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent group-hover:from-black/55 transition-colors pointer-events-none" />
 
         {/* Duration Badge */}
         {Number.isFinite(displayDuration) && displayDuration > 0 && (() => {
@@ -220,12 +214,12 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
         {/* Active Offline Download Overlay */}
         {downloadState?.status === 'downloading' && (
           <div className="absolute inset-x-0 bottom-0 bg-slate-950/85 backdrop-blur-xs px-2.5 py-1.5 z-20 pointer-events-none space-y-1">
-            <div className="flex items-center justify-between text-[10px] font-black text-white">
+            <div className="flex items-center justify-between text-[10px] font-bold text-white">
               <span className="flex items-center gap-1">
                 <ArrowDownToLine className="w-3 h-3 text-emerald-400 animate-bounce" />
                 {isHindi ? 'डाउनलोड...' : 'Downloading...'}
               </span>
-              <span className="text-emerald-400">{downloadState.progress}%</span>
+              <span className="text-emerald-400 tabular-nums">{downloadState.progress}%</span>
             </div>
             <div className="w-full h-1 bg-white/20 rounded-full overflow-hidden">
               <div
@@ -237,9 +231,8 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
         )}
       </a>
 
-      {/* Short Title, Creator/Views & 3-Dots Menu (YouTube Shorts Style) */}
-      {imgLoaded || imgFailed || !short.thumbnailUrl ? (
-      <div className="mt-2 flex items-start gap-1.5 px-0.5">
+      {/* Short Title, Views & 3-Dots Menu (Authentic YouTube Shorts Style) */}
+      <div className="mt-2.5 flex items-start gap-1">
         <a
           href={clipUrl}
           draggable={true}
@@ -247,27 +240,24 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
           onClick={handleClipClick}
           className="flex-1 min-w-0 space-y-0.5 cursor-pointer block"
         >
-          <p className="text-xs font-bold text-slate-900 dark:text-slate-100 line-clamp-2 leading-snug group-hover:text-[#065fd4] dark:group-hover:text-[#3b82f6] transition-colors">
+          <p className="text-[14px] sm:text-[15px] font-medium sm:font-semibold text-[#0f0f0f] dark:text-[#f1f1f1] line-clamp-2 leading-[1.35]">
             {short.title}
           </p>
-          <div className="flex items-center gap-1 md:gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium min-w-0 overflow-hidden">
-            <span className="truncate min-w-0 md:max-w-[100px]">{short.creatorDisplayName || short.creatorUsername}</span>
-            <span className="shrink-0">•</span>
-            <span className="shrink-0 whitespace-nowrap md:hidden">
-              {(() => {
-                const count = Number(short.viewsCount);
-                if (!Number.isFinite(count) || count <= 0) {
-                  return isHindi ? '1.2k' : '1.2k';
-                }
-                if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
-                if (count >= 1_000) return `${(count / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
-                return `${Math.round(count)}`;
-              })()}
-            </span>
-            <span className="hidden md:inline shrink-0">
-              {short.viewsCount ? (isHindi ? `${(short.viewsCount / 1000).toFixed(1)}k व्यूज़` : `${short.viewsCount.toLocaleString()} views`) : (isHindi ? '1.2k व्यूज़' : '1.2k views')}
-            </span>
-          </div>
+          <p className="text-[12px] sm:text-[13px] text-[#606060] dark:text-[#aaaaaa] font-normal tabular-nums truncate">
+            {(() => {
+              const count = Number(short.viewsCount);
+              const safeCount = Number.isFinite(count) && count > 0 ? count : 0;
+              let formatted: string;
+              if (safeCount >= 1_000_000) {
+                formatted = `${(safeCount / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+              } else if (safeCount >= 1_000) {
+                formatted = `${(safeCount / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+              } else {
+                formatted = `${Math.round(safeCount)}`;
+              }
+              return isHindi ? `${formatted} व्यूज़` : `${formatted} views`;
+            })()}
+          </p>
         </a>
 
         {/* 3-Dots Menu Button (⋮) */}
@@ -286,7 +276,7 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
               }
               setShowMenu(nextOpen);
             }}
-            className="w-9 h-9 -mr-1.5 -mt-1 flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 cursor-pointer transition-colors"
+            className="w-8 h-8 -mr-2 -mt-0.5 flex items-center justify-center text-[#0f0f0f] dark:text-[#f1f1f1] sm:opacity-80 sm:group-hover:opacity-100 rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.1] active:scale-95 cursor-pointer transition-all"
             title={isHindi ? 'क्लिप विकल्प' : 'Clip options'}
             aria-label={isHindi ? 'क्लिप विकल्प' : 'Clip options'}
             aria-haspopup="menu"
@@ -399,12 +389,6 @@ const HomeClipCard: React.FC<HomeClipCardProps> = React.memo(({
           />
         </div>
       </div>
-      ) : (
-        <div className="mt-2 space-y-2 px-0.5 animate-pulse" aria-hidden="true">
-          <div className="h-3.5 bg-[#dbe2ee] dark:bg-slate-800 rounded-full w-[88%]" />
-          <div className="h-2.5 bg-[#dbe2ee] dark:bg-slate-800 rounded-full w-[60%]" />
-        </div>
-      )}
       {playlistModalOpen && (
         <SaveToPlaylistModal
           video={short}
@@ -1461,7 +1445,7 @@ export const Home: React.FC = () => {
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={resetPullGesture}
-      className="relative min-h-screen"
+      className="relative min-h-screen bg-white dark:bg-[#0f0f0f]"
     >
       {/* YouTube-style Pull to Refresh Spinner Indicator */}
       {(isPulling || isRefreshing) && (
@@ -1683,92 +1667,89 @@ export const Home: React.FC = () => {
           }}
         />
       ) : (
-      <div className="px-0 py-3 sm:p-4 md:p-6 space-y-5 sm:space-y-6 max-w-7xl mx-auto">
-        {/* 1. Recommended Videos Section (Row 1) */}
-        <div className="space-y-3 sm:space-y-4">
-        <div className="flex items-center justify-between px-3.5 sm:px-0">
-          <div className="flex items-center gap-2">
-            <Flame className="w-5 h-5 text-red-500 fill-red-500 shrink-0" />
-            <h2 className="text-base md:text-lg font-black tracking-tight text-slate-900 dark:text-white">
-              {isHindi
-                ? (selectedCategory === 'All' ? 'अनुशंसित वीडियो' : `${categoryHindiMap[selectedCategory] || selectedCategory} वीडियो`)
-                : (selectedCategory === 'All' ? 'Recommended Videos' : `${selectedCategory} Videos`)}
-            </h2>
-          </div>
-          
-          <a 
-            href="/trending"
-            onClick={(e) => {
-              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                e.preventDefault();
-                if (isMobileViewport) {
-                  setMobileFeedTab('trending');
-                  window.scrollTo({ top: 0, behavior: 'instant' });
-                } else {
-                  navigate('trending');
-                }
-              }
-            }}
-            className="text-xs font-bold text-[#065fd4] dark:text-[#3b82f6] hover:underline flex items-center gap-1 cursor-pointer"
-          >
-            <span>{isHindi ? 'सभी देखें' : 'See All'}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </a>
-        </div>
+      <div className="w-full max-w-[1800px] mx-auto px-0 pt-0 pb-5 sm:px-6 sm:pt-6 sm:pb-10 space-y-6 sm:space-y-8">
+        {/* 1. Primary Video Feed (YouTube edge-to-edge on mobile, spacious multi-column grid on desktop) */}
+        <div className="space-y-4 sm:space-y-6">
+          {!loading && firstRowVideos.length === 0 && (selectedCategory !== 'All' || shorts.length === 0) ? (
+            <div className="flex flex-col items-center justify-center py-16 px-6 text-center max-w-md mx-auto">
+              <div className="w-16 h-16 rounded-full bg-[#f2f2f2] dark:bg-[#272727] text-[#606060] dark:text-[#aaaaaa] flex items-center justify-center mb-4">
+                <Play className="w-7 h-7" />
+              </div>
+              <h2 className="text-base sm:text-lg font-semibold text-[#0f0f0f] dark:text-[#f1f1f1]">
+                {selectedCategory !== 'All'
+                  ? (isHindi ? `${categoryHindiMap[selectedCategory] || selectedCategory} में अभी कोई वीडियो नहीं` : `No videos in ${selectedCategory} yet`)
+                  : (isHindi ? 'अभी कोई वीडियो उपलब्ध नहीं है' : 'No videos available yet')}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#606060] dark:text-[#aaaaaa] mt-1.5 leading-relaxed">
+                {selectedCategory !== 'All'
+                  ? (isHindi ? 'अन्य वीडियो देखने के लिए सभी श्रेणी चुनें।' : 'Try another category or browse all videos on SocialIndia.')
+                  : (isHindi ? 'सोशलइंडिया पर प्रकाशित वीडियो यहां दिखाई देंगे।' : 'Videos published on SocialIndia will appear here.')}
+              </p>
+              {selectedCategory !== 'All' && (
+                <button
+                  type="button"
+                  onClick={() => handleCategorySelect('All')}
+                  className="mt-5 px-5 py-2.5 rounded-full bg-[#0f0f0f] dark:bg-white text-white dark:text-[#0f0f0f] text-xs sm:text-sm font-medium cursor-pointer hover:opacity-90 transition-opacity"
+                >
+                  {isHindi ? 'सभी वीडियो देखें' : 'Browse all videos'}
+                </button>
+              )}
+            </div>
+          ) : (
+            <VideoGrid 
+              videos={firstRowVideos} 
+              loading={loading} 
+              skeletonCount={selectedCategory === 'All' ? 3 : 6}
+              priorityCount={3}
+              fullBleedMobile={true}
+              activeAds={PUBLIC_ADS_DISABLED || adDismissed ? [] : activeAds}
+              onDismissAd={() => setAdDismissed(true)}
+              gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-5 sm:gap-x-4 sm:gap-y-8 lg:gap-y-9"
+              emptyHeading={isHindi ? 'अभी कोई वीडियो उपलब्ध नहीं है' : 'No videos available yet'}
+              emptyMessage={isHindi ? 'सोशलइंडिया पर प्रकाशित वीडियो यहां दिखाई देंगे।' : 'Videos published on SocialIndia will appear here.'}
+            />
+          )}
 
-        <VideoGrid 
-          videos={firstRowVideos} 
-          loading={loading} 
-          skeletonCount={selectedCategory === 'All' ? 3 : 6}
-          priorityCount={3}
-          fullBleedMobile={true}
-          activeAds={PUBLIC_ADS_DISABLED || adDismissed ? [] : activeAds}
-          onDismissAd={() => setAdDismissed(true)}
-          gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 sm:gap-6"
-          emptyHeading={isHindi ? 'अभी कोई वीडियो उपलब्ध नहीं है' : 'No videos available yet'}
-          emptyMessage={isHindi ? 'सोशलइंडिया पर प्रकाशित वीडियो यहां दिखाई देंगे।' : 'Videos published on SocialIndia will appear here.'}
-        />
-        {selectedCategory !== 'All' && !loading && videos.length > 0 && (
-          <>
-            {isLoadingMoreVideos && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 sm:gap-6" aria-label={isHindi ? 'वीडियो लोड हो रहे हैं' : 'Loading more videos'}>
-                {Array.from({ length: 12 }).map((_, idx) => (
-                  <div
-                    key={idx}
-                    style={{ animationDelay: `${idx * 70}ms` }}
-                    className="flex flex-col space-y-3 animate-pulse"
-                  >
-                    <div className="aspect-video bg-[#dbe2ee] dark:bg-slate-800 rounded-none sm:rounded-2xl" />
-                    <div className="flex items-start gap-2.5 pt-1 px-3.5 sm:px-0.5">
-                      <div className="w-9 h-9 rounded-full bg-[#dbe2ee] dark:bg-slate-800 shrink-0" />
-                      <div className="flex-1 space-y-2 pt-0.5">
-                        <div className="h-3.5 bg-[#dbe2ee] dark:bg-slate-800 rounded-full w-[88%]" />
-                        <div className="h-2.5 bg-[#dbe2ee] dark:bg-slate-800 rounded-full w-[55%]" />
+          {selectedCategory !== 'All' && !loading && videos.length > 0 && (
+            <>
+              {isLoadingMoreVideos && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-5 sm:gap-x-4 sm:gap-y-8 lg:gap-y-9" aria-label={isHindi ? 'वीडियो लोड हो रहे हैं' : 'Loading more videos'}>
+                  {Array.from({ length: 6 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      style={{ animationDelay: `${idx * 65}ms` }}
+                      className="flex flex-col animate-pulse"
+                    >
+                      <div className="aspect-video bg-[#e5e5e5] dark:bg-[#272727] rounded-none sm:rounded-xl" />
+                      <div className="flex items-start gap-3 pt-3 px-3 sm:px-0">
+                        <div className="w-9 h-9 rounded-full bg-[#e5e5e5] dark:bg-[#272727] shrink-0" />
+                        <div className="flex-1 space-y-2 pt-0.5">
+                          <div className="h-4 bg-[#e5e5e5] dark:bg-[#272727] rounded-md w-[88%]" />
+                          <div className="h-3 bg-[#e5e5e5] dark:bg-[#272727] rounded-md w-[60%]" />
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
+              )}
+              {hasMoreSelectedCategoryRef.current && (
+                <div ref={moreSentinelRef} className="h-1 w-full" aria-hidden="true" />
+              )}
+            </>
+          )}
+        </div>
+
+        {/* 2. Clips Shelf (YouTube Shorts style with clean hairline dividers) */}
+        {selectedCategory === 'All' && (loadingShorts || shorts.length > 0) && (
+          <section className="space-y-4 border-y border-black/[0.08] dark:border-white/[0.1] py-5 sm:py-6">
+            <div className="flex items-center justify-between px-3 sm:px-0">
+              <div className="flex items-center gap-2">
+                <ShortsLogo className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
+                <h2 className="text-[18px] sm:text-[20px] font-bold tracking-tight text-[#0f0f0f] dark:text-[#f1f1f1]">
+                  {t('nav_shorts', 'Clips')}
+                </h2>
               </div>
-            )}
-            {hasMoreSelectedCategoryRef.current && (
-              <div ref={moreSentinelRef} className="h-1 w-full" aria-hidden="true" />
-            )}
-          </>
-        )}
-      </div>
 
-      {/* 2. Clips Section (Progressive vertical-video shelf with algorithmic rotation) */}
-      {selectedCategory === 'All' && (loadingShorts || shorts.length > 0) && (
-        <div className="space-y-3.5 sm:space-y-4 pt-2">
-          <div className="flex items-center justify-between px-3.5 sm:px-0">
-            <div className="flex items-center gap-2.5">
-              <ShortsLogo className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 drop-shadow-sm" />
-              <h2 className="text-lg sm:text-xl font-black tracking-tight text-slate-900 dark:text-white">
-                {t('nav_shorts', 'Clips')}
-              </h2>
-            </div>
-
-            <div className="flex items-center gap-2">
               <a 
                 href="/clips"
                 onClick={(e) => {
@@ -1777,122 +1758,112 @@ export const Home: React.FC = () => {
                     navigate('clips');
                   }
                 }}
-                className="text-xs font-bold text-[#065fd4] dark:text-[#3b82f6] hover:underline flex items-center gap-1 cursor-pointer ml-1"
+                className="px-3 py-1.5 rounded-full text-[13px] font-medium text-[#065fd4] dark:text-[#3ea6ff] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
-                <span>{isHindi ? 'सभी देखें' : 'See All'}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <span>{isHindi ? 'सभी देखें' : 'View all'}</span>
+                <ChevronRight className="w-4 h-4" />
               </a>
             </div>
-          </div>
 
-          {loadingShorts && shorts.length === 0 ? (
-            <div
-              data-no-scrollbar="true"
-              style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-              className="flex gap-3 overflow-x-hidden md:grid md:grid-cols-5 md:gap-4 py-1 px-3.5 sm:px-0.5"
-            >
-              {[...Array(5)].map((_, i) => (
-                <div 
-                  key={i} 
-                  style={{ animationDelay: `${i * 75}ms` }}
-                  className="w-[42vw] min-w-[144px] max-w-[168px] shrink-0 md:w-full md:min-w-0 md:max-w-none md:shrink flex flex-col space-y-2 animate-pulse"
-                >
-                  <div className="aspect-[9/16] w-full rounded-2xl bg-[#dbe2ee] dark:bg-slate-800 relative overflow-hidden shadow-xs">
-                    <div className="absolute bottom-2.5 right-2.5 h-4 w-8 bg-[#bcc8dc] dark:bg-slate-700 rounded-md" />
+            {loadingShorts && shorts.length === 0 ? (
+              <div
+                data-no-scrollbar="true"
+                style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+                className="flex gap-3 overflow-x-hidden md:grid md:grid-cols-5 md:gap-4 px-3 sm:px-0"
+              >
+                {[...Array(5)].map((_, i) => (
+                  <div 
+                    key={i} 
+                    style={{ animationDelay: `${i * 70}ms` }}
+                    className="w-[42vw] min-w-[148px] max-w-[172px] shrink-0 md:w-full md:min-w-0 md:max-w-none md:shrink flex flex-col space-y-2.5 animate-pulse"
+                  >
+                    <div className="aspect-[9/16] w-full rounded-xl bg-[#e5e5e5] dark:bg-[#272727]" />
+                    <div className="space-y-1.5">
+                      <div className="h-3.5 bg-[#e5e5e5] dark:bg-[#272727] rounded-md w-[85%]" />
+                      <div className="h-3 bg-[#e5e5e5] dark:bg-[#272727] rounded-md w-[50%]" />
+                    </div>
                   </div>
-                  <div className="space-y-1.5 px-0.5 pt-1">
-                    <div className="h-3.5 bg-[#dbe2ee] dark:bg-slate-800 rounded-full w-[85%]" />
-                    <div className="h-2.5 bg-[#dbe2ee] dark:bg-slate-800 rounded-full w-[55%]" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div
-              data-no-scrollbar="true"
-              style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-              className="flex gap-3 overflow-x-auto snap-x snap-mandatory scrollbar-none no-scrollbar scroll-smooth md:grid md:grid-cols-5 md:gap-4 md:overflow-visible py-1 px-3.5 sm:px-0.5"
-            >
-              {shorts.map((short, idx) => (
-                <HomeClipCard
-                  key={short.videoId}
-                  short={short}
-                  idx={idx}
-                  isHindi={isHindi}
-                  onOpen={openHomeShort}
-                  currentUserUid={currentUser?.uid}
-                  onRequireSignIn={openSignInFromCard}
-                  addToast={addToast}
-                  t={t}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Google AdSense Home Display Ad (skipped for ad-free Pro members or when public ads are disabled) */}
-      {!PUBLIC_ADS_DISABLED &&
-        selectedCategory === 'All' &&
-        isOnline &&
-        !loading &&
-        !currentUserProfile?.isPro &&
-        (firstRowVideos.length > 0 || shorts.length > 0) && (
-          <AdSenseSlot
-            publisherId="ca-pub-8758374442417722"
-            slotId="3854157394"
-            format="auto"
-            wrapperClassName="px-3.5 sm:px-0"
-          />
+                ))}
+              </div>
+            ) : (
+              <div
+                data-no-scrollbar="true"
+                style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+                className="flex gap-3 overflow-x-auto snap-x snap-mandatory scrollbar-none no-scrollbar scroll-smooth md:grid md:grid-cols-5 md:gap-4 md:overflow-visible px-3 sm:px-0"
+              >
+                {shorts.map((short, idx) => (
+                  <HomeClipCard
+                    key={short.videoId}
+                    short={short}
+                    idx={idx}
+                    isHindi={isHindi}
+                    onOpen={openHomeShort}
+                    currentUserUid={currentUser?.uid}
+                    onRequireSignIn={openSignInFromCard}
+                    addToast={addToast}
+                    t={t}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
         )}
 
-      {/* 3. More Videos Section (YouTube Algorithm Recommended Videos + Infinite Platform Scroll) */}
-      {selectedCategory === 'All' && (allMoreVideos.length > 0 || loading || isLoadingMoreVideos) && (
-        <div className="space-y-3 sm:space-y-4 pt-3 sm:pt-4 border-t border-slate-100 dark:border-slate-800">
-          <div className="flex items-center justify-between px-3.5 sm:px-0">
-            <h2 className="text-base md:text-lg font-black tracking-tight text-slate-900 dark:text-white">
-              {isHindi ? 'आपके लिए और वीडियो' : 'More Videos For You'}
-            </h2>
-          </div>
+        {/* Google AdSense Home Display Ad (skipped for ad-free Pro members or when public ads are disabled) */}
+        {!PUBLIC_ADS_DISABLED &&
+          selectedCategory === 'All' &&
+          isOnline &&
+          !loading &&
+          !currentUserProfile?.isPro &&
+          (firstRowVideos.length > 0 || shorts.length > 0) && (
+            <AdSenseSlot
+              publisherId="ca-pub-8758374442417722"
+              slotId="3854157394"
+              format="auto"
+              wrapperClassName="px-3 sm:px-0"
+            />
+          )}
 
-          <VideoGrid 
-            videos={displayedMoreVideos} 
-            loading={loading && allMoreVideos.length === 0} 
-            skeletonCount={3}
-            priorityCount={0}
-            fullBleedMobile={true}
-            activeAds={[]}
-            gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 sm:gap-6"
-            emptyHeading={isHindi ? 'कोई और वीडियो नहीं' : 'No more videos'}
-            emptyMessage={isHindi ? 'अधिक वीडियो प्रकाशित होने पर यहां दिखाई देंगे।' : 'More videos will appear here.'}
-          />
+        {/* 3. Seamless Feed Continuation (YouTube style — no extra heading clutter) */}
+        {selectedCategory === 'All' && (allMoreVideos.length > 0 || loading || isLoadingMoreVideos) && (
+          <div className="space-y-4 sm:space-y-6">
+            <VideoGrid 
+              videos={displayedMoreVideos} 
+              loading={loading && allMoreVideos.length === 0} 
+              skeletonCount={3}
+              priorityCount={0}
+              fullBleedMobile={true}
+              activeAds={[]}
+              gridColsClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-5 sm:gap-x-4 sm:gap-y-8 lg:gap-y-9"
+              emptyHeading={isHindi ? 'कोई और वीडियो नहीं' : 'No more videos'}
+              emptyMessage={isHindi ? 'अधिक वीडियो प्रकाशित होने पर यहां दिखाई देंगे।' : 'More videos will appear here.'}
+            />
 
-          {/* Infinite Scroll Sentinel & Loading State */}
-          {!loading && canRevealOrFetchMore && (
-            <div ref={moreSentinelRef} className="pt-2 pb-6 flex flex-col items-center justify-center gap-3">
-              {isLoadingMoreVideos ? (
-                <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-4 sm:gap-6">
-                  {[0, 1, 2].map((idx) => (
-                    <div key={idx} className="flex flex-col space-y-3 animate-pulse">
-                      <div className="aspect-video bg-[#dbe2ee] dark:bg-slate-800 rounded-none sm:rounded-2xl" />
-                      <div className="flex items-start gap-2.5 pt-1 px-3.5 sm:px-0">
-                        <div className="w-9 h-9 rounded-full bg-[#dbe2ee] dark:bg-slate-800 shrink-0" />
-                        <div className="flex-1 space-y-2 pt-0.5">
-                          <div className="h-3.5 bg-[#dbe2ee] dark:bg-slate-800 rounded-full w-[85%]" />
-                          <div className="h-2.5 bg-[#dbe2ee] dark:bg-slate-800 rounded-full w-[55%]" />
+            {/* Infinite Scroll Sentinel & Loading State */}
+            {!loading && canRevealOrFetchMore && (
+              <div ref={moreSentinelRef} className="pt-2 pb-6 flex flex-col items-center justify-center gap-3">
+                {isLoadingMoreVideos ? (
+                  <div className="w-full grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-y-5 sm:gap-x-4 sm:gap-y-8 lg:gap-y-9">
+                    {[0, 1, 2].map((idx) => (
+                      <div key={idx} className="flex flex-col animate-pulse">
+                        <div className="aspect-video bg-[#e5e5e5] dark:bg-[#272727] rounded-none sm:rounded-xl" />
+                        <div className="flex items-start gap-3 pt-3 px-3 sm:px-0">
+                          <div className="w-9 h-9 rounded-full bg-[#e5e5e5] dark:bg-[#272727] shrink-0" />
+                          <div className="flex-1 space-y-2 pt-0.5">
+                            <div className="h-4 bg-[#e5e5e5] dark:bg-[#272727] rounded-md w-[85%]" />
+                            <div className="h-3 bg-[#e5e5e5] dark:bg-[#272727] rounded-md w-[55%]" />
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="h-1 w-full" aria-hidden="true" />
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
+                    ))}
+                  </div>
+                ) : (
+                  <div className="h-1 w-full" aria-hidden="true" />
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
       )}
     </div>
