@@ -56,6 +56,7 @@ import { adminConfigService } from '../services/adminConfigService';
 import { isUserVerified } from '../utils/userUtils';
 import { verificationService } from '../services/verificationService';
 import { monetizationService, MONETIZATION_THRESHOLDS } from '../services/monetizationService';
+import { DailyMissionsPanel } from '../components/rewards/DailyMissionsPanel';
 import {
   AndroidAppUpdateConfig,
   CHECK_APP_UPDATE_EVENT,
@@ -96,8 +97,10 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
     const qpTab = (route.searchParams?.tab || '').toLowerCase();
     if (qpTab === 'monetization') return 'monetization';
     if (qpTab === 'verification') return 'verification';
+    if (qpTab === 'points') return 'points';
     if (route.param === 'monetization') return 'monetization';
     if (route.param === 'verification') return 'verification';
+    if (route.param === 'points' || route.param === 'missions') return 'points';
     if (route.param === 'download' || route.param === 'app' || route.param === 'apk' || route.param === 'app_download') {
       return 'app_download';
     }
@@ -320,6 +323,9 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
       setMobileView('content');
     } else if (route.param === 'verification' || route.searchParams?.tab === 'verification') {
       setActiveTab('verification');
+      setMobileView('content');
+    } else if (route.param === 'points' || route.param === 'missions' || route.searchParams?.tab === 'points') {
+      setActiveTab('points');
       setMobileView('content');
     }
   }, [route.path, route.param, route.searchParams?.tab]);
@@ -739,13 +745,21 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
     if (!currentUser) return;
     setPointsConvertMsg('');
 
-    if (convertPointsInput <= 0) {
-      setPointsConvertMsg('Please enter a valid number of points.');
+    if (convertPointsInput < 100) {
+      setPointsConvertMsg(
+        isHindi
+          ? 'कन्वर्ट करने के लिए कम से कम 100 पॉइंट्स आवश्यक हैं।'
+          : 'Minimum 100 points required per conversion.'
+      );
       return;
     }
 
     if (points < convertPointsInput) {
-      setPointsConvertMsg(`Insufficient points. You have ${points} points.`);
+      setPointsConvertMsg(
+        isHindi
+          ? `अपर्याप्त पॉइंट्स। आपके पास ${points} पॉइंट्स हैं।`
+          : `Insufficient points. You have ${points} points.`
+      );
       return;
     }
 
@@ -2312,7 +2326,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                     <div className="relative flex-1">
                       <input
                         type="number"
-                        min="10"
+                        min="100"
                         step="10"
                         max={points}
                         value={convertPointsInput}
@@ -2328,7 +2342,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                     <button
                       type="button"
                       onClick={handleConvertPoints}
-                      disabled={isConverting || points < 10 || convertPointsInput <= 0}
+                      disabled={isConverting || points < 100 || convertPointsInput < 100 || convertPointsInput > points}
                       className="h-10 px-4 bg-[#065fd4] hover:bg-[#0552b5] disabled:opacity-50 text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors shrink-0 whitespace-nowrap"
                     >
                       {isConverting ? <Loader2 className="w-4 h-4 animate-spin" /> : (isHindi ? 'वॉलेट में जोड़ें' : 'Convert')}
@@ -2350,7 +2364,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
                     <button
                       type="button"
                       onClick={() => setConvertPointsInput(points)}
-                      disabled={points <= 0}
+                      disabled={points < 100}
                       className="px-2.5 py-1.5 bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-700 text-[#065fd4] dark:text-blue-400 disabled:opacity-40 rounded-lg text-xs font-medium hover:border-[#065fd4] cursor-pointer"
                     >
                       {isHindi ? 'सभी' : 'Max'}
@@ -2457,96 +2471,23 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           {/* TAB: POINTS                                            */}
           {/* ====================================================== */}
           {activeTab === 'points' && (
-            <div className="space-y-6">
-              <div className="pb-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 flex-wrap">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-                    {isHindi ? 'रिवॉर्ड पॉइंट्स' : 'Reward points'}
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {isHindi ? 'वीडियो देखने और अपलोड करने पर पॉइंट्स कमाएं और उन्हें वॉलेट में बदलें।' : 'Earn points from activity and convert them into wallet balance.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleSelectTab('wallet')}
-                  className="px-3.5 py-2 bg-[#065fd4] hover:bg-[#0552b5] text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors whitespace-nowrap"
-                >
-                  {isHindi ? 'वॉलेट देखें' : 'Open wallet'}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-5 bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl space-y-1.5">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    {isHindi ? 'वर्तमान पॉइंट्स बैलेंस' : 'Current points balance'}
-                  </span>
-                  <div className="text-3xl font-bold text-slate-900 dark:text-white tabular-nums tracking-tight">
-                    {points} <span className="text-sm font-medium text-slate-400">pts</span>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {isHindi ? 'पॉइंट्स को वॉलेट बैलेंस में आसानी से बदलें' : 'Redeemable directly to your wallet'}
-                  </p>
-                </div>
-
-                <div className="p-5 bg-slate-50/70 dark:bg-[#0f1115] border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block">
-                    {isHindi ? 'वॉलेट में बदलें' : 'Convert points to wallet'}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min="10"
-                      step="10"
-                      max={points}
-                      value={convertPointsInput}
-                      onChange={(e) => setConvertPointsInput(Math.max(0, Number(e.target.value)))}
-                      className="w-full h-10 px-3 bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-700 rounded-lg text-sm font-medium text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-[#065fd4]"
-                      placeholder="100"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleConvertPoints}
-                      disabled={isConverting || points < 10 || convertPointsInput <= 0}
-                      className="h-10 px-4 bg-[#065fd4] hover:bg-[#0552b5] disabled:opacity-50 text-white text-xs font-semibold rounded-lg cursor-pointer shrink-0 transition-colors"
-                    >
-                      {isConverting ? <Loader2 className="w-4 h-4 animate-spin" /> : (isHindi ? 'कन्वर्ट करें' : 'Convert')}
-                    </button>
-                  </div>
-                  {pointsConvertMsg && (
-                    <p className="text-xs font-medium text-[#065fd4] dark:text-blue-400">
-                      {pointsConvertMsg}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                <div className="px-4 py-3 bg-slate-50/70 dark:bg-[#0f1115] border-b border-slate-200 dark:border-slate-800">
-                  <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {isHindi ? 'पॉइंट्स कैसे कमाएं' : 'How to earn points'}
-                  </h4>
-                </div>
-                <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
-                  <div className="px-4 py-3 flex items-center justify-between">
-                    <span className="font-medium text-slate-700 dark:text-slate-300">{isHindi ? 'नया वीडियो प्रकाशित करें' : 'Publish a new video'}</span>
-                    <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">+20 pts</span>
-                  </div>
-                  <div className="px-4 py-3 flex items-center justify-between">
-                    <span className="font-medium text-slate-700 dark:text-slate-300">{isHindi ? 'वीडियो देखें' : 'Watch videos'}</span>
-                    <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">+2 pts</span>
-                  </div>
-                  <div className="px-4 py-3 flex items-center justify-between">
-                    <span className="font-medium text-slate-700 dark:text-slate-300">{isHindi ? 'वीडियो लाइक करें' : 'Like a video'}</span>
-                    <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">+1 pt</span>
-                  </div>
-                  <div className="px-4 py-3 flex items-center justify-between">
-                    <span className="font-medium text-slate-700 dark:text-slate-300">{isHindi ? 'टिप्पणी लिखें' : 'Write a comment'}</span>
-                    <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">+1 pt</span>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <DailyMissionsPanel
+              uid={currentUser?.uid}
+              points={points}
+              isHindi={isHindi}
+              convertPointsInput={convertPointsInput}
+              setConvertPointsInput={setConvertPointsInput}
+              isConverting={isConverting}
+              pointsConvertMsg={pointsConvertMsg}
+              onConvertPoints={handleConvertPoints}
+              onOpenWallet={() => handleSelectTab('wallet')}
+              onNavigate={(target) => navigate(target)}
+              onPointsUpdated={(newPts) => {
+                setPoints(newPts);
+                void refreshProfile();
+              }}
+              onToast={(message, type) => addToast(message, type)}
+            />
           )}
 
           {/* ====================================================== */}

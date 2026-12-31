@@ -130,13 +130,13 @@ export const HelpPage: React.FC = () => {
       contentEn: [
         '1. Creators earn points when viewers watch and like their videos.',
         '2. Viewers also earn daily activity points for discovering and engaging with Indian creators.',
-        '3. 100 Points = ₹1 INR in your SocialIndia Creator Wallet.',
+        '3. Convert eligible reward points directly into your SocialIndia Wallet from the Rewards page.',
         '4. To withdraw: Go to Studio > Wallet, enter your UPI ID (e.g. yourname@upi), and request payout. Payouts process within 24-48 business hours.'
       ],
       contentHi: [
         '1. जब दर्शक आपके वीडियो देखते और लाइक करते हैं, तो क्रिएटर को पॉइंट्स मिलते हैं।',
         '2. दर्शक भी रोजाना वीडियो देखने और बातचीत करने पर रिवार्ड पॉइंट्स अर्जित करते हैं।',
-        '3. आपके सोशलइंडिया वॉलेट में 100 पॉइंट्स = ₹1 INR के बराबर होते हैं।',
+        '3. अपने योग्य रिवॉर्ड पॉइंट्स को आप रिवॉर्ड्स पेज से सीधे वॉलेट में बदल सकते हैं।',
         '4. पैसे निकालने के लिए: स्टूडियो > वॉलेट में जाएं, अपनी UPI ID दर्ज करें और निकासी अनुरोध भेजें। 24-48 घंटों में भुगतान हो जाता है।'
       ]
     },

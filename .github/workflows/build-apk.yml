@@ -1,6 +1,16 @@
 name: Build SocialIndia APK
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'app/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle/**'
+      - 'public/app-version.json'
+      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
     inputs:
       version_name:
@@ -20,7 +30,7 @@ on:
       release_notes:
         description: 'What is new in this APK release'
         required: false
-        default: 'Performance improvements, bug fixes, and the latest SocialIndia features.'
+        default: '31 Dec 2026 New Year Update: Improved sign-in security & bug fixes, cleaner Creator Studio & smoother navigation, Creator Monetization eligibility progress tracking, improved Video & Clips playback & performance, mobile scroll fix, and the 2-day New Year 2027 Doodle logo.'
         type: string
 
 permissions:
@@ -198,12 +208,26 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os, datetime
+
+          repo_manifest = {}
+          try:
+              with open("public/app-version.json", "r", encoding="utf-8") as rf:
+                  repo_manifest = json.load(rf)
+          except Exception:
+              repo_manifest = {}
+
+          default_notes = (
+              repo_manifest.get("releaseNotes")
+              or "31 Dec 2026 New Year Update: Improved sign-in security & bug fixes, cleaner Creator Studio & smoother navigation, Creator Monetization eligibility progress tracking, improved Video & Clips playback & performance, mobile scroll fix, and the 2-day New Year 2027 Doodle logo."
+          )
+          release_notes = (os.environ.get("RELEASE_NOTES") or "").strip() or default_notes
+
           manifest = {
               "latestVersionCode": int(os.environ["VERSION_CODE"]),
               "latestVersionName": os.environ["VERSION_NAME"],
-              "minSupportedVersionCode": int(os.environ.get("MIN_SUPPORTED") or 1),
-              "forceUpdate": os.environ.get("FORCE_UPDATE", "false").lower() == "true",
-              "releaseNotes": os.environ.get("RELEASE_NOTES") or "End-to-end encryption available, and bug and issue fixes.",
+              "minSupportedVersionCode": int(os.environ.get("MIN_SUPPORTED") or repo_manifest.get("minSupportedVersionCode") or 1),
+              "forceUpdate": os.environ.get("FORCE_UPDATE", "false").lower() == "true" or bool(repo_manifest.get("forceUpdate", False)),
+              "releaseNotes": release_notes,
               "apkUrl": f"https://github.com/{os.environ['REPO']}/releases/download/latest-apk/app-release.apk",
               "sha256": os.environ.get("APK_SHA256", ""),
               "publishedAt": datetime.datetime.utcnow().isoformat() + "Z",
@@ -216,9 +240,9 @@ jobs:
         env:
           VERSION_CODE: ${{ steps.app_version.outputs.version_code }}
           VERSION_NAME: ${{ steps.app_version.outputs.version_name }}
-          MIN_SUPPORTED: ${{ github.event.inputs.min_supported_version_code || '1' }}
+          MIN_SUPPORTED: ${{ github.event.inputs.min_supported_version_code || '' }}
           FORCE_UPDATE: ${{ github.event.inputs.force_update || 'false' }}
-          RELEASE_NOTES: ${{ github.event.inputs.release_notes || 'End-to-end encryption available, and bug and issue fixes.' }}
+          RELEASE_NOTES: ${{ github.event.inputs.release_notes || '' }}
           REPO: ${{ github.repository }}
           APK_SHA256: ${{ steps.certs.outputs.sha256 }}
 

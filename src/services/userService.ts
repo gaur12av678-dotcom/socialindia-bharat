@@ -822,38 +822,47 @@ export const userService = {
     }
   },
 
-  // Award points to user
-  // Award points to user with silent daily limit of 1000 points (completely invisible to user)
-  async awardPoints(uid: string, amount: number): Promise<void> {
-    if (!uid || amount <= 0) return;
+  // Shared economy constants (100 pts ≈ ₹0.08 – ₹0.10)
+  // Daily cap: 250 pts/day (max ₹0.25/day/user from all sources combined)
+  getPointsInrEstimate(pts: number): { minInr: number; maxInr: number } {
+    const safePts = Math.max(0, Math.floor(Number(pts) || 0));
+    return {
+      minInr: Number(((safePts / 100) * 0.08).toFixed(2)),
+      maxInr: Number(((safePts / 100) * 0.10).toFixed(2)),
+    };
+  },
 
-    // Daily key: YYYY-MM-DD
+  // Award points to user with silent daily limit of 250 points
+  async awardPoints(uid: string, amount: number): Promise<number> {
+    if (!uid || amount <= 0) return 0;
+
+    const DAILY_CAP = 250;
+    // Daily key: YYYY-MM-DD (UTC)
     const today = new Date().toISOString().slice(0, 10);
     const localDailyKey = `si_daily_pts_${uid}_${today}`;
 
-    // Fast local guard to prevent unnecessary network traffic if user hit 1000 today
+    // Fast local guard to prevent unnecessary network traffic if user hit daily cap today
     const cachedDaily = Number(safeLocalGet(localDailyKey) || 0);
-    if (cachedDaily >= 1000) {
-      return; // Silently cap without showing anything to user
+    if (cachedDaily >= DAILY_CAP) {
+      return 0;
     }
 
     const docRef = doc(db, 'users', uid);
     try {
       const snap = await getDoc(docRef);
-      if (!snap.exists()) return;
+      if (!snap.exists()) return 0;
       const data = snap.data() as User;
 
       const userDate = data.dailyPointsDate || '';
       const currentEarnedToday = userDate === today ? Number(data.dailyPointsEarned || 0) : 0;
 
-      // Silently enforce 1000 points daily limit
-      if (currentEarnedToday >= 1000) {
-        safeLocalSet(localDailyKey, '1000');
-        return;
+      if (currentEarnedToday >= DAILY_CAP) {
+        safeLocalSet(localDailyKey, String(DAILY_CAP));
+        return 0;
       }
 
-      const pointsToAward = Math.min(amount, 1000 - currentEarnedToday);
-      if (pointsToAward <= 0) return;
+      const pointsToAward = Math.min(Math.floor(amount), DAILY_CAP - currentEarnedToday);
+      if (pointsToAward <= 0) return 0;
 
       const newEarnedToday = currentEarnedToday + pointsToAward;
 
@@ -875,39 +884,43 @@ export const userService = {
         cached.dailyPointsEarned = newEarnedToday;
         saveToLocalUserCache(cached);
       }
+      return pointsToAward;
     } catch (err) {
       console.warn('Award points failed:', err);
+      return 0;
     }
   },
 
   // Convert points to wallet balance in Indian Rupees (₹)
-  // Dynamic random conversion rate (~₹0.08 - ₹0.10 per 100 points, max ₹0.10 per 100 points)
-  // User cannot guess the exact formula, but gets ~0.1 Rupee per 100 points
+  // Minimum 100 points per conversion closes the old 10-pt round-up loophole.
+  // Conversion rate: ₹0.08 – ₹0.10 per 100 points (max ₹0.10 per 100 points).
   async convertPointsToWallet(uid: string, pointsToConvert: number): Promise<{ newPoints: number; newWalletBalance: number; addedAmount: number }> {
     if (!uid) throw new Error('User UID is missing');
     const user = await this.getUserProfile(uid);
     if (!user) throw new Error('User profile not found');
-    
+
+    const MIN_CONVERT = 100;
     const currentPoints = Number(user.points || 0);
     const requestedPoints = Math.floor(Number(pointsToConvert));
 
-    if (requestedPoints <= 0) {
-      throw new Error('Please enter a positive number of points to convert.');
+    if (!Number.isFinite(requestedPoints) || requestedPoints < MIN_CONVERT) {
+      throw new Error(`Minimum ${MIN_CONVERT} points required per conversion.`);
     }
     if (currentPoints < requestedPoints) {
       throw new Error(`Insufficient points balance. You have ${currentPoints} points.`);
     }
 
-    // Dynamic random reward: around ~₹0.10 per 100 points (randomly 0.08 to 0.10 rupees per 100 pts)
-    // Ensures user cannot predict exact formula and it never exceeds ~0.10 rupees per 100 points
-    const randomRatePer100 = 0.08 + (Math.random() * 0.02); // between 0.08 and 0.10
-    let calculatedAmount = (requestedPoints / 100) * randomRatePer100;
-    
-    // Ensure at least 0.01 rupee if points >= 10
-    if (calculatedAmount < 0.01 && requestedPoints >= 10) {
-      calculatedAmount = 0.01;
-    }
+    // Dynamic random reward strictly bounded within ₹0.08 – ₹0.10 per 100 points
+    const randomRatePer100 = 0.08 + (Math.random() * 0.02);
+    const calculatedAmount = Math.min(
+      (requestedPoints / 100) * 0.10,
+      (requestedPoints / 100) * randomRatePer100
+    );
     const addedAmount = Number(calculatedAmount.toFixed(2));
+    if (addedAmount <= 0) {
+      throw new Error(`Minimum ${MIN_CONVERT} points required per conversion.`);
+    }
+
     const newPoints = Math.max(0, currentPoints - requestedPoints);
     const newWalletBalance = Number(((Number(user.walletBalance) || 0) + addedAmount).toFixed(2));
 

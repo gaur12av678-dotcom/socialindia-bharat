@@ -14,6 +14,7 @@ import {
 import { db } from '../firebase';
 import { Like, Video } from '../types';
 import { videoService } from './videoService';
+import { dailyMissionService } from './dailyMissionService';
 
 export interface LikedVideoItem {
   videoId: string;
@@ -234,6 +235,11 @@ export const likeService = {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('socialindia:likes_changed', { detail: { videoId, liked: true } }));
     }
+
+    // Record daily like mission synchronously before awaiting Firestore so fast navigation never drops progress
+    dailyMissionService.recordProgress(uid, 'like_videos', videoId, {
+      isSelfContent: Boolean(videoInfo?.creatorId && videoInfo.creatorId === uid),
+    });
 
     const docRef = doc(db, 'videos', videoId, 'likes', uid);
     const userLikedDocRef = doc(db, 'users', uid, 'likedVideos', videoId);

@@ -213,11 +213,12 @@ export async function fetchLatestApkReleaseInfo(): Promise<AndroidAppUpdateConfi
 
   let best: AndroidAppUpdateConfig = {
     enabled: true,
-    latestVersionCode: 10,
-    latestVersionName: '2.0.0',
+    latestVersionCode: 11,
+    latestVersionName: '2.1.0',
     minSupportedVersionCode: 1,
     forceUpdate: false,
-    releaseNotes: 'End-to-end encryption available, and bug and issue fixes.',
+    releaseNotes:
+      '31 Dec 2026 New Year Update (v2.1.0): New Daily Missions & Rewards page (red theme, fair-play protection & mobile menu shortcut), improved sign-in security & bug fixes, cleaner Creator Studio & smoother navigation, Creator Monetization eligibility progress tracking, improved Video & Clips playback, mobile scroll fix, and the 2-day New Year 2027 Doodle logo.',
     apkUrl: customApkUrl || DEFAULT_RELEASE_APK_URL,
   };
 

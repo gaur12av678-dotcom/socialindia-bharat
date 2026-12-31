@@ -20,6 +20,7 @@ import { recommendationService, NOT_INTERESTED_EVENT, WATCHED_COOLDOWN_EVENT } f
 import { openShareModal } from '../components/ShareModal';
 import { playbackProgressService } from '../services/playbackProgressService';
 import { monetizationService } from '../services/monetizationService';
+import { dailyMissionService } from '../services/dailyMissionService';
 import { Video, Comment, User, AdCampaign, Playlist, VideoAdsConfig } from '../types';
 import { SponsoredAdCard } from '../components/ads/SponsoredAdCard';
 import { AdSenseSlot } from '../components/ads/AdSenseSlot';
@@ -1717,8 +1718,12 @@ export const Watch: React.FC = () => {
           })
           .catch(console.error);
       }
-      // Award 2 points for watching quietly
-      userService.awardPoints(currentUser.uid, 2).catch(console.error);
+      // Track unique daily watch mission progress (prevents repeat-refresh farming)
+      if (video?.videoId) {
+        dailyMissionService.recordProgress(currentUser.uid, 'watch_videos', video.videoId, {
+          isSelfContent: currentUser.uid === video.creatorId,
+        });
+      }
     }
 
     return () => {
@@ -1904,9 +1909,18 @@ export const Watch: React.FC = () => {
       if (previouslyLiked) {
         await likeService.unlikeVideo(video.videoId, currentUser.uid);
       } else {
+        const isSelfVideo = Boolean(video.creatorId && currentUser.uid === video.creatorId);
+        if (isSelfVideo) {
+          addToast(
+            isHindi
+              ? 'खुद के वीडियो का लाइक डेली मिशन में गिना नहीं जाता।'
+              : "Liking your own video doesn't count toward daily missions.",
+            'info'
+          );
+        } else {
+          dailyMissionService.recordProgress(currentUser.uid, 'like_videos', video.videoId);
+        }
         await likeService.likeVideo(video.videoId, currentUser.uid, video);
-        // Award 5 points for liking video quietly in background
-        userService.awardPoints(currentUser.uid, 5).catch(console.error);
 
         notificationService.createNotification(video.creatorId, effectiveUserProfile, 'like', {
           videoId: video.videoId,
@@ -2134,7 +2148,9 @@ export const Watch: React.FC = () => {
       if (realComment.status === 'pending') {
         addToast('Your comment was sent for review.', 'info');
       } else {
-        userService.awardPoints(currentUser.uid, 10).catch(console.warn);
+        dailyMissionService.recordProgress(currentUser.uid, 'comment_videos', video.videoId, {
+          isSelfContent: currentUser.uid === video.creatorId,
+        });
         notificationService.createNotification(video.creatorId, effectiveUserProfile, 'comment', {
           videoId: video.videoId,
           commentId: realComment.commentId,

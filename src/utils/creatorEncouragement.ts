@@ -4,6 +4,7 @@ import { User } from '../types';
 import { userService } from '../services/userService';
 import { notificationService } from '../services/notificationService';
 import { videoService } from '../services/videoService';
+import { dailyMissionService } from '../services/dailyMissionService';
 
 export const STANDARD_UPLOAD_POINTS = 20;
 export const FIRST_VIDEO_BONUS_POINTS = 50;
@@ -318,6 +319,7 @@ export async function rewardVideoUploadPoints(params: {
   const pointsAwarded = isFirstVideo ? FIRST_VIDEO_TOTAL_POINTS : STANDARD_UPLOAD_POINTS;
 
   markCreatorHasUploaded(uid);
+  dailyMissionService.recordProgress(uid, 'publish_video', params.videoId || `upload-${Date.now()}`);
 
   if (isFirstVideo && typeof window !== 'undefined') {
     try {

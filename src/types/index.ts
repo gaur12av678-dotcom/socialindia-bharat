@@ -18,6 +18,8 @@ export interface User {
   points?: number;
   dailyPointsDate?: string;
   dailyPointsEarned?: number;
+  dailyMissionDate?: string;
+  dailyMissionClaims?: string[];
   walletBalance?: number; // Used for shopping / website purchases
   mainBalance?: number;   // Balance available for withdraw (formerly withdrawable / earnings)
   bonusBalance?: number;

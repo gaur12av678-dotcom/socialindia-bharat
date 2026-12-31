@@ -13,6 +13,7 @@ import { downloadService } from '../services/downloadService';
 import { subscriptionService } from '../services/subscriptionService';
 import { savedVideoService } from '../services/savedVideoService';
 import { playlistService } from '../services/playlistService';
+import { dailyMissionService } from '../services/dailyMissionService';
 import { Video, Comment, User } from '../types';
 import {
   parseVideoUrl,
@@ -2030,6 +2031,11 @@ export const Shorts: React.FC = () => {
 
     videoService.incrementViewCount(targetVid).catch(console.error);
     recommendationService.recordVideoWatch(targetVid, currentUser?.uid);
+    if (currentUser?.uid) {
+      dailyMissionService.recordProgress(currentUser.uid, 'watch_clips', targetVid, {
+        isSelfContent: currentUser.uid === activeShort.creatorId,
+      });
+    }
 
     if (activeShort.commentsMode !== 'disabled') {
       commentService.getComments(targetVid, isShortOwner, activeShort.commentsMode === 'hold').then(comms => {
@@ -2511,8 +2517,18 @@ export const Shorts: React.FC = () => {
       } else {
         setIsLiked(true);
         setLikesCount(prev => prev + 1);
+        const isSelfClip = Boolean(activeShort.creatorId && currentUser.uid === activeShort.creatorId);
+        if (isSelfClip) {
+          addToast(
+            isHindi
+              ? 'खुद के क्लिप का लाइक डेली मिशन में गिना नहीं जाता।'
+              : "Liking your own clip doesn't count toward daily missions.",
+            'info'
+          );
+        } else {
+          dailyMissionService.recordProgress(currentUser.uid, 'like_videos', activeShort.videoId);
+        }
         await likeService.likeVideo(activeShort.videoId, currentUser.uid, activeShort);
-        userService.awardPoints(currentUser.uid, 5).catch(console.error);
       }
     } catch (err) {
       console.error(err);
@@ -2614,6 +2630,11 @@ export const Shorts: React.FC = () => {
       });
 
       setComments(prev => prev.map(c => c.commentId === tempCommentId ? created : c));
+      if (created.status !== 'pending') {
+        dailyMissionService.recordProgress(currentUser.uid, 'comment_videos', activeShort.videoId, {
+          isSelfContent: currentUser.uid === activeShort.creatorId,
+        });
+      }
       addToast(created.status === 'pending' ? 'Your comment was sent for review.' : 'Comment posted!', created.status === 'pending' ? 'info' : 'success');
     } catch (err) {
       console.warn('Shorts comment sync warning:', err);

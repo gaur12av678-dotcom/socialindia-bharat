@@ -1,15 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Award,
   Check,
   CheckCircle2,
+  Clapperboard,
   Copy,
   Download,
-  FileDown,
   Globe,
+  PlayCircle,
   RefreshCw,
   Share2,
   ShieldCheck,
   Smartphone,
+  TrendingUp,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
@@ -31,12 +34,12 @@ import { isAndroidApkWebView } from '../utils/mediaDownloadShare';
 
 const SHARE_APP_DOWNLOAD_URL = `${SITE_URL}/download-app`;
 
-const BrandPlayMark: React.FC<{ className?: string }> = ({ className = 'w-9 h-9' }) => (
+const BrandPlayMark: React.FC<{ className?: string }> = ({ className = 'w-8 h-8' }) => (
   <svg
     viewBox="0 0 64 64"
     fill="none"
     aria-hidden="true"
-    className={`${className} shrink-0 drop-shadow-[0_6px_14px_rgba(11,87,208,0.28)]`}
+    className={`${className} shrink-0`}
   >
     <defs>
       <linearGradient id="siGetAppMarkGrad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
@@ -51,6 +54,52 @@ const BrandPlayMark: React.FC<{ className?: string }> = ({ className = 'w-9 h-9'
     />
   </svg>
 );
+
+interface ReleaseHighlight {
+  icon: React.ComponentType<{ className?: string }>;
+  titleEn: string;
+  titleHi: string;
+  descEn: string;
+  descHi: string;
+}
+
+const RELEASE_HIGHLIGHTS: ReleaseHighlight[] = [
+  {
+    icon: Award,
+    titleEn: 'Daily Missions & Rewards',
+    titleHi: 'डेली मिशन और रिवॉर्ड्स',
+    descEn: 'Clean missions page to earn daily points by watching, liking, commenting, and uploading.',
+    descHi: 'वीडियो देखने, लाइक, कमेंट और अपलोड पर रोज़ाना पॉइंट्स कमाने का नया क्लीन पेज।',
+  },
+  {
+    icon: ShieldCheck,
+    titleEn: 'Sign-in Security & Stability',
+    titleHi: 'साइन-इन सुरक्षा और बग फ़िक्स',
+    descEn: 'Stronger sign-in protection, fair-play checks, and reliability improvements.',
+    descHi: 'बेहतर साइन-इन सुरक्षा, फेयर-प्ले जांच और परफ़ॉर्मेंस सुधार।',
+  },
+  {
+    icon: Clapperboard,
+    titleEn: 'Cleaner Creator Studio',
+    titleHi: 'बेहतर क्रिएटर स्टूडियो',
+    descEn: 'Streamlined layout and smoother mobile navigation for managing videos and Clips.',
+    descHi: 'वीडियो और क्लिप्स मैनेज करने के लिए साफ़ इंटरफ़ेस और स्मूद नेविगेशन।',
+  },
+  {
+    icon: TrendingUp,
+    titleEn: 'Monetization Progress',
+    titleHi: 'मोनेटाइज़ेशन प्रोग्रेस ट्रैकिंग',
+    descEn: 'Track your live creator eligibility milestones directly from Studio.',
+    descHi: 'स्टूडियो में अपनी मोनेटाइज़ेशन योग्यता की लाइव प्रगति देखें।',
+  },
+  {
+    icon: PlayCircle,
+    titleEn: 'Video, Clips & Scroll Fixes',
+    titleHi: 'वीडियो, क्लिप्स और स्क्रॉल फ़िक्स',
+    descEn: 'Smoother playback and resolved the mobile home-feed scroll lock issue.',
+    descHi: 'तेज़ प्लेबैक और मोबाइल होम पेज स्क्रॉल फ़्रीज़ समस्या का समाधान।',
+  },
+];
 
 function startSameTabApkDownload(apkUrl: string, versionName: string): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -100,13 +149,13 @@ export const GetAppPage: React.FC = () => {
         const version =
           typeof data?.latestVersionName === 'string' && data.latestVersionName.trim()
             ? data.latestVersionName.trim()
-            : '2.0.0';
+            : '2.1.0';
         return { url, version };
       }
     } catch {
       // Fall back immediately to default release APK URL
     }
-    return { url: DEFAULT_RELEASE_APK_URL, version: '2.0.0' };
+    return { url: DEFAULT_RELEASE_APK_URL, version: '2.1.0' };
   }, []);
 
   useEffect(() => {
@@ -143,8 +192,8 @@ export const GetAppPage: React.FC = () => {
     };
   }, [installedAppInfo.isAndroidApk, resolveFastApkTarget, currentUser?.uid]);
 
-  const latestVersionName = releaseInfo?.latestVersionName || '2.0.0';
-  const latestVersionCode = releaseInfo?.latestVersionCode || 10;
+  const latestVersionName = releaseInfo?.latestVersionName || '2.1.0';
+  const latestVersionCode = releaseInfo?.latestVersionCode || 11;
   const resolvedApkUrl = releaseInfo?.apkUrl || DEFAULT_RELEASE_APK_URL;
   const hasUpdate =
     installedAppInfo.isAndroidApk &&
@@ -200,298 +249,339 @@ export const GetAppPage: React.FC = () => {
       await navigator.share({
         title: isHindi ? 'SocialIndia Android ऐप डाउनलोड करें' : 'Download SocialIndia for Android',
         text: isHindi
-          ? 'SocialIndia Android ऐप डाउनलोड करें और वीडियो, क्लिप्स व क्रिएटर्स से जुड़ें।'
-          : 'Get the official SocialIndia Android app — Get Out. Get Social.',
+          ? `SocialIndia v${latestVersionName} डाउनलोड करें — नए डेली मिशन और परफ़ॉर्मेंस अपडेट्स के साथ।`
+          : `Download SocialIndia v${latestVersionName} for Android — with Daily Missions & New Year updates.`,
         url: SHARE_APP_DOWNLOAD_URL,
       });
     } catch {
-      // User dismissed native share sheet
+      // User dismissed share sheet
     }
   };
 
   return (
-    <div className="relative min-h-[100dvh] w-full overflow-x-hidden bg-gradient-to-b from-[#eff5fd] via-[#f7faff] to-[#ebf2ff] dark:from-[#090d16] dark:via-[#0d1424] dark:to-[#080c14] text-[#0f172a] dark:text-slate-100 font-['Plus_Jakarta_Sans',sans-serif] flex flex-col">
-      {/* Ambient Wash */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[520px] h-[340px] rounded-full bg-blue-400/12 dark:bg-blue-500/10 blur-3xl" />
-        <div className="absolute bottom-0 right-0 w-[380px] h-[280px] rounded-full bg-sky-300/15 dark:bg-indigo-600/10 blur-3xl" />
-      </div>
-
-      {/* Top Bar */}
-      <header className="relative z-20 w-full max-w-5xl mx-auto px-4 sm:px-8 pt-4 sm:pt-6 flex items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={() => navigate(currentUser?.uid || !isAndroidApkWebView() ? 'home' : 'welcome')}
-          className="inline-flex items-center gap-2.5 cursor-pointer select-none"
-        >
-          <BrandPlayMark className="w-9 h-9" />
-          <span className="text-[22px] font-extrabold tracking-tight leading-none flex items-center">
-            <span className="text-[#0f172a] dark:text-white">Social</span>
-            <span className="text-[#2563eb] dark:text-[#3b82f6]">India</span>
-          </span>
-        </button>
-
-        <div className="flex items-center gap-2">
+    <div className="min-h-[100dvh] w-full overflow-x-hidden bg-white dark:bg-[#0b0e14] text-slate-900 dark:text-slate-100 font-['Plus_Jakarta_Sans',sans-serif] flex flex-col">
+      {/* Clean Minimal Top Bar */}
+      <header className="w-full border-b border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-[#0b0e14]/95">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setLanguage(language === 'hi' ? 'en' : 'hi')}
-            aria-label={isHindi ? 'Switch language to English' : 'भाषा हिन्दी में बदलें'}
-            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+            onClick={() => navigate(currentUser?.uid || !isAndroidApkWebView() ? 'home' : 'welcome')}
+            className="inline-flex items-center gap-2.5 cursor-pointer select-none"
           >
-            <Globe className="w-3.5 h-3.5 text-[#0b57d0] dark:text-[#60a5fa]" />
-            <span>{isHindi ? 'English' : 'हिन्दी'}</span>
+            <BrandPlayMark className="w-8 h-8" />
+            <span className="text-[20px] font-extrabold tracking-tight leading-none">
+              <span className="text-slate-900 dark:text-white">Social</span>
+              <span className="text-[#2563eb] dark:text-[#3b82f6]">India</span>
+            </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => navigate(currentUser?.uid ? 'home' : 'signin')}
-            className="min-h-[36px] px-4 rounded-full bg-white/90 dark:bg-slate-800/90 hover:bg-white dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-xs font-bold text-[#0f172a] dark:text-white transition-colors cursor-pointer"
-          >
-            {currentUser?.uid
-              ? isHindi
-                ? 'होम पर जाएं'
-                : 'Open App'
-              : isHindi
-                ? 'साइन इन'
-                : 'Sign In'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setLanguage(language === 'hi' ? 'en' : 'hi')}
+              aria-label={isHindi ? 'Switch language to English' : 'भाषा हिन्दी में बदलें'}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+            >
+              <Globe className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+              <span>{isHindi ? 'English' : 'हिन्दी'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate(currentUser?.uid ? 'home' : 'signin')}
+              className="h-9 px-3.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-white/[0.06] text-xs font-semibold text-slate-900 dark:text-white transition-colors cursor-pointer"
+            >
+              {currentUser?.uid
+                ? isHindi
+                  ? 'होम खोलें'
+                  : 'Open app'
+                : isHindi
+                  ? 'साइन इन'
+                  : 'Sign in'}
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main Install Screen */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-7 sm:py-10">
-        <div className="w-full max-w-[460px] rounded-3xl bg-white/95 dark:bg-[#111827]/95 border border-slate-200/80 dark:border-slate-800 shadow-[0_24px_60px_-18px_rgba(15,23,42,0.14)] dark:shadow-[0_24px_60px_-18px_rgba(0,0,0,0.6)] p-6 sm:p-8 flex flex-col items-center text-center">
-          <img
-            src="/icon-192.png"
-            alt="SocialIndia Android App"
-            className="w-20 h-20 rounded-[22px] border border-slate-200 dark:border-slate-700 bg-white object-cover shadow-md"
-            onError={(e) => {
-              (e.target as HTMLImageElement).src = '/apple-touch-icon.png';
-            }}
-          />
-
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            <h1 className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-[#0f172a] dark:text-white">
-              SocialIndia for Android
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold tabular-nums">
-              v{latestVersionName}
-            </span>
-          </div>
-
-          {!installedAppInfo.isAndroidApk ? (
-            <div className="mt-4 w-full rounded-2xl bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/70 px-4 py-3.5 text-left flex items-start gap-3">
-              {downloadPhase === 'starting' ? (
-                <Download className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5 animate-bounce" />
-              ) : (
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-              )}
+      {/* Main Content */}
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-12">
+        {/* Two-column Hero + Release Notes */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+          {/* Left: Primary Download Section */}
+          <section className="lg:col-span-6 space-y-6">
+            <div className="flex items-center gap-4">
+              <img
+                src="/icon-192.png"
+                alt="SocialIndia Android App"
+                className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white object-cover shrink-0"
+                onError={(e) => {
+                  (e.target as HTMLImageElement).src = '/apple-touch-icon.png';
+                }}
+              />
               <div className="min-w-0">
-                <p className="text-xs sm:text-[13px] font-bold text-slate-900 dark:text-white">
-                  {downloadPhase === 'starting'
-                    ? isHindi
-                      ? 'ऐप डाउनलोड शुरू हो रहा है...'
-                      : 'Starting app download...'
-                    : isHindi
-                      ? 'SocialIndia APK डाउनलोड शुरू हो गया है!'
-                      : 'Download started — check your Downloads!'}
-                </p>
-                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  {isHindi
-                    ? 'डाउनलोड पूरा होते ही फाइल पर टैप करें — Android इंस्टॉल स्क्रीन अपने आप खुल जाएगी।'
-                    : 'When the download finishes, tap Open on the APK notification to launch the Android Install screen.'}
+                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
+                  SocialIndia for Android
+                </h1>
+                <p className="mt-1 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                  v{latestVersionName} · Build {latestVersionCode} · Android 7.0+
                 </p>
               </div>
             </div>
-          ) : (
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-sm tabular-nums">
+
+            <p className="text-sm sm:text-[15px] text-slate-600 dark:text-slate-300 leading-relaxed max-w-lg">
               {isHindi
-                ? `इंस्टॉल वर्शन: v${installedAppInfo.versionName} (Build ${installedAppInfo.versionCode}) • लेटेस्ट: v${latestVersionName} (Build ${latestVersionCode})`
-                : `Installed: v${installedAppInfo.versionName} (Build ${installedAppInfo.versionCode}) • Latest: v${latestVersionName} (Build ${latestVersionCode})`}
+                ? 'वीडियो और क्लिप्स देखें, रोज़ाना के मिशन पूरे करें और अपने क्रिएटर चैनल को आसानी से मैनेज करें — सीधे आधिकारिक Android ऐप पर।'
+                : 'Watch videos and Clips, complete daily missions, and manage your creator channel smoothly in the official SocialIndia Android app.'}
             </p>
-          )}
 
-          {/* 3-Step Install Guide (visible for browser downloads) */}
-          {!installedAppInfo.isAndroidApk && (
-            <ol className="mt-4 w-full rounded-2xl bg-slate-50 dark:bg-[#0b101b] border border-slate-200/80 dark:border-slate-800 p-4 space-y-3 text-left">
-              <li className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-200">
-                <span className="w-5 h-5 rounded-full bg-blue-600 text-white font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-                  1
-                </span>
-                <div>
-                  <span className="font-bold">
-                    {isHindi ? 'डाउनलोड की पुष्टि करें' : 'Confirm download if asked'}
-                  </span>
-                  <p className="text-slate-500 dark:text-slate-400 mt-0.5">
-                    {isHindi
-                      ? 'यदि ब्राउज़र पूछे तो "Download anyway" पर टैप करें।'
-                      : 'If Chrome asks for confirmation, tap "Download anyway".'}
-                  </p>
-                </div>
-              </li>
-              <li className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-200">
-                <span className="w-5 h-5 rounded-full bg-blue-600 text-white font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-                  2
-                </span>
-                <div>
-                  <span className="font-bold flex items-center gap-1.5">
-                    <FileDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                    <span>{isHindi ? 'APK फाइल खोलें' : 'Tap Open on app-release.apk'}</span>
-                  </span>
-                  <p className="text-slate-500 dark:text-slate-400 mt-0.5">
-                    {isHindi
-                      ? 'नोटिफिकेशन या Chrome Downloads से फाइल खोलकर इंस्टॉल पर टैप करें।'
-                      : 'Open the file from your notification bar or browser Downloads.'}
-                  </p>
-                </div>
-              </li>
-              <li className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-200">
-                <span className="w-5 h-5 rounded-full bg-emerald-600 text-white font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">
-                  3
-                </span>
-                <div>
-                  <span className="font-bold flex items-center gap-1.5">
-                    <Smartphone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>{isHindi ? 'Install दबाएं और Sign In करें' : 'Tap Install & Sign In'}</span>
-                  </span>
-                  <p className="text-slate-500 dark:text-slate-400 mt-0.5">
-                    {isHindi
-                      ? 'मांगने पर "Allow from this source" ऑन करें, फिर Install दबाएं।'
-                      : 'Allow "Install unknown apps" for your browser if prompted, then tap Install.'}
-                  </p>
-                </div>
-              </li>
-            </ol>
-          )}
-
-          {releaseInfo?.releaseNotes && (
-            <div className="mt-4 w-full rounded-2xl bg-slate-50 dark:bg-[#0b101b] border border-slate-200/80 dark:border-slate-800 px-4 py-3 text-left text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              <p className="font-bold text-slate-800 dark:text-slate-100 mb-1 tabular-nums">
-                {isHindi ? `नए अपडेट (v${latestVersionName})` : `What's new in v${latestVersionName}`}
-              </p>
-              <p>{releaseInfo.releaseNotes}</p>
-            </div>
-          )}
-
-          {/* Primary Download / Retry CTA */}
-          <div className="mt-5 w-full space-y-3">
-            {installedAppInfo.isAndroidApk ? (
-              hasUpdate ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.dispatchEvent(new CustomEvent(OPEN_AND_START_APP_UPDATE_EVENT))
-                  }
-                  className="si-welcome-cta-btn w-full h-13 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-[15px] shadow-[0_12px_26px_-6px_rgba(11,87,208,0.45)] flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.985]"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>
-                    {isHindi ? `ऐप अपडेट करें (v${latestVersionName})` : `Update to v${latestVersionName}`}
-                  </span>
-                </button>
+            {/* Primary Action */}
+            <div className="space-y-3 max-w-md">
+              {installedAppInfo.isAndroidApk ? (
+                hasUpdate ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      window.dispatchEvent(new CustomEvent(OPEN_AND_START_APP_UPDATE_EVENT))
+                    }
+                    className="w-full h-12 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.99]"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>
+                      {isHindi
+                        ? `ऐप अपडेट करें (v${latestVersionName})`
+                        : `Update to v${latestVersionName}`}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent(CHECK_APP_UPDATE_EVENT))}
+                    className="w-full h-12 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.99]"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    <span>{isHindi ? 'अपडेट चेक करें' : 'Check for updates'}</span>
+                  </button>
+                )
               ) : (
                 <button
                   type="button"
-                  onClick={() => window.dispatchEvent(new CustomEvent(CHECK_APP_UPDATE_EVENT))}
-                  className="si-welcome-cta-btn w-full h-13 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-[15px] shadow-[0_12px_26px_-6px_rgba(11,87,208,0.45)] flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.985]"
+                  onClick={handleManualDownload}
+                  className="w-full h-12 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.99]"
                 >
-                  <RefreshCw className="w-4 h-4" />
-                  <span>{isHindi ? 'नया अपडेट चेक करें' : 'Check for updates'}</span>
-                </button>
-              )
-            ) : (
-              <button
-                type="button"
-                onClick={handleManualDownload}
-                className="si-welcome-cta-btn w-full h-13 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-[15px] shadow-[0_12px_26px_-6px_rgba(11,87,208,0.45)] flex items-center justify-center gap-2 cursor-pointer transition-transform active:scale-[0.985]"
-              >
-                <Download className="w-4 h-4" />
-                <span>
-                  {downloadPhase === 'started'
-                    ? isHindi
-                      ? `डाउनलोड शुरू नहीं हुआ? फिर से डाउनलोड करें (v${latestVersionName})`
-                      : `Download Again (APK v${latestVersionName})`
-                    : isHindi
-                      ? `Android ऐप डाउनलोड करें (v${latestVersionName})`
-                      : `Download Android App (v${latestVersionName})`}
-                </span>
-              </button>
-            )}
-
-            {installedAppInfo.isAndroidApk && installedAppInfo.hasNativeUpdater && (
-              <button
-                type="button"
-                onClick={() => triggerApkInstall(resolvedApkUrl, latestVersionName)}
-                className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-[#0b57d0] dark:text-blue-400 hover:underline cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>{isHindi ? 'APK फिर से डाउनलोड करें' : 'Download APK again'}</span>
-              </button>
-            )}
-
-            {/* Shareable Link Copy / Native Share */}
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={handleCopyShareLink}
-                className="flex-1 h-11 px-4 rounded-xl bg-slate-100 dark:bg-slate-800/90 hover:bg-slate-200/80 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    <span>{isHindi ? 'लिंक कॉपी हो गया!' : 'Download Link Copied!'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-4 h-4" />
-                    <span>{isHindi ? 'शेयर लिंक कॉपी करें' : 'Copy Share Link'}</span>
-                  </>
-                )}
-              </button>
-
-              {canNativeShare && (
-                <button
-                  type="button"
-                  onClick={handleNativeShare}
-                  aria-label={isHindi ? 'ऐप लिंक शेयर करें' : 'Share app download link'}
-                  className="h-11 px-4 rounded-xl bg-slate-100 dark:bg-slate-800/90 hover:bg-slate-200/80 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Share2 className="w-4 h-4" />
-                  <span>{isHindi ? 'शेयर' : 'Share'}</span>
+                  <Download className="w-4 h-4" />
+                  <span>
+                    {downloadPhase === 'started'
+                      ? isHindi
+                        ? `फिर से डाउनलोड करें (v${latestVersionName})`
+                        : `Download APK again (v${latestVersionName})`
+                      : isHindi
+                        ? `Android ऐप डाउनलोड करें (v${latestVersionName})`
+                        : `Download APK (v${latestVersionName})`}
+                  </span>
                 </button>
               )}
+
+              {/* Status line */}
+              {!installedAppInfo.isAndroidApk ? (
+                <div className="flex items-start gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <CheckCircle2
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      downloadPhase === 'started'
+                        ? 'text-blue-600 dark:text-blue-400'
+                        : 'text-slate-400'
+                    }`}
+                  />
+                  <span>
+                    {downloadPhase === 'starting'
+                      ? isHindi
+                        ? 'डाउनलोड शुरू हो रहा है...'
+                        : 'Starting download automatically...'
+                      : isHindi
+                        ? 'डाउनलोड शुरू हो गया है। पूरा होने पर नोटिफिकेशन से APK खोलें।'
+                        : 'Download started. Open the APK from your notification bar once finished.'}
+                  </span>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                  {isHindi
+                    ? `इंस्टॉल वर्शन: v${installedAppInfo.versionName} (Build ${installedAppInfo.versionCode})`
+                    : `Installed version: v${installedAppInfo.versionName} (Build ${installedAppInfo.versionCode})`}
+                </p>
+              )}
+
+              {/* Secondary Copy / Share Actions */}
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={handleCopyShareLink}
+                  className="flex-1 h-10 px-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-white/[0.05] text-slate-800 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                      <span>{isHindi ? 'लिंक कॉपी हो गया' : 'Link copied'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                      <span>{isHindi ? 'लिंक कॉपी करें' : 'Copy link'}</span>
+                    </>
+                  )}
+                </button>
+
+                {canNativeShare && (
+                  <button
+                    type="button"
+                    onClick={handleNativeShare}
+                    className="h-10 px-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-white/[0.05] text-slate-800 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                    <span>{isHindi ? 'शेयर' : 'Share'}</span>
+                  </button>
+                )}
+
+                {installedAppInfo.isAndroidApk && installedAppInfo.hasNativeUpdater && (
+                  <button
+                    type="button"
+                    onClick={() => triggerApkInstall(resolvedApkUrl, latestVersionName)}
+                    className="h-10 px-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-white/[0.05] text-slate-800 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{isHindi ? 'APK' : 'APK'}</span>
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
 
-          <div className="mt-5 flex items-center justify-center gap-1.5 text-[11.5px] text-slate-500 dark:text-slate-400">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span>
-              {isHindi
-                ? 'आधिकारिक SocialIndia Android 7.0+ Release APK'
-                : 'Official SocialIndia Android 7.0+ Release APK'}
-            </span>
-          </div>
+            <div className="pt-2 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <Smartphone className="w-4 h-4 text-slate-400 shrink-0" />
+              <span>
+                {isHindi
+                  ? 'आधिकारिक SocialIndia Release APK · सीधे सुरक्षित डाउनलोड'
+                  : 'Official SocialIndia Release APK · Direct verified download'}
+              </span>
+            </div>
+          </section>
 
-          {/* Legal Links */}
-          <p className="mt-3 text-[11.5px] text-slate-500 dark:text-slate-400">
+          {/* Right: What's New Card */}
+          <section className="lg:col-span-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#11151d] overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+                  {isHindi ? `नए अपडेट · v${latestVersionName}` : `What's new · v${latestVersionName}`}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {isHindi ? '31 दिसंबर 2026 · न्यू ईयर अपडेट' : '31 Dec 2026 · New Year Update'}
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 shrink-0">
+                {isHindi ? 'लेटेस्ट' : 'Latest'}
+              </span>
+            </div>
+
+            <ul className="divide-y divide-slate-200/80 dark:divide-slate-800">
+              {RELEASE_HIGHLIGHTS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <li key={item.titleEn} className="px-5 py-3.5 flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-lg bg-white dark:bg-[#171c26] border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center shrink-0 mt-0.5">
+                      <Icon className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-semibold text-slate-900 dark:text-white">
+                        {isHindi ? item.titleHi : item.titleEn}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                        {isHindi ? item.descHi : item.descEn}
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </div>
+
+        {/* Clean 3-Step Install Strip (browser visitors only) */}
+        {!installedAppInfo.isAndroidApk && (
+          <section className="pt-8 border-t border-slate-200 dark:border-slate-800 space-y-5">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              {isHindi ? 'इंस्टॉल कैसे करें' : 'How to install'}
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-[#11151d]">
+              <div className="p-5 space-y-1.5">
+                <span className="text-xs font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+                  01
+                </span>
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                  {isHindi ? 'डाउनलोड की पुष्टि करें' : 'Confirm download'}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {isHindi
+                    ? 'अगर ब्राउज़र पूछे तो "Download anyway" पर टैप करें।'
+                    : 'If your browser prompts you, tap "Download anyway".'}
+                </p>
+              </div>
+              <div className="p-5 space-y-1.5">
+                <span className="text-xs font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+                  02
+                </span>
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                  {isHindi ? 'APK फ़ाइल खोलें' : 'Open the APK file'}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {isHindi
+                    ? 'नोटिफिकेशन या Downloads से app-release.apk पर टैप करें।'
+                    : 'Tap app-release.apk from notifications or Downloads.'}
+                </p>
+              </div>
+              <div className="p-5 space-y-1.5">
+                <span className="text-xs font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+                  03
+                </span>
+                <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                  {isHindi ? 'इंस्टॉल करें और साइन इन करें' : 'Install & sign in'}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {isHindi
+                    ? 'मांगने पर "Allow from this source" ऑन करें और Install दबाएं।'
+                    : 'Allow "Install unknown apps" if asked, then tap Install.'}
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
+      </main>
+
+      {/* Clean Minimal Footer */}
+      <footer className="w-full border-t border-slate-200 dark:border-slate-800/80 py-6">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+          <span>© 2026 SocialIndia</span>
+          <div className="flex items-center gap-4">
             <button
               type="button"
               onClick={() => navigate('privacy')}
-              className="font-semibold text-[#0b57d0] dark:text-[#60a5fa] hover:underline cursor-pointer"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             >
-              {isHindi ? 'गोपनीयता नीति' : 'Privacy Policy'}
+              {isHindi ? 'गोपनीयता नीति' : 'Privacy'}
             </button>
-            <span className="mx-2" aria-hidden="true">•</span>
             <button
               type="button"
               onClick={() => navigate('terms')}
-              className="font-semibold text-[#0b57d0] dark:text-[#60a5fa] hover:underline cursor-pointer"
+              className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             >
-              {isHindi ? 'सेवा की शर्तें' : 'Terms of Service'}
+              {isHindi ? 'शर्तें' : 'Terms'}
             </button>
-          </p>
+            <button
+              type="button"
+              onClick={() => navigate('help')}
+              className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+            >
+              {isHindi ? 'सहायता' : 'Help'}
+            </button>
+          </div>
         </div>
-      </main>
+      </footer>
     </div>
   );
 };

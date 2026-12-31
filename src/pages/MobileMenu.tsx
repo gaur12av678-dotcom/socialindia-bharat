@@ -22,6 +22,7 @@ import {
   CheckCircle2,
   Film,
   Bell,
+  Award,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { UserAvatar } from '../components/UserAvatar';
@@ -609,6 +610,13 @@ export const MobileMenu: React.FC = () => {
             icon={<ArrowDownToLine className="w-5 h-5 stroke-[1.75]" />}
             label={isHindi ? 'डाउनलोड्स' : 'Downloads'}
             onClick={() => navigate('downloads')}
+            insetDivider
+          />
+          <MenuRow
+            icon={<Award className="w-5 h-5 stroke-[1.75] text-red-600 dark:text-red-400" />}
+            label={isHindi ? 'डेली मिशन और पॉइंट्स' : 'Daily missions & points'}
+            subtitle={`${(currentUserProfile?.points ?? 0).toLocaleString()} pts`}
+            onClick={() => navigate('settings', 'points')}
           />
         </section>
 

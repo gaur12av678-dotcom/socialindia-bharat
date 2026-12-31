@@ -5,8 +5,8 @@ plugins {
 def signingStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 def signingStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 def signingAlias = System.getenv("ANDROID_KEY_ALIAS")
-def androidVersionCode = (System.getenv("ANDROID_VERSION_CODE") ?: project.findProperty("androidVersionCode") ?: "10").toInteger()
-def androidVersionName = (System.getenv("ANDROID_VERSION_NAME") ?: project.findProperty("androidVersionName") ?: "2.0.0").toString().trim()
+def androidVersionCode = (System.getenv("ANDROID_VERSION_CODE") ?: project.findProperty("androidVersionCode") ?: "11").toInteger()
+def androidVersionName = (System.getenv("ANDROID_VERSION_NAME") ?: project.findProperty("androidVersionName") ?: "2.1.0").toString().trim()
 
 android {
     namespace 'us.ci.socialindia'
