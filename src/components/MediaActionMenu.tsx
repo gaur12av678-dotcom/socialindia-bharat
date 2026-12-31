@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { lockBodyScroll } from '../utils/scrollLock';
 import { Film, PlaySquare, X } from 'lucide-react';
 
 export interface MediaActionMenuItem {
@@ -154,11 +155,7 @@ export const MediaActionMenu: React.FC<MediaActionMenuProps> = ({
   // Prevent background scrolling while mobile bottom sheet is open
   useEffect(() => {
     if (!isOpen || !isMobile) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
+    return lockBodyScroll();
   }, [isOpen, isMobile]);
 
   if (!isOpen || typeof document === 'undefined') return null;

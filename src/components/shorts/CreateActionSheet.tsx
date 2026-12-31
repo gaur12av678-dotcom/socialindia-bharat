@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { lockBodyScroll } from '../../utils/scrollLock';
 import { 
   Upload, 
   SquarePen, 
@@ -43,16 +44,10 @@ export const CreateActionSheet: React.FC<CreateActionSheetProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Lock background scroll when open
+  // Lock background scroll when open (ref-counted)
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
+    if (!isOpen) return;
+    return lockBodyScroll();
   }, [isOpen]);
 
   if (!isOpen) return null;

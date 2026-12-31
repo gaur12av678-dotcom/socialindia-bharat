@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { lockBodyScroll } from '../utils/scrollLock';
 import {
   X,
   Info,
@@ -174,11 +175,15 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
     }
   }, [isSheet, isOpen]);
 
-  // Body scroll lock & Escape handler while mobile sheet is open
+  // Body scroll lock while mobile sheet is open (ref-counted to avoid stuck scroll)
   useEffect(() => {
     if (!isSheet || !isOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    return lockBodyScroll();
+  }, [isSheet, isOpen]);
+
+  // Escape handler while mobile sheet is open
+  useEffect(() => {
+    if (!isSheet || !isOpen) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -194,7 +199,6 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
     window.addEventListener('keydown', onKeyDown);
 
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [isSheet, isOpen, openMenuId, showInfoTip, onClose]);
@@ -836,15 +840,6 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
       </div>
     );
   };
-
-  useEffect(() => {
-    if (!isSheet || !isOpen || typeof document === 'undefined') return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [isSheet, isOpen]);
 
   const totalCommentsCount = Math.max(Number(video.commentsCount || 0), comments.length);
 

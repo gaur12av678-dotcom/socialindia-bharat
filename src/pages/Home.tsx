@@ -22,6 +22,7 @@ import { MediaActionMenu } from '../components/MediaActionMenu';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { AdSenseSlot } from '../components/ads/AdSenseSlot';
 import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
+import { resetBodyScrollIfIdle } from '../utils/scrollLock';
 
 export const categoriesList = [
   'All', 'Music', 'Gaming', 'Technology', 'Education', 'News', 'Sports', 'Entertainment', 'Coding', 'Lifestyle', 'Science', 'Vlogs', 'Comedy',
@@ -578,14 +579,26 @@ export const Home: React.FC = () => {
     }
   }, [route.searchParams?.category]);
 
-  // Restore scroll position when returning to Home like YouTube
+  // Ensure body scroll is unlocked when entering Home & restore scroll position like YouTube
   useEffect(() => {
+    resetBodyScrollIfIdle();
+    const handleResetGesture = () => {
+      resetPullGesture();
+      resetBodyScrollIfIdle();
+    };
+    window.addEventListener('blur', handleResetGesture);
+    document.addEventListener('visibilitychange', handleResetGesture);
+    let raf: number | null = null;
     if (persistentHomeScrollY > 0) {
-      const raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => {
         window.scrollTo({ top: persistentHomeScrollY, behavior: 'instant' });
       });
-      return () => cancelAnimationFrame(raf);
     }
+    return () => {
+      window.removeEventListener('blur', handleResetGesture);
+      document.removeEventListener('visibilitychange', handleResetGesture);
+      if (raf !== null) cancelAnimationFrame(raf);
+    };
   }, []);
 
   // Track scroll position

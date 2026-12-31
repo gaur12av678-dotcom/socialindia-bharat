@@ -7,6 +7,7 @@ import { SocialIndiaLogo } from './SocialIndiaLogo';
 import { ShortsLogo } from './ShortsLogo';
 import { SantaCap, useChristmasActive } from './ChristmasCelebration';
 import { safeSessionSet } from '../utils/safeStorage';
+import { lockBodyScroll } from '../utils/scrollLock';
 import { 
   Home, 
   ArrowLeft,
@@ -202,14 +203,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   // Lock background scroll & focus input when mobile search overlay is open
   useEffect(() => {
     if (!mobileSearchOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseLock = lockBodyScroll();
     const focusTimer = window.setTimeout(() => {
       mobileSearchInputRef.current?.focus();
     }, 30);
     return () => {
       window.clearTimeout(focusTimer);
-      document.body.style.overflow = prevOverflow;
+      releaseLock();
     };
   }, [mobileSearchOpen]);
 

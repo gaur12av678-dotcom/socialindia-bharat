@@ -46,10 +46,12 @@
     color: var(--text-main);
   }
 
-  html, body {
+  html {
+    overscroll-behavior-y: auto;
+  }
+
+  body {
     overflow-x: clip;
-    max-width: 100vw;
-    overscroll-behavior-y: contain;
   }
 
   html.light, html:not(.dark) {

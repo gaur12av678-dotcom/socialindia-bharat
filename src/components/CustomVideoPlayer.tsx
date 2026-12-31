@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { lockBodyScroll } from '../utils/scrollLock';
 import { motion, AnimatePresence } from 'motion/react';
 import { Video } from '../types';
 import {
@@ -1264,14 +1265,13 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
 
   useEffect(() => {
     if (!showPlayerMenu || !isMobileViewport || isFullscreen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseLock = lockBodyScroll();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setShowPlayerMenu(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseLock();
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [showPlayerMenu, isMobileViewport, isFullscreen]);

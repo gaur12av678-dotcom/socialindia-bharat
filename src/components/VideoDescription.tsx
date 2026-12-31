@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { lockBodyScroll } from '../utils/scrollLock';
 import { X, PlaySquare, Clock, User as UserIcon } from 'lucide-react';
 import { Video, User } from '../types';
 import { RichText, parseTimestampToSeconds } from './RichText';
@@ -133,8 +134,7 @@ export const VideoDescription: React.FC<VideoDescriptionProps> = ({
       setIsDragging(false);
       return;
     }
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const releaseLock = lockBodyScroll();
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose?.();
@@ -142,7 +142,7 @@ export const VideoDescription: React.FC<VideoDescriptionProps> = ({
     window.addEventListener('keydown', onKeyDown);
 
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseLock();
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [isSheet, isOpen, onClose]);
