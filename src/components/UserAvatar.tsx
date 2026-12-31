@@ -45,19 +45,34 @@ export function getUserInitial(name: string): string {
   return (match ? match[0] : clean[0]).toUpperCase();
 }
 
-// Global in-memory cache initialized with localStorage
-const profileCache: Record<string, { photoURL: string; displayName: string }> = {};
+// Versioned authoritative avatar cache (v2 purges legacy entries poisoned by stale video/comment fallbacks)
+const AVATAR_CACHE_PREFIX = 'si_av_v2_';
+const LEGACY_AVATAR_CACHE_PREFIX = 'si_av_';
+const profileCache: Record<string, { photoURL: string; displayName: string; resolved: boolean }> = {};
+// Track URLs already decoded in this browser session so cached current avatars paint without skeleton flash
+const loadedImageUrls = new Set<string>();
 
-function getPersistedAvatar(uid: string): { photoURL: string; displayName: string } | null {
+function getPersistedAvatar(uid: string): { photoURL: string; displayName: string; resolved: boolean } | null {
   if (!uid) return null;
   if (profileCache[uid]) return profileCache[uid];
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      const raw = localStorage.getItem(`si_av_${uid}`);
+      // Remove legacy poisoned cache entry if present
+      if (localStorage.getItem(`${LEGACY_AVATAR_CACHE_PREFIX}${uid}`) !== null) {
+        localStorage.removeItem(`${LEGACY_AVATAR_CACHE_PREFIX}${uid}`);
+      }
+      const raw = localStorage.getItem(`${AVATAR_CACHE_PREFIX}${uid}`);
       if (raw) {
         const parsed = JSON.parse(raw);
-        profileCache[uid] = parsed;
-        return parsed;
+        if (parsed && typeof parsed.photoURL === 'string') {
+          const entry = {
+            photoURL: parsed.photoURL.trim(),
+            displayName: typeof parsed.displayName === 'string' ? parsed.displayName : '',
+            resolved: true,
+          };
+          profileCache[uid] = entry;
+          return entry;
+        }
       }
     }
   } catch (_) {}
@@ -66,34 +81,65 @@ function getPersistedAvatar(uid: string): { photoURL: string; displayName: strin
 
 const avatarUidSubscribers = new Map<string, Set<(detail: { uid: string; photoURL: string; displayName: string }) => void>>();
 
+/**
+ * Update the authoritative avatar cache for a user.
+ * Call ONLY from authoritative profile sources (live Firestore user docs or profile edits),
+ * never from potentially stale video/comment/notification snapshots.
+ */
 export function updateUserAvatarCache(uid: string, photoURL: string, displayName: string = '') {
   if (!uid) return;
+  const cleanPhoto = typeof photoURL === 'string' ? photoURL.trim() : '';
   const existing = getPersistedAvatar(uid);
-  if (existing && existing.photoURL === photoURL && (existing.displayName === displayName || !displayName)) {
+  if (existing && existing.resolved && existing.photoURL === cleanPhoto && (existing.displayName === displayName || !displayName)) {
     return;
   }
   const nextEntry = {
-    photoURL,
+    photoURL: cleanPhoto,
     displayName: displayName || existing?.displayName || '',
+    resolved: true,
   };
   profileCache[uid] = nextEntry;
   try {
     if (typeof window !== 'undefined') {
       if (window.localStorage) {
-        localStorage.setItem(`si_av_${uid}`, JSON.stringify(nextEntry));
+        localStorage.removeItem(`${LEGACY_AVATAR_CACHE_PREFIX}${uid}`);
+        localStorage.setItem(`${AVATAR_CACHE_PREFIX}${uid}`, JSON.stringify(nextEntry));
       }
       const subs = avatarUidSubscribers.get(uid);
       if (subs) {
-        const detail = { uid, ...nextEntry };
+        const detail = { uid, photoURL: cleanPhoto, displayName: nextEntry.displayName };
         subs.forEach((cb) => cb(detail));
       }
     }
   } catch (_) {}
 }
 
-const UserAvatarBase: React.FC<UserAvatarProps> = ({ 
-  uid, 
-  fallbackPhotoURL = '', 
+function getAuthoritativeCachedPhoto(uid: string): { hasValue: boolean; photoURL: string; displayName: string } {
+  if (!uid) return { hasValue: false, photoURL: '', displayName: '' };
+  if (userService.hasFullUserProfile(uid)) {
+    const full = userService.getCachedUserProfile(uid);
+    if (full && typeof full.photoURL === 'string') {
+      return {
+        hasValue: true,
+        photoURL: full.photoURL.trim(),
+        displayName: (full.displayName || full.username || '').trim(),
+      };
+    }
+  }
+  const persisted = getPersistedAvatar(uid);
+  if (persisted?.resolved) {
+    return {
+      hasValue: true,
+      photoURL: persisted.photoURL,
+      displayName: persisted.displayName,
+    };
+  }
+  return { hasValue: false, photoURL: '', displayName: '' };
+}
+
+const UserAvatarBase: React.FC<UserAvatarProps> = ({
+  uid,
+  fallbackPhotoURL = '',
   fallbackDisplayName = '',
   size = 'md',
   className = '',
@@ -130,71 +176,82 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
   );
   const matchedProfile = profileMatchesTarget ? currentUserProfile : null;
 
-  const resolveInitialPhoto = () => {
+  const resolveInitialState = () => {
     if (isCurrentLoggedInUser) {
       if (matchedProfile && typeof matchedProfile.photoURL === 'string') {
-        return matchedProfile.photoURL.trim();
+        return {
+          photoURL: matchedProfile.photoURL.trim(),
+          displayName: (matchedProfile.displayName || matchedProfile.username || fallbackDisplayName || '').trim(),
+          resolved: true,
+        };
       }
-      if (fallbackPhotoURL && fallbackPhotoURL.trim()) return fallbackPhotoURL.trim();
       if (uid) {
-        const u = userService.getCachedUserProfile(uid);
-        if (u && typeof u.photoURL === 'string') return u.photoURL.trim();
-        const persisted = getPersistedAvatar(uid);
-        if (persisted?.photoURL) return persisted.photoURL;
+        const authCached = getAuthoritativeCachedPhoto(uid);
+        if (authCached.hasValue) {
+          return {
+            photoURL: authCached.photoURL,
+            displayName: authCached.displayName || fallbackDisplayName.trim(),
+            resolved: true,
+          };
+        }
       }
-      return '';
+      return {
+        photoURL: fallbackPhotoURL.trim(),
+        displayName: fallbackDisplayName.trim(),
+        resolved: Boolean(matchedProfile),
+      };
     }
-    if (fallbackPhotoURL && fallbackPhotoURL.trim()) return fallbackPhotoURL.trim();
+
     if (uid) {
-      const u = userService.getCachedUserProfile(uid);
-      if (u && typeof u.photoURL === 'string') return u.photoURL.trim();
-      const persisted = getPersistedAvatar(uid);
-      if (persisted?.photoURL) return persisted.photoURL;
+      const authCached = getAuthoritativeCachedPhoto(uid);
+      if (authCached.hasValue) {
+        return {
+          photoURL: authCached.photoURL,
+          displayName: authCached.displayName || fallbackDisplayName.trim(),
+          resolved: true,
+        };
+      }
+      if (fallbackPhotoURL && fallbackPhotoURL.trim()) {
+        return {
+          photoURL: fallbackPhotoURL.trim(),
+          displayName: fallbackDisplayName.trim(),
+          resolved: false,
+        };
+      }
+      return {
+        photoURL: '',
+        displayName: fallbackDisplayName.trim(),
+        resolved: false,
+      };
     }
-    return '';
+
+    return {
+      photoURL: fallbackPhotoURL.trim(),
+      displayName: fallbackDisplayName.trim(),
+      resolved: Boolean(fallbackPhotoURL.trim() || !fallbackDisplayName.trim()),
+    };
   };
 
-  const resolveInitialName = () => {
-    if (isCurrentLoggedInUser && matchedProfile && (matchedProfile.displayName || matchedProfile.username)) {
-      return matchedProfile.displayName || matchedProfile.username;
-    }
-    if (fallbackDisplayName && fallbackDisplayName.trim()) return fallbackDisplayName.trim();
-    if (uid) {
-      const u = userService.getCachedUserProfile(uid);
-      if (u) return u.displayName || u.username;
-      const persisted = getPersistedAvatar(uid);
-      if (persisted?.displayName) return persisted.displayName;
-    }
-    return '';
-  };
-
-  const initialPhoto = resolveInitialPhoto();
-  const initialName = resolveInitialName();
+  const initialState = resolveInitialState();
 
   const [liveState, setLiveState] = useState<{
     ownerKey: string;
     photoURL: string;
     displayName: string;
+    resolved: boolean;
   }>(() => ({
     ownerKey: resolvedOwnerKey,
-    photoURL: initialPhoto,
-    displayName: initialName,
+    photoURL: initialState.photoURL,
+    displayName: initialState.displayName,
+    resolved: initialState.resolved,
   }));
 
   const [imgError, setImgError] = useState(false);
-  // Default to true if we already have a photo URL, eliminating avatar flicker/delay!
-  const [isImgLoaded, setIsImgLoaded] = useState<boolean>(() => Boolean(initialPhoto));
 
   // Only read liveState when it belongs to this exact resolvedOwnerKey
-  const scopedLivePhoto = liveState.ownerKey === resolvedOwnerKey ? liveState.photoURL : initialPhoto;
-  const scopedLiveDisplayName = liveState.ownerKey === resolvedOwnerKey ? liveState.displayName : initialName;
-
-  // Pre-seed cache if valid fallback photo is passed
-  useEffect(() => {
-    if (uid && fallbackPhotoURL && fallbackPhotoURL.trim()) {
-      updateUserAvatarCache(uid, fallbackPhotoURL.trim(), fallbackDisplayName || '');
-    }
-  }, [uid, fallbackPhotoURL, fallbackDisplayName]);
+  const scopedLiveState = liveState.ownerKey === resolvedOwnerKey
+    ? liveState
+    : { ownerKey: resolvedOwnerKey, ...initialState };
 
   // Synchronize when current user profile updates (strictly matching active uid)
   useEffect(() => {
@@ -205,10 +262,10 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
         ownerKey: resolvedOwnerKey,
         photoURL: cleanPhoto,
         displayName: cleanName,
+        resolved: true,
       });
       setImgError(false);
-      setIsImgLoaded(Boolean(cleanPhoto));
-      if (matchedProfile.uid && cleanPhoto) {
+      if (matchedProfile.uid) {
         updateUserAvatarCache(matchedProfile.uid, cleanPhoto, cleanName);
       }
     }
@@ -223,18 +280,17 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
 
   // Reset and synchronize whenever uid or fallback props change so another user's avatar never leaks through
   useEffect(() => {
-    const nextPhoto = resolveInitialPhoto();
-    const nextName = resolveInitialName();
+    const next = resolveInitialState();
     setLiveState({
       ownerKey: resolvedOwnerKey,
-      photoURL: nextPhoto,
-      displayName: nextName,
+      photoURL: next.photoURL,
+      displayName: next.displayName,
+      resolved: next.resolved,
     });
     setImgError(false);
-    setIsImgLoaded(Boolean(nextPhoto));
   }, [resolvedOwnerKey, uid, fallbackPhotoURL, fallbackDisplayName, isCurrentLoggedInUser]);
 
-  // Listen for scoped user avatar updates (only notifies instances with matching uid)
+  // Listen for scoped authoritative user avatar updates (only notifies instances with matching uid)
   useEffect(() => {
     if (!uid) return;
     const handleAvatarUpdate = (detail: { uid: string; photoURL: string; displayName: string }) => {
@@ -243,11 +299,9 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
           ownerKey: resolvedOwnerKey,
           photoURL: typeof detail.photoURL === 'string' ? detail.photoURL : (prev.ownerKey === resolvedOwnerKey ? prev.photoURL : ''),
           displayName: detail.displayName || (prev.ownerKey === resolvedOwnerKey ? prev.displayName : ''),
+          resolved: true,
         }));
-        if (detail.photoURL) {
-          setImgError(false);
-          setIsImgLoaded(true);
-        }
+        setImgError(false);
       }
     };
 
@@ -268,67 +322,93 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
     };
   }, [uid, resolvedOwnerKey]);
 
-  // Background fetch for remote profiles only if no photo or name is available
+  // Fetch authoritative remote profile whenever we don't yet have a verified full profile
+  // (self-heals stale fallbackPhotoURL from old videos/comments across the entire platform)
   useEffect(() => {
     if (isCurrentLoggedInUser) return;
     let active = true;
 
     if (uid) {
-      const cachedProfile = userService.getCachedUserProfile(uid);
-      const cachedHasExplicitPhoto = Boolean(cachedProfile && typeof cachedProfile.photoURL === 'string');
-      const persisted = getPersistedAvatar(uid);
-
-      if (!fallbackPhotoURL && !cachedHasExplicitPhoto && persisted?.photoURL) {
-        setLiveState((prev) => ({
-          ownerKey: resolvedOwnerKey,
-          photoURL: persisted.photoURL,
-          displayName: prev.ownerKey === resolvedOwnerKey && prev.displayName ? prev.displayName : (persisted.displayName || ''),
-        }));
-        setImgError(false);
-        setIsImgLoaded(true);
-      }
-      if (!fallbackDisplayName && persisted?.displayName) {
-        setLiveState((prev) => ({
-          ownerKey: resolvedOwnerKey,
-          photoURL: prev.ownerKey === resolvedOwnerKey ? prev.photoURL : initialPhoto,
-          displayName: persisted.displayName,
-        }));
-      }
-
-      // Fetch from Firestore once per session if not already cached in userService memory cache
-      if (!fallbackPhotoURL && !cachedHasExplicitPhoto) {
-        userService.getUserProfile(uid).then(profile => {
-          if (!active || !profile) return;
-          const cleanPhoto = (profile.photoURL || '').trim();
-          const cleanName = profile.displayName || profile.username || '';
+      const hasFull = userService.hasFullUserProfile(uid);
+      if (hasFull) {
+        const full = userService.getCachedUserProfile(uid);
+        if (full && active) {
+          const cleanPhoto = (full.photoURL || '').trim();
+          const cleanName = (full.displayName || full.username || '').trim();
           updateUserAvatarCache(uid, cleanPhoto, cleanName);
           setLiveState({
             ownerKey: resolvedOwnerKey,
             photoURL: cleanPhoto,
             displayName: cleanName,
+            resolved: true,
           });
           setImgError(false);
-          setIsImgLoaded(Boolean(cleanPhoto));
-        }).catch(() => {});
+        }
+      } else {
+        userService.getUserProfile(uid).then(profile => {
+          if (!active) return;
+          if (!profile) {
+            setLiveState(prev => ({
+              ownerKey: resolvedOwnerKey,
+              photoURL: prev.ownerKey === resolvedOwnerKey ? prev.photoURL : fallbackPhotoURL.trim(),
+              displayName: prev.ownerKey === resolvedOwnerKey ? prev.displayName : fallbackDisplayName.trim(),
+              resolved: true,
+            }));
+            return;
+          }
+          const cleanPhoto = (profile.photoURL || '').trim();
+          const cleanName = (profile.displayName || profile.username || '').trim();
+          updateUserAvatarCache(uid, cleanPhoto, cleanName);
+          setLiveState({
+            ownerKey: resolvedOwnerKey,
+            photoURL: cleanPhoto,
+            displayName: cleanName,
+            resolved: true,
+          });
+          setImgError(false);
+        }).catch(() => {
+          if (!active) return;
+          setLiveState(prev => ({
+            ownerKey: resolvedOwnerKey,
+            photoURL: prev.ownerKey === resolvedOwnerKey ? prev.photoURL : fallbackPhotoURL.trim(),
+            displayName: prev.ownerKey === resolvedOwnerKey ? prev.displayName : fallbackDisplayName.trim(),
+            resolved: true,
+          }));
+        });
       }
     } else if (fallbackDisplayName && !fallbackPhotoURL) {
       userService.getUserByUsername(fallbackDisplayName).then(uProfile => {
-        if (!active || !uProfile) return;
+        if (!active) return;
+        if (!uProfile) {
+          setLiveState(prev => ({
+            ownerKey: resolvedOwnerKey,
+            photoURL: prev.ownerKey === resolvedOwnerKey ? prev.photoURL : '',
+            displayName: prev.ownerKey === resolvedOwnerKey ? prev.displayName : fallbackDisplayName.trim(),
+            resolved: true,
+          }));
+          return;
+        }
         const cleanPhoto = (uProfile.photoURL || '').trim();
-        const cleanName = uProfile.displayName || uProfile.username || '';
-        if (cleanPhoto && uProfile.uid) {
+        const cleanName = (uProfile.displayName || uProfile.username || '').trim();
+        if (uProfile.uid) {
           updateUserAvatarCache(uProfile.uid, cleanPhoto, cleanName);
         }
-        setLiveState((prev) => ({
+        setLiveState({
           ownerKey: resolvedOwnerKey,
-          photoURL: cleanPhoto || (prev.ownerKey === resolvedOwnerKey ? prev.photoURL : ''),
-          displayName: cleanName || (prev.ownerKey === resolvedOwnerKey ? prev.displayName : ''),
+          photoURL: cleanPhoto,
+          displayName: cleanName || fallbackDisplayName.trim(),
+          resolved: true,
+        });
+        setImgError(false);
+      }).catch(() => {
+        if (!active) return;
+        setLiveState(prev => ({
+          ownerKey: resolvedOwnerKey,
+          photoURL: prev.ownerKey === resolvedOwnerKey ? prev.photoURL : '',
+          displayName: prev.ownerKey === resolvedOwnerKey ? prev.displayName : fallbackDisplayName.trim(),
+          resolved: true,
         }));
-        if (cleanPhoto) {
-          setImgError(false);
-          setIsImgLoaded(true);
-        }
-      }).catch(() => {});
+      });
     }
 
     return () => {
@@ -336,39 +416,45 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
     };
   }, [uid, resolvedOwnerKey, fallbackDisplayName, fallbackPhotoURL, isCurrentLoggedInUser]);
 
-  // Compute final effective photo & name
+  // Compute final effective photo (authoritative full profile ALWAYS wins over stale fallbackPhotoURL)
   const effectivePhoto = useMemo(() => {
     if (isCurrentLoggedInUser) {
       if (matchedProfile && typeof matchedProfile.photoURL === 'string') {
         return matchedProfile.photoURL.trim();
       }
-      return (scopedLivePhoto || fallbackPhotoURL || '').trim();
+      if (uid) {
+        const authCached = getAuthoritativeCachedPhoto(uid);
+        if (authCached.hasValue) return authCached.photoURL;
+      }
+      return (scopedLiveState.photoURL || fallbackPhotoURL || '').trim();
     }
-    const cachedUser = uid ? userService.getCachedUserProfile(uid) : null;
-    if (fallbackPhotoURL && fallbackPhotoURL.trim()) {
-      return fallbackPhotoURL.trim();
-    }
-    if (cachedUser && typeof cachedUser.photoURL === 'string') {
-      return (scopedLivePhoto || cachedUser.photoURL).trim();
-    }
-    const raw =
-      scopedLivePhoto ||
-      (uid ? (profileCache[uid]?.photoURL || getPersistedAvatar(uid)?.photoURL || '') : '') ||
-      '';
 
-    return raw.trim();
-  }, [isCurrentLoggedInUser, matchedProfile?.photoURL, scopedLivePhoto, uid, fallbackPhotoURL]);
+    if (uid) {
+      if (scopedLiveState.resolved) {
+        return (scopedLiveState.photoURL || '').trim();
+      }
+      const authCached = getAuthoritativeCachedPhoto(uid);
+      if (authCached.hasValue) {
+        return authCached.photoURL;
+      }
+      return (scopedLiveState.photoURL || fallbackPhotoURL || '').trim();
+    }
+
+    return (scopedLiveState.photoURL || fallbackPhotoURL || '').trim();
+  }, [isCurrentLoggedInUser, matchedProfile?.photoURL, scopedLiveState.photoURL, scopedLiveState.resolved, uid, fallbackPhotoURL]);
 
   const effectiveDisplayName = useMemo(() => {
     return (
       (isCurrentLoggedInUser && matchedProfile && (matchedProfile.displayName || matchedProfile.username)
         ? (matchedProfile.displayName || matchedProfile.username)
         : '') ||
-      scopedLiveDisplayName ||
+      scopedLiveState.displayName ||
       fallbackDisplayName ||
       'User'
     ).trim();
-  }, [isCurrentLoggedInUser, matchedProfile?.displayName, matchedProfile?.username, scopedLiveDisplayName, fallbackDisplayName]);
+  }, [isCurrentLoggedInUser, matchedProfile?.displayName, matchedProfile?.username, scopedLiveState.displayName, fallbackDisplayName]);
+
+  const [isImgLoaded, setIsImgLoaded] = useState<boolean>(() => Boolean(effectivePhoto && loadedImageUrls.has(effectivePhoto)));
 
   // Check image readiness upon source changes
   useEffect(() => {
@@ -377,8 +463,12 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
       setIsImgLoaded(false);
       return;
     }
-    // Check if the image element is already cached and loaded
+    if (loadedImageUrls.has(effectivePhoto)) {
+      setIsImgLoaded(true);
+      return;
+    }
     if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      loadedImageUrls.add(effectivePhoto);
       setIsImgLoaded(true);
     } else {
       setIsImgLoaded(false);
@@ -402,6 +492,11 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
   }, [effectivePhoto, effectiveDisplayName, uidLower]);
 
   const hasPhoto = Boolean(effectivePhoto && !imgError && !isSocialIndiaBrandAvatar);
+  const showSkeleton = !isSocialIndiaBrandAvatar && (
+    (hasPhoto && !isImgLoaded) ||
+    (!hasPhoto && !imgError && !scopedLiveState.resolved && Boolean(uid || (fallbackDisplayName && !fallbackPhotoURL)))
+  );
+  const showInitialFallback = !isSocialIndiaBrandAvatar && !hasPhoto && !showSkeleton;
   const initial = getUserInitial(effectiveDisplayName);
   const solidColor = isSocialIndiaBrandAvatar ? '#235DE5' : getAvatarColor(effectiveDisplayName || uid || 'User');
 
@@ -425,15 +520,16 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
   const sizeStyle = getSizeStyles();
 
   return (
-    <div 
+    <div
       onClick={onClick}
-      style={{
-        backgroundColor: solidColor,
-        color: '#ffffff'
-      }}
+      style={
+        showInitialFallback || isSocialIndiaBrandAvatar
+          ? { backgroundColor: solidColor, color: '#ffffff' }
+          : undefined
+      }
       className={`relative ${sizeStyle} !rounded-full overflow-hidden flex items-center justify-center font-medium shrink-0 select-none shadow-xs transition-transform ${
-        onClick ? 'cursor-pointer hover:opacity-95 active:scale-95' : ''
-      } ${className}`}
+        !showInitialFallback && !isSocialIndiaBrandAvatar ? 'bg-slate-200/80 dark:bg-white/[0.08]' : ''
+      } ${onClick ? 'cursor-pointer hover:opacity-95 active:scale-95' : ''} ${className}`}
     >
       {isSocialIndiaBrandAvatar ? (
         <svg
@@ -450,36 +546,48 @@ const UserAvatarBase: React.FC<UserAvatarProps> = ({
         </svg>
       ) : (
         <>
-          {/* Default Fallback: Single Letter or Silhouette */}
-          <div className="w-full h-full flex items-center justify-center font-semibold text-white leading-none select-none tracking-normal !rounded-full">
-            {initial ? (
-              <span className="uppercase transform translate-y-[-0.5px]">{initial}</span>
-            ) : (
-              <svg 
-                viewBox="0 0 24 24" 
-                className="w-[60%] h-[60%] fill-current text-white/95" 
-                aria-hidden="true"
-              >
-                <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
-              </svg>
-            )}
-          </div>
+          {/* Clean neutral skeleton while profile or image is loading (never flashes a colored/stale circle) */}
+          {showSkeleton && (
+            <div
+              className="absolute inset-0 !rounded-full bg-slate-200 dark:bg-white/[0.1] animate-pulse"
+              aria-hidden="true"
+            />
+          )}
+
+          {/* Initial Fallback: shown ONLY when resolved with no photo or image load error */}
+          {showInitialFallback && (
+            <div className="w-full h-full flex items-center justify-center font-semibold text-white leading-none select-none tracking-normal !rounded-full">
+              {initial ? (
+                <span className="uppercase transform translate-y-[-0.5px]">{initial}</span>
+              ) : (
+                <svg
+                  viewBox="0 0 24 24"
+                  className="w-[60%] h-[60%] fill-current text-white/95"
+                  aria-hidden="true"
+                >
+                  <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
+                </svg>
+              )}
+            </div>
+          )}
 
           {/* Real Image Layer */}
           {hasPhoto && (
-            <img 
+            <img
               key={`${resolvedOwnerKey}:${effectivePhoto}`}
               ref={imgRef}
-              src={effectivePhoto} 
-              alt={effectiveDisplayName} 
+              src={effectivePhoto}
+              alt={effectiveDisplayName}
               loading="lazy"
               decoding="async"
               referrerPolicy="no-referrer"
               onLoad={() => {
+                loadedImageUrls.add(effectivePhoto);
                 setIsImgLoaded(true);
                 setImgError(false);
               }}
               onError={() => {
+                loadedImageUrls.delete(effectivePhoto);
                 setImgError(true);
                 setIsImgLoaded(false);
               }}

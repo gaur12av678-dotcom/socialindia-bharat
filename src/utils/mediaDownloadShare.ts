@@ -22,6 +22,9 @@ export function isAndroidApkWebView(): boolean {
   if (getAndroidBridge()) return true;
   const ua = navigator.userAgent || '';
   if (/SocialIndiaApp\//i.test(ua)) return true;
+  if (/Googlebot|Mediapartners-Google|AdsBot-Google|bingbot|DuckDuckBot|Slurp|Baiduspider|YandexBot|crawler|spider|headlesschrome/i.test(ua)) {
+    return false;
+  }
   return /Android/i.test(ua) && /;\s*wv\b|Version\/\d+\.\d+/i.test(ua);
 }
 

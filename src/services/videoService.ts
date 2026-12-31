@@ -1003,7 +1003,7 @@ export const videoService = {
         status: 'active',
         createdAt: video.createdAt || new Date().toISOString(),
         updatedAt: video.updatedAt || new Date().toISOString()
-      });
+      }, { partial: true });
     }
   },
 
@@ -1032,7 +1032,7 @@ export const videoService = {
         status: existing?.status || 'active',
         createdAt: existing?.createdAt || video.createdAt || new Date().toISOString(),
         updatedAt: existing?.updatedAt || video.createdAt || new Date().toISOString()
-      });
+      }, { partial: true });
     }
   },
 

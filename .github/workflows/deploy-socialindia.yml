@@ -46,7 +46,7 @@ jobs:
         run: |
           set -e
           mkdir -p dist
-          for file in sitemap.xml video-sitemap.xml sitemap_index.xml robots.txt; do
+          for file in sitemap.xml video-sitemap.xml sitemap_index.xml robots.txt ads.txt; do
             if [ -f "public/$file" ]; then
               cp "public/$file" "dist/$file"
             else
@@ -70,8 +70,8 @@ jobs:
               print(f"Validated {path}: {root.tag}")
           PY
 
-          echo "Sitemap deployment files:"
-          ls -lh dist/sitemap.xml dist/video-sitemap.xml dist/sitemap_index.xml dist/robots.txt
+          echo "Sitemap & crawler deployment files:"
+          ls -lh dist/sitemap.xml dist/video-sitemap.xml dist/sitemap_index.xml dist/robots.txt dist/ads.txt
 
       - name: Install Firebase CLI
         run: npm install -g firebase-tools@13.30.0
@@ -122,13 +122,13 @@ jobs:
                 {
                   "source": "/",
                   "headers": [
-                    { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+                    { "key": "Cache-Control", "value": "public, max-age=0, s-maxage=60, must-revalidate" }
                   ]
                 },
                 {
                   "source": "**/*.html",
                   "headers": [
-                    { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+                    { "key": "Cache-Control", "value": "public, max-age=0, s-maxage=60, must-revalidate" }
                   ]
                 },
                 {
@@ -183,6 +183,22 @@ jobs:
                 },
                 {
                   "source": "/robots.txt",
+                  "headers": [
+                    { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
+                    { "key": "X-Robots-Tag", "value": "all" },
+                    { "key": "Cache-Control", "value": "public, max-age=300, must-revalidate" }
+                  ]
+                },
+                {
+                  "source": "/ads.txt",
+                  "headers": [
+                    { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
+                    { "key": "X-Robots-Tag", "value": "all" },
+                    { "key": "Cache-Control", "value": "public, max-age=300, must-revalidate" }
+                  ]
+                },
+                {
+                  "source": "/ads.txt",
                   "headers": [
                     { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
                     { "key": "X-Robots-Tag", "value": "all" },
@@ -299,13 +315,15 @@ jobs:
         continue-on-error: false
         run: |
           set -e
-          for file in sitemap.xml video-sitemap.xml sitemap_index.xml robots.txt; do
+          for file in sitemap.xml video-sitemap.xml sitemap_index.xml robots.txt ads.txt; do
             url="https://socialindia.web.app/$file"
             echo "Checking $url"
             ctype=$(curl --retry 5 --retry-delay 5 --retry-all-errors -fsSL -D /tmp/hdrs.txt "$url" -o "/tmp/$file" && grep -i '^content-type:' /tmp/hdrs.txt | tr -d '\r')
             echo "  $ctype"
             if [ "$file" = "robots.txt" ]; then
               grep -q "Sitemap: https://socialindia.web.app/sitemap_index.xml" "/tmp/$file"
+            elif [ "$file" = "ads.txt" ]; then
+              grep -q "pub-8758374442417722" "/tmp/$file"
             else
               echo "$ctype" | grep -qi "xml"
               grep -q "http://www.sitemaps.org/schemas/sitemap/0.9" "/tmp/$file"

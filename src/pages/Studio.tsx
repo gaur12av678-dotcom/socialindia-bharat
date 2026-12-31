@@ -70,7 +70,8 @@ import {
   Copy,
   ExternalLink,
   ArrowUpDown,
-  RotateCcw
+  RotateCcw,
+  RotateCw
 } from 'lucide-react';
 import { commentService } from '../services/commentService';
 import { Comment } from '../types';
@@ -159,14 +160,51 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
     studioProfile?.role === 'admin'
   );
 
-  // Navigation tab inside Studio
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'content' | 'analytics' | 'comments' | 'earn'>('dashboard');
+  type StudioTab = 'dashboard' | 'content' | 'comments' | 'earn';
+  const validStudioTabs: StudioTab[] = ['dashboard', 'content', 'comments', 'earn'];
+  const getTabFromUrl = (): StudioTab => {
+    const raw = (route.searchParams?.tab || '').toLowerCase();
+    if (validStudioTabs.includes(raw as StudioTab)) {
+      if (raw === 'earn' && !isUserMonetized) return 'dashboard';
+      return raw as StudioTab;
+    }
+    return 'dashboard';
+  };
+
+  // Navigation tab inside Studio (synced with ?tab= for smooth back/forward & reload)
+  const [activeTab, setActiveTabState] = useState<StudioTab>(getTabFromUrl);
+
+  const setActiveTab = (nextTab: StudioTab) => {
+    const resolvedTab: StudioTab = nextTab === 'earn' && !isUserMonetized ? 'dashboard' : nextTab;
+    setActiveTabState(resolvedTab);
+    if (!isAdminInspect && typeof window !== 'undefined') {
+      try {
+        const url = new URL(window.location.href);
+        if (resolvedTab === 'dashboard') url.searchParams.delete('tab');
+        else url.searchParams.set('tab', resolvedTab);
+        window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+      } catch {}
+    }
+    if (typeof window !== 'undefined' && window.scrollY > 120) {
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+    }
+  };
 
   useEffect(() => {
     if (!isUserMonetized && activeTab === 'earn') {
       setActiveTab('dashboard');
     }
   }, [isUserMonetized, activeTab]);
+
+  useEffect(() => {
+    if (isAdminInspect) return;
+    const urlTab = (route.searchParams?.tab || '').toLowerCase();
+    if (validStudioTabs.includes(urlTab as StudioTab)) {
+      const resolved: StudioTab = urlTab === 'earn' && !isUserMonetized ? 'dashboard' : (urlTab as StudioTab);
+      if (resolved !== activeTab) setActiveTabState(resolved);
+    }
+  }, [route.searchParams?.tab, isAdminInspect, isUserMonetized]);
 
   const [creatorModeActive, setCreatorModeActive] = useState(true);
   type PerfRangeOption = 'Last 7 days' | 'Last 28 days' | 'Last 90 days' | 'Last 365 days' | 'Lifetime';
@@ -182,7 +220,6 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
   const [contentSearchQuery, setContentSearchQuery] = useState('');
   const [updatingVisibilityId, setUpdatingVisibilityId] = useState<string | null>(null);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
-  const [spotlightMode, setSpotlightMode] = useState<'leading' | 'latest'>('leading');
 
   useEffect(() => {
     if (!perfMenuOpen) return;
@@ -220,6 +257,8 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
   const [studioComments, setStudioComments] = useState<(Comment & { videoTitle: string; isShort?: boolean })[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
   const [commentFilter, setCommentFilter] = useState<'all' | 'replied' | 'unreplied'>('all');
+  const [commentSearchQuery, setCommentSearchQuery] = useState('');
+  const [pendingDeleteCommentId, setPendingDeleteCommentId] = useState<string | null>(null);
   const [replyTextMap, setReplyTextMap] = useState<Record<string, string>>({});
   const [submittingReplyId, setSubmittingReplyId] = useState<string | null>(null);
   const [activeReplyBoxId, setActiveReplyBoxId] = useState<string | null>(null);
@@ -400,134 +439,6 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
     return () => unsubscribe();
   }, [studioUid, studioProfile?.followersCount, isAdminInspect]);
 
-  // Persist a 28-day baseline snapshot once real creator stats finish loading
-  const studioBaseline = useMemo(() => {
-    if (!studioUid || loading) return null;
-    const storageKey = `si_studio_growth_baseline_${studioUid}`;
-    const WINDOW_MS = 28 * 86400000;
-    const now = Date.now();
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw) as {
-          savedAt: number;
-          videos: number;
-          views: number;
-          likes: number;
-          followers: number;
-        };
-        if (parsed && typeof parsed.savedAt === 'number' && now - parsed.savedAt < WINDOW_MS) {
-          return parsed;
-        }
-      }
-      const snapshot = {
-        savedAt: now,
-        videos: stats.totalVideos,
-        views: stats.totalViews,
-        likes: stats.totalLikes,
-        followers: stats.followers
-      };
-      if (!isAdminInspect) {
-        localStorage.setItem(storageKey, JSON.stringify(snapshot));
-      }
-      return snapshot;
-    } catch {
-      return null;
-    }
-  }, [studioUid, loading, isAdminInspect, stats.totalVideos, stats.totalViews, stats.totalLikes, stats.followers]);
-
-  // Compute dynamic 28-day growth percentages for Dashboard cards & Recent Performance
-  const dashboardGrowth = useMemo(() => {
-    const WINDOW_MS = 28 * 86400000;
-    const now = Date.now();
-    const recentStart = now - WINDOW_MS;
-    const prevStart = now - 2 * WINDOW_MS;
-
-    const calcPct = (recent: number, previous: number, total: number, baselineVal?: number, recentActivityVal = 0): number => {
-      if (previous > 0) {
-        return Math.round(((recent - previous) / previous) * 100);
-      }
-      if (recent > 0) {
-        return 100;
-      }
-      if (typeof baselineVal === 'number' && total !== baselineVal) {
-        if (baselineVal > 0) {
-          return Math.round(((total - baselineVal) / baselineVal) * 100);
-        }
-        return total > 0 ? 100 : 0;
-      }
-      if (recentActivityVal > 0) {
-        return 100;
-      }
-      return 0;
-    };
-
-    let recentVideos = 0;
-    let prevVideos = 0;
-    let recentViews = 0;
-    let prevViews = 0;
-    let recentUpdatedViews = 0;
-    let recentLikes = 0;
-    let prevLikes = 0;
-    let recentUpdatedLikes = 0;
-
-    videos.forEach((v) => {
-      const createdMs = parseDateMs(v.createdAt);
-      const updatedMs = parseDateMs(v.updatedAt);
-      const vViews = v.viewsCount || 0;
-      const vLikes = v.likesCount || 0;
-
-      if (createdMs >= recentStart) {
-        recentVideos += 1;
-        recentViews += vViews;
-        recentLikes += vLikes;
-      } else if (createdMs >= prevStart && createdMs < recentStart) {
-        prevVideos += 1;
-        prevViews += vViews;
-        prevLikes += vLikes;
-      } else if (updatedMs >= recentStart) {
-        recentUpdatedViews += vViews;
-        recentUpdatedLikes += vLikes;
-      }
-    });
-
-    let recentFollows = 0;
-    let prevFollows = 0;
-    studioNotifications.forEach((n) => {
-      if (n.type !== 'follow') return;
-      const nMs = parseDateMs(n.createdAt);
-      if (nMs >= recentStart) {
-        recentFollows += 1;
-      } else if (nMs >= prevStart && nMs < recentStart) {
-        prevFollows += 1;
-      }
-    });
-
-    const profileCreatedMs = parseDateMs(studioProfile?.createdAt);
-    const channelCreatedRecentlyWithFollowers =
-      recentFollows === 0 && prevFollows === 0 && stats.followers > 0 && profileCreatedMs >= recentStart
-        ? stats.followers
-        : 0;
-
-    const formatBadge = (pct: number) => {
-      if (pct > 0) {
-        return { text: `↑ ${pct}%`, colorClass: 'text-emerald-500' };
-      }
-      if (pct < 0) {
-        return { text: `↓ ${Math.abs(pct)}%`, colorClass: 'text-rose-500' };
-      }
-      return { text: '0%', colorClass: 'text-slate-400 dark:text-slate-500' };
-    };
-
-    return {
-      videos: formatBadge(calcPct(recentVideos, prevVideos, stats.totalVideos, studioBaseline?.videos)),
-      views: formatBadge(calcPct(recentViews, prevViews, stats.totalViews, studioBaseline?.views, recentUpdatedViews)),
-      likes: formatBadge(calcPct(recentLikes, prevLikes, stats.totalLikes, studioBaseline?.likes, recentUpdatedLikes)),
-      followers: formatBadge(
-        calcPct(recentFollows, prevFollows, stats.followers, studioBaseline?.followers, channelCreatedRecentlyWithFollowers)
-      )
-    };
-  }, [videos, studioNotifications, stats, studioProfile?.createdAt, studioBaseline]);
 
   // Load Creator Video Purchases when viewing Earn Tab
   useEffect(() => {
@@ -639,11 +550,8 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
         : daysMap[perfTimeRange];
 
     const rangeStart = perfTimeRange === 'Lifetime' ? 0 : now - days * DAY_MS;
-    const prevStart = perfTimeRange === 'Lifetime' ? 0 : rangeStart - days * DAY_MS;
 
     let currentPeriodViews = 0;
-    let prevPeriodViews = 0;
-    const videosInRange: Video[] = [];
 
     videos.forEach((v) => {
       const createdMs = parseDateMs(v.createdAt);
@@ -651,40 +559,8 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
       const vViews = v.viewsCount || 0;
       if (perfTimeRange === 'Lifetime' || createdMs >= rangeStart || updatedMs >= rangeStart) {
         currentPeriodViews += vViews;
-        videosInRange.push(v);
-      } else if (createdMs >= prevStart && createdMs < rangeStart) {
-        prevPeriodViews += vViews;
       }
     });
-
-    const topVideoInRange =
-      [...(videosInRange.length > 0 ? videosInRange : videos)].sort(
-        (a, b) => (b.viewsCount || 0) - (a.viewsCount || 0)
-      )[0] || null;
-
-    let growthBadge: { text: string; colorClass: string };
-    if (perfTimeRange === 'Lifetime') {
-      growthBadge = {
-        text: currentPeriodViews > 0 ? 'All time' : '0%',
-        colorClass: currentPeriodViews > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500',
-      };
-    } else if (perfTimeRange === 'Last 28 days') {
-      growthBadge = dashboardGrowth.views;
-    } else {
-      const pct =
-        prevPeriodViews > 0
-          ? Math.round(((currentPeriodViews - prevPeriodViews) / prevPeriodViews) * 100)
-          : currentPeriodViews > 0
-          ? 100
-          : 0;
-      if (pct > 0) {
-        growthBadge = { text: `↑ ${pct}%`, colorClass: 'text-emerald-500' };
-      } else if (pct < 0) {
-        growthBadge = { text: `↓ ${Math.abs(pct)}%`, colorClass: 'text-rose-500' };
-      } else {
-        growthBadge = { text: '0%', colorClass: 'text-slate-400 dark:text-slate-500' };
-      }
-    }
 
     const bucketCount = perfTimeRange === 'Last 7 days' ? 7 : 12;
     const stepMs = (days * DAY_MS) / bucketCount;
@@ -756,16 +632,14 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
 
     return {
       viewsInRange: currentPeriodViews,
-      growthBadge,
       points,
       pathD,
       areaD,
       xLabels,
       yTicks,
-      topVideoInRange,
       lastPoint: points[points.length - 1] || { x: 490, y: 108, views: 0, date: '' },
     };
-  }, [perfTimeRange, videos, dashboardGrowth.views]);
+  }, [perfTimeRange, videos]);
 
   // Handle Video Selection from Gallery/Device (Instant local preview, upload happens on Publish)
   // Fetch comments for creator studio
@@ -835,14 +709,13 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
   };
 
   const handleDeleteComment = async (videoId: string, commentId: string) => {
-    if (window.confirm('Are you sure you want to delete this comment?')) {
-      try {
-        await commentService.deleteComment(videoId, commentId);
-        setStudioComments(prev => prev.filter(c => c.commentId !== commentId));
-        addToast('Comment deleted.', 'info');
-      } catch {
-        addToast('Failed to delete comment.', 'error');
-      }
+    try {
+      await commentService.deleteComment(videoId, commentId);
+      setStudioComments(prev => prev.filter(c => c.commentId !== commentId));
+      setPendingDeleteCommentId(null);
+      addToast(isHindi ? 'टिप्पणी हटा दी गई।' : 'Comment deleted.', 'info');
+    } catch {
+      addToast(isHindi ? 'टिप्पणी हटाई नहीं जा सकी।' : 'Failed to delete comment.', 'error');
     }
   };
 
@@ -1515,76 +1388,171 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
 
   if (!isAdminInspect && appLoading && !currentUser) {
     return (
-      <div className="p-4 md:p-6 space-y-6 max-w-7xl mx-auto animate-pulse">
-        <div className="h-20 bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="h-28 bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-2xl" />
-          ))}
+      <div className="p-4 md:p-6 space-y-5 max-w-[1380px] mx-auto animate-pulse">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-slate-200 dark:bg-white/[0.08]" />
+            <div className="space-y-1.5">
+              <div className="h-5 w-36 bg-slate-200 dark:bg-white/[0.08] rounded-md" />
+              <div className="h-3.5 w-48 bg-slate-200/70 dark:bg-white/[0.05] rounded-md" />
+            </div>
+          </div>
+          <div className="h-9 w-28 bg-slate-200 dark:bg-white/[0.08] rounded-lg" />
         </div>
-        <div className="h-72 bg-white dark:bg-[#16171a] border border-slate-200/90 dark:border-slate-800 rounded-3xl" />
+        <div className="h-10 border-b border-slate-200/80 dark:border-white/[0.08]" />
+        <div className="h-28 bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-8 h-80 bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl" />
+          <div className="lg:col-span-4 h-80 bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl" />
+        </div>
       </div>
     );
   }
 
   if (!studioUid) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 text-center">
-        <LayoutDashboard className="w-12 h-12 text-slate-400 mb-4" />
-        <h3 className="text-base font-extrabold text-slate-900 dark:text-[#F8FAFC]">Sign in to view Creator Studio</h3>
-        <p className="text-xs text-slate-500 dark:text-[#94A3B8] mt-1 font-medium">Access dashboard, manage videos and view analytics.</p>
+      <div className="flex flex-col items-center justify-center py-20 px-4 text-center">
+        <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-white/[0.06] flex items-center justify-center text-slate-500 dark:text-slate-400 mb-4">
+          <LayoutDashboard className="w-6 h-6" />
+        </div>
+        <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+          {isHindi ? 'क्रिएटर स्टूडियो देखने के लिए साइन इन करें' : 'Sign in to view Creator Studio'}
+        </h3>
+        <p className="text-[13px] text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
+          {isHindi
+            ? 'अपना डैशबोर्ड और वीडियो मैनेजमेंट देखने के लिए साइन इन करें।'
+            : 'Access your channel dashboard and manage your videos.'}
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate('signin')}
+          className="mt-5 h-9 px-4 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 rounded-lg text-[13px] font-semibold transition-colors cursor-pointer"
+        >
+          {isHindi ? 'साइन इन करें' : 'Sign in'}
+        </button>
       </div>
     );
   }
 
   const topVideos = [...videos].sort((a, b) => (b.viewsCount || 0) - (a.viewsCount || 0)).slice(0, 5);
+  const studioTabs: { id: StudioTab; label: string; count?: number; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'dashboard', label: isHindi ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard },
+    { id: 'content', label: isHindi ? 'कंटेंट' : 'Content', count: videos.length, icon: Play },
+    { id: 'comments', label: isHindi ? 'टिप्पणियाँ' : 'Comments', count: studioComments.filter(c => !c.parentCommentId).length, icon: MessageSquare },
+    ...(isUserMonetized ? [{ id: 'earn' as StudioTab, label: isHindi ? 'कमाई' : 'Monetization', icon: DollarSign }] : []),
+  ];
 
   return (
-    <div className={isAdminInspect ? 'space-y-5 select-none' : 'p-4 md:p-6 space-y-5 max-w-[1380px] mx-auto pb-28 md:pb-16 select-none'}>
+    <div className={isAdminInspect ? 'space-y-5 w-full min-w-0 select-none' : 'px-4 pt-4 md:px-6 md:pt-5 space-y-5 w-full min-w-0 max-w-[1380px] mx-auto pb-24 md:pb-16 select-none'}>
 
-      {isAdminInspect && (
-        <div className="flex items-center gap-2.5">
-          <button
-            onClick={() => onBackFromInspect?.()}
-            className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
-            title="Back to User List"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[10px] font-semibold shrink-0 border border-blue-200/70 dark:border-blue-800/60">
-            Admin Inspect · Read Only
-          </span>
+      {/* UNIFIED STUDIO HEADER */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+        <div className="flex items-center gap-3 min-w-0">
+          {isAdminInspect && (
+            <button
+              type="button"
+              onClick={() => onBackFromInspect?.()}
+              className="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              title="Back to User List"
+              aria-label="Back to User List"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
+          <UserAvatar
+            uid={studioUid}
+            fallbackPhotoURL={studioProfile?.photoURL}
+            fallbackDisplayName={studioProfile?.displayName || studioProfile?.username || 'Creator'}
+            size="md"
+          />
+          <div className="min-w-0">
+            <h1 className="text-[19px] sm:text-[21px] font-semibold tracking-tight text-slate-950 dark:text-white truncate leading-tight">
+              {isAdminInspect
+                ? `${studioProfile?.displayName || studioProfile?.username || 'Creator'} Studio`
+                : isHindi
+                  ? 'क्रिएटर स्टूडियो'
+                  : 'Creator Studio'}
+            </h1>
+            <div className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+              {studioProfile?.username && (
+                <>
+                  <span className="text-slate-700 dark:text-slate-300 font-medium truncate">
+                    @{studioProfile.username}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                </>
+              )}
+              <span className="shrink-0">
+                {(stats.totalVideos || videos.length)} {isHindi ? 'वीडियो' : (stats.totalVideos || videos.length) === 1 ? 'video' : 'videos'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0">
+                {formatViews(stats.totalViews || 0)} {isHindi ? 'व्यूज़' : 'views'}
+              </span>
+              {isAdminInspect && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-slate-600 dark:text-slate-300 font-medium shrink-0">
+                    Read only
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
         </div>
-      )}
 
-      {/* CLEAN UNDERLINE TAB NAVIGATION */}
-      <div className="border-b border-slate-200 dark:border-slate-800 flex items-center gap-1 sm:gap-2 overflow-x-auto scrollbar-none">
-        {[
-          { id: 'dashboard', label: isHindi ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard },
-          { id: 'content', label: isHindi ? `कंटेंट` : `Content`, count: videos.length, icon: Play },
-          { id: 'analytics', label: isHindi ? 'एनालिटिक्स' : 'Analytics', icon: BarChart3 },
-          { id: 'comments', label: isHindi ? 'टिप्पणियाँ' : 'Comments', count: studioComments.filter(c => !c.parentCommentId).length, icon: MessageSquare },
-          ...(isUserMonetized ? [{ id: 'earn', label: isHindi ? 'कमाई' : 'Monetization', icon: DollarSign }] : []),
-        ].map((tab) => {
+        {!isAdminInspect && (
+          <div className="flex items-center gap-2 shrink-0">
+            {studioProfile?.username && (
+              <button
+                type="button"
+                onClick={() => navigate('creator', studioProfile.username)}
+                className="h-9 px-3.5 text-[12.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.07] border border-slate-200 dark:border-white/[0.1] rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              >
+                {isHindi ? 'चैनल देखें' : 'View channel'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate('upload')}
+              className="h-9 px-4 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 rounded-lg text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{isHindi ? 'अपलोड करें' : 'Upload video'}</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* CLEAN STICKY-ON-DESKTOP UNDERLINE TAB NAVIGATION */}
+      <div
+        role="tablist"
+        aria-label={isHindi ? 'स्टूडियो सेक्शन' : 'Studio sections'}
+        className={`${
+          isAdminInspect ? '' : 'md:sticky md:top-14 md:z-20 md:-mx-6 md:px-6 md:bg-white/90 md:dark:bg-[#0f0f0f]/90 md:backdrop-blur-md'
+        } border-b border-slate-200/80 dark:border-white/[0.08] flex items-center gap-1 sm:gap-2 w-full max-w-full min-w-0 overflow-x-auto scrollbar-none`}
+      >
+        {studioTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`relative px-3.5 py-2.5 text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer shrink-0 border-b-2 -mb-px ${
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActiveTab(tab.id)}
+              className={`relative px-3 sm:px-3.5 py-2.5 text-[13px] flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 -mb-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400 dark:focus-visible:ring-white/30 ${
                 isActive
-                  ? 'border-[#2563EB] text-[#2563EB] dark:text-blue-400 dark:border-blue-400'
-                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'border-slate-950 dark:border-white text-slate-950 dark:text-white font-semibold'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 font-medium'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{tab.label}</span>
               {typeof tab.count === 'number' && (
-                <span className={`px-1.5 py-0.2 rounded text-[10px] font-semibold tabular-nums ${
-                  isActive
-                    ? 'bg-blue-50 text-[#2563EB] dark:bg-blue-950/60 dark:text-blue-300'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                <span className={`text-[11.5px] tabular-nums ${
+                  isActive ? 'text-slate-600 dark:text-slate-300' : 'text-slate-400 dark:text-slate-500'
                 }`}>
                   {tab.count}
                 </span>
@@ -1595,9 +1563,12 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
       </div>
 
       {loading ? (
-        <div className="py-20 flex flex-col items-center justify-center gap-3">
-          <Loader2 className="w-8 h-8 text-[#2563EB] animate-spin" />
-          <div className="text-xs font-semibold text-slate-500">Loading creator workspace...</div>
+        <div className="space-y-5 animate-pulse">
+          <div className="h-28 bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl" />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-8 h-80 bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl" />
+            <div className="lg:col-span-4 h-80 bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl" />
+          </div>
         </div>
       ) : (
         <div className="space-y-5">
@@ -1613,12 +1584,6 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
             const estWatchHours = (totalViews * 0.04).toFixed(1);
             const totalInteractions = totalLikes + totalComments;
 
-            const latestVideo =
-              [...videos].sort((a, b) => parseDateMs(b.createdAt) - parseDateMs(a.createdAt))[0] || null;
-            const spotlightVideo =
-              spotlightMode === 'leading'
-                ? recentPerfData.topVideoInRange || latestVideo
-                : latestVideo;
 
             const topLevelComments = [...studioComments]
               .filter((c) => !c.parentCommentId)
@@ -1645,26 +1610,26 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
               {
                 label: isHindi ? 'व्यूज़' : 'Views',
                 value: formatViews(totalViews),
-                delta: dashboardGrowth.views,
-                meta: isHindi ? 'पिछले 28 दिन' : '28-day change',
+                meta: isHindi ? 'सभी वीडियो पर' : 'Across all videos',
+                onClick: undefined,
               },
               {
                 label: isHindi ? 'फ़ॉलोअर्स' : 'Followers',
                 value: totalFollowers.toLocaleString(),
-                delta: dashboardGrowth.followers,
                 meta: isHindi ? 'कुल चैनल दर्शक' : 'Channel audience',
+                onClick: studioProfile?.username ? () => navigate('creator', studioProfile.username) : undefined,
               },
               {
                 label: isHindi ? 'लाइक्स' : 'Likes',
                 value: totalLikes.toLocaleString(),
-                delta: dashboardGrowth.likes,
                 meta: isHindi ? 'सभी वीडियो पर' : 'Across all videos',
+                onClick: undefined,
               },
               {
                 label: isHindi ? 'प्रकाशित वीडियो' : 'Published',
                 value: totalPublished.toLocaleString(),
-                delta: dashboardGrowth.videos,
                 meta: isHindi ? `औसत ${formatViews(avgViewsPerVideo)} व्यूज़` : `Avg ${formatViews(avgViewsPerVideo)} views`,
+                onClick: () => setActiveTab('content'),
               },
             ];
 
@@ -1674,63 +1639,22 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
               hoveredPctX < 18 ? 'translateX(0%)' : hoveredPctX > 82 ? 'translateX(-100%)' : 'translateX(-50%)';
 
             return (
-              <div className="space-y-5 animate-in fade-in">
+              <div className="space-y-5 animate-in fade-in duration-150">
 
-                {/* Clean Editorial Header Row */}
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-1">
-                  <div className="min-w-0">
-                    <h2 className="text-xl font-semibold tracking-tight text-slate-950 dark:text-white">
-                      {isHindi ? 'चैनल डैशबोर्ड' : 'Channel overview'}
-                    </h2>
-                    <div className="mt-1 flex items-center gap-2 text-[12.5px] text-slate-500 dark:text-slate-400 flex-wrap tabular-nums">
-                      {studioProfile?.username && (
-                        <>
-                          <span className="text-slate-700 dark:text-slate-300 font-medium">
-                            @{studioProfile.username}
-                          </span>
-                          <span aria-hidden="true">·</span>
-                        </>
-                      )}
-                      <span>
-                        {totalPublished} {isHindi ? 'वीडियो' : totalPublished === 1 ? 'video' : 'videos'}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {formatViews(totalViews)} {isHindi ? 'कुल व्यूज़' : 'lifetime views'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {!isAdminInspect && (
-                    <div className="flex items-center gap-2 shrink-0">
-                      {studioProfile?.username && (
-                        <button
-                          type="button"
-                          onClick={() => navigate('creator', studioProfile.username)}
-                          className="h-9 px-3.5 text-[12.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.07] border border-slate-200 dark:border-white/[0.1] rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                        >
-                          {isHindi ? 'चैनल देखें' : 'View channel'}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => navigate('upload')}
-                        className="h-9 px-4 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 rounded-lg text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>{isHindi ? 'अपलोड करें' : 'Upload video'}</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Single-Elevation Unified KPI Ledger */}
+                {/* Single-Elevation Unified KPI Ledger (clickable quick-jump cards) */}
                 <div className="bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden">
                   <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 dark:divide-white/[0.08]">
                     {kpiItems.map((kpi, index) => (
-                      <div
+                      <button
                         key={kpi.label}
-                        className={`p-4 sm:p-5 flex flex-col justify-between gap-2 ${
+                        type="button"
+                        onClick={kpi.onClick}
+                        disabled={!kpi.onClick}
+                        className={`p-4 sm:p-5 text-left flex flex-col justify-between gap-2 transition-colors ${
+                          kpi.onClick
+                            ? 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400 dark:focus-visible:ring-white/30'
+                            : 'cursor-default'
+                        } ${
                           index % 2 === 1 ? 'border-l border-slate-200/80 dark:border-white/[0.08] lg:border-l-0' : ''
                         }`}
                       >
@@ -1740,15 +1664,10 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                         <p className="text-[26px] leading-none font-semibold tracking-tight text-slate-950 dark:text-white tabular-nums">
                           {kpi.value}
                         </p>
-                        <div className="flex items-center gap-1.5 text-[11.5px] tabular-nums min-w-0">
-                          <span className={`font-semibold shrink-0 ${kpi.delta.colorClass}`}>
-                            {kpi.delta.text}
-                          </span>
-                          <span className="text-slate-400 dark:text-slate-500 truncate">
-                            {kpi.meta}
-                          </span>
-                        </div>
-                      </div>
+                        <span className="text-[11.5px] text-slate-400 dark:text-slate-500 tabular-nums truncate w-full">
+                          {kpi.meta}
+                        </span>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -1854,18 +1773,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                           <span className="text-[12.5px] text-slate-500 dark:text-slate-400">
                             {isHindi ? 'व्यूज़' : 'views'}
                           </span>
-                          <span className={`text-[12px] font-semibold tabular-nums ${recentPerfData.growthBadge.colorClass}`}>
-                            {recentPerfData.growthBadge.text}
-                          </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('analytics')}
-                          className="text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                        >
-                          <span>{isHindi ? 'विस्तृत एनालिटिक्स' : 'Open analytics'}</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
                       </div>
 
                       <div className="h-56 relative pt-1">
@@ -2010,152 +1918,8 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                     </div>
                   </div>
 
-                  {/* Right (4 cols): Video Spotlight + Recent Comments */}
+                  {/* Right (4 cols): Recent Comments */}
                   <div className="lg:col-span-4 space-y-5">
-
-                    {/* Spotlight Video Panel (Leading / Latest toggle) */}
-                    <div className="bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden">
-                      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2">
-                        <h3 className="text-[13.5px] font-semibold text-slate-950 dark:text-white">
-                          {spotlightMode === 'leading'
-                            ? isHindi ? 'शीर्ष वीडियो' : 'Leading video'
-                            : isHindi ? 'नवीनतम अपलोड' : 'Latest upload'}
-                        </h3>
-                        <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => setSpotlightMode('leading')}
-                            className={`px-2 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                              spotlightMode === 'leading'
-                                ? 'bg-white dark:bg-[#1f2024] text-slate-950 dark:text-white shadow-2xs'
-                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                            }`}
-                          >
-                            {isHindi ? 'शीर्ष' : 'Top'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSpotlightMode('latest')}
-                            className={`px-2 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                              spotlightMode === 'latest'
-                                ? 'bg-white dark:bg-[#1f2024] text-slate-950 dark:text-white shadow-2xs'
-                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                            }`}
-                          >
-                            {isHindi ? 'नया' : 'Latest'}
-                          </button>
-                        </div>
-                      </div>
-
-                      {spotlightVideo ? (
-                        <div className="p-4 space-y-3.5">
-                          <div
-                            onClick={() => navigate(spotlightVideo.isShort ? 'shorts' : 'watch', spotlightVideo.videoId)}
-                            className="group cursor-pointer space-y-2.5"
-                          >
-                            <div className="relative aspect-video rounded-lg overflow-hidden bg-slate-100 dark:bg-white/[0.05]">
-                              {spotlightVideo.thumbnailUrl ? (
-                                <img
-                                  src={spotlightVideo.thumbnailUrl}
-                                  alt={spotlightVideo.title}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
-                                />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center text-slate-400">
-                                  <Film className="w-6 h-6" />
-                                </div>
-                              )}
-                              <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 bg-black/80 text-white text-[10px] font-semibold rounded tabular-nums">
-                                {spotlightVideo.duration ? formatDuration(spotlightVideo.duration) : '00:30'}
-                              </div>
-                            </div>
-                            <div className="min-w-0">
-                              <h4 className="text-[13.5px] font-semibold text-slate-950 dark:text-white line-clamp-2 leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                                {spotlightVideo.title}
-                              </h4>
-                              <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                                {spotlightVideo.isShort ? (isHindi ? 'शॉर्ट' : 'Short') : (isHindi ? 'वीडियो' : 'Video')}
-                                <span aria-hidden="true"> · </span>
-                                {spotlightVideo.createdAt ? formatTimeAgo(spotlightVideo.createdAt) : (isHindi ? 'प्रकाशित' : 'Published')}
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="pt-3 border-t border-slate-200/80 dark:border-white/[0.08] grid grid-cols-3 gap-2 text-left tabular-nums">
-                            <div>
-                              <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                                {isHindi ? 'व्यूज़' : 'Views'}
-                              </span>
-                              <span className="text-[13.5px] font-semibold text-slate-950 dark:text-white">
-                                {formatViews(spotlightVideo.viewsCount || 0)}
-                              </span>
-                            </div>
-                            <div>
-                              <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                                {isHindi ? 'लाइक्स' : 'Likes'}
-                              </span>
-                              <span className="text-[13.5px] font-semibold text-slate-950 dark:text-white">
-                                {formatViews(spotlightVideo.likesCount || 0)}
-                              </span>
-                            </div>
-                            <div>
-                              <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
-                                {isHindi ? 'कमेंट्स' : 'Comments'}
-                              </span>
-                              <span className="text-[13.5px] font-semibold text-slate-950 dark:text-white">
-                                {formatViews(spotlightVideo.commentsCount || 0)}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="pt-1 flex items-center gap-3">
-                            <button
-                              type="button"
-                              onClick={() => navigate(spotlightVideo.isShort ? 'shorts' : 'watch', spotlightVideo.videoId)}
-                              className="text-[12px] font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
-                            >
-                              {isHindi ? 'वीडियो देखें' : 'Watch video'}
-                            </button>
-                            {!isAdminInspect && (
-                              <>
-                                <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleEditClick(spotlightVideo)}
-                                  className="text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white cursor-pointer whitespace-nowrap shrink-0"
-                                >
-                                  {isHindi ? 'संपादित करें' : 'Edit details'}
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="p-6 text-center space-y-2.5">
-                          <div className="w-10 h-10 mx-auto rounded-lg bg-slate-100 dark:bg-white/[0.06] flex items-center justify-center text-slate-400">
-                            <Film className="w-5 h-5" />
-                          </div>
-                          <div>
-                            <p className="text-[13px] font-semibold text-slate-900 dark:text-white">
-                              {isHindi ? 'अभी कोई वीडियो नहीं' : 'No videos published yet'}
-                            </p>
-                            <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
-                              {isHindi ? 'अपना पहला वीडियो अपलोड करें' : 'Upload a video to track performance here.'}
-                            </p>
-                          </div>
-                          {!isAdminInspect && (
-                            <button
-                              type="button"
-                              onClick={() => navigate('upload')}
-                              className="mt-1 h-8 px-3.5 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 rounded-lg text-[12px] font-semibold cursor-pointer transition-colors"
-                            >
-                              {isHindi ? 'वीडियो अपलोड करें' : 'Upload video'}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
 
                     {/* Recent Comments Panel */}
                     <div className="bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden">
@@ -2414,7 +2178,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
 
           {/* CONTENT TAB VIEW (Full Video Management Catalog) */}
           {(activeTab === 'content' || showVideoCatalog) && (
-            <div className="bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden animate-in fade-in">
+            <div className="w-full min-w-0 bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden animate-in fade-in">
               {/* Top Header */}
               <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -2432,16 +2196,6 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {!isAdminInspect && (
-                    <button
-                      type="button"
-                      onClick={() => navigate('upload')}
-                      className="md:hidden h-8.5 px-3 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>{isHindi ? 'अपलोड' : 'Upload'}</span>
-                    </button>
-                  )}
                   {showVideoCatalog && activeTab !== 'content' && (
                     <button
                       type="button"
@@ -2455,9 +2209,9 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
               </div>
 
               {/* Filter & Control Toolbar */}
-              <div className="px-4 sm:px-5 border-b border-slate-200/80 dark:border-white/[0.08] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 py-2 lg:py-0">
+              <div className="px-4 sm:px-5 border-b border-slate-200/80 dark:border-white/[0.08] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 py-2.5 lg:py-0 w-full min-w-0">
                 {/* Type Tabs (All / Videos / Clips) */}
-                <div className="flex items-center gap-5 overflow-x-auto no-scrollbar -mb-px shrink-0">
+                <div className="flex items-center gap-5 w-full lg:w-auto min-w-0 overflow-x-auto no-scrollbar -mb-px">
                   {[
                     { id: 'all', label: isHindi ? 'सभी' : 'All', count: contentCounts.all },
                     { id: 'videos', label: isHindi ? 'वीडियो' : 'Videos', count: contentCounts.videos },
@@ -2491,8 +2245,8 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                 </div>
 
                 {/* Search + Visibility + Sort */}
-                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 lg:py-2 min-w-0">
-                  <div className="relative flex-1 sm:flex-none sm:w-48 xl:w-60 min-w-[150px]">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 lg:py-2 w-full lg:w-auto min-w-0">
+                  <div className="relative w-full sm:w-48 xl:w-60 min-w-0">
                     <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
@@ -2513,48 +2267,50 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                     )}
                   </div>
 
-                  <div className="relative shrink-0">
-                    <select
-                      aria-label={isHindi ? 'विज़िबिलिटी फ़िल्टर' : 'Filter by visibility'}
-                      value={contentVisibilityFilter}
-                      onChange={(e) => setContentVisibilityFilter(e.target.value as any)}
-                      className="h-8 pl-2.5 pr-6.5 text-[12px] font-medium bg-white dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.1] rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:border-slate-400 dark:focus:border-white/[0.25] appearance-none cursor-pointer transition-colors"
-                    >
-                      <option value="all" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'सभी स्थिति' : 'All visibility'}</option>
-                      <option value="public" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'सार्वजनिक' : 'Public'}</option>
-                      <option value="unlisted" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'अनलिस्टेड' : 'Unlisted'}</option>
-                      <option value="private" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'निजी' : 'Private'}</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
+                    <div className="relative flex-1 sm:flex-none min-w-0">
+                      <select
+                        aria-label={isHindi ? 'विज़िबिलिटी फ़िल्टर' : 'Filter by visibility'}
+                        value={contentVisibilityFilter}
+                        onChange={(e) => setContentVisibilityFilter(e.target.value as any)}
+                        className="w-full h-8 pl-2.5 pr-7 text-[12px] font-medium bg-white dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.1] rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:border-slate-400 dark:focus:border-white/[0.25] appearance-none cursor-pointer transition-colors truncate"
+                      >
+                        <option value="all" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'सभी स्थिति' : 'All visibility'}</option>
+                        <option value="public" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'सार्वजनिक' : 'Public'}</option>
+                        <option value="unlisted" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'अनलिस्टेड' : 'Unlisted'}</option>
+                        <option value="private" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'निजी' : 'Private'}</option>
+                      </select>
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
 
-                  <div className="relative shrink-0">
-                    <select
-                      aria-label={isHindi ? 'क्रमबद्ध करें' : 'Sort content'}
-                      value={contentSortBy}
-                      onChange={(e) => setContentSortBy(e.target.value as any)}
-                      className="h-8 pl-2.5 pr-6.5 text-[12px] font-medium bg-white dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.1] rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:border-slate-400 dark:focus:border-white/[0.25] appearance-none cursor-pointer transition-colors"
-                    >
-                      <option value="newest" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'सबसे नया' : 'Newest'}</option>
-                      <option value="oldest" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'सबसे पुराना' : 'Oldest'}</option>
-                      <option value="views" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'ज़्यादा व्यूज़' : 'Most views'}</option>
-                      <option value="likes" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'ज़्यादा लाइक्स' : 'Most likes'}</option>
-                      <option value="comments" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'ज़्यादा कमेंट्स' : 'Most comments'}</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                    <div className="relative flex-1 sm:flex-none min-w-0">
+                      <select
+                        aria-label={isHindi ? 'क्रमबद्ध करें' : 'Sort content'}
+                        value={contentSortBy}
+                        onChange={(e) => setContentSortBy(e.target.value as any)}
+                        className="w-full h-8 pl-2.5 pr-7 text-[12px] font-medium bg-white dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.1] rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:border-slate-400 dark:focus:border-white/[0.25] appearance-none cursor-pointer transition-colors truncate"
+                      >
+                        <option value="newest" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'सबसे नया' : 'Newest'}</option>
+                        <option value="oldest" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'सबसे पुराना' : 'Oldest'}</option>
+                        <option value="views" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'ज़्यादा व्यूज़' : 'Most views'}</option>
+                        <option value="likes" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'ज़्यादा लाइक्स' : 'Most likes'}</option>
+                        <option value="comments" className="bg-white dark:bg-[#1a1a1e]">{isHindi ? 'ज़्यादा कमेंट्स' : 'Most comments'}</option>
+                      </select>
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
 
-                  {hasActiveContentFilters && (
-                    <button
-                      type="button"
-                      onClick={resetContentFilters}
-                      title={isHindi ? 'फ़िल्टर रीसेट करें' : 'Reset filters'}
-                      aria-label={isHindi ? 'फ़िल्टर रीसेट करें' : 'Reset filters'}
-                      className="h-8 w-8 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                    {hasActiveContentFilters && (
+                      <button
+                        type="button"
+                        onClick={resetContentFilters}
+                        title={isHindi ? 'फ़िल्टर रीसेट करें' : 'Reset filters'}
+                        aria-label={isHindi ? 'फ़िल्टर रीसेट करें' : 'Reset filters'}
+                        className="h-8 w-8 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -3078,245 +2834,6 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
             </div>
           )}
 
-          {/* ANALYTICS TAB VIEW */}
-          {activeTab === 'analytics' && (
-            <div className="space-y-6">
-              {/* Compact Analytics Header */}
-              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 px-6 py-5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-lg font-semibold text-slate-900 dark:text-white tracking-tight">Channel analytics</h2>
-                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                    Your channel got <span className="font-semibold text-slate-900 dark:text-white">{formatViews(stats.totalViews)} views</span> across all published content.
-                  </p>
-                </div>
-                <div className="flex gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg self-start sm:self-auto">
-                  {(['7D', '28D', '90D'] as const).map(range => (
-                    <button
-                      key={range}
-                      onClick={() => setTimeRange(range)}
-                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                        timeRange === range
-                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                          : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {range}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Real Metric Cards */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                {[
-                  { label: 'Total Views', value: formatViews(stats.totalViews), change: stats.totalViews > 0 ? 'Active' : '0%', icon: Eye },
-                  { label: 'Watch time (hrs)', value: (stats.totalViews * 0.04).toFixed(1), change: stats.totalViews > 0 ? 'Est.' : '0.0', icon: BarChart3 },
-                  { label: 'Subscribers', value: stats.followers.toLocaleString(), change: `${videos.length} videos`, icon: Users },
-                  { label: 'Interactions', value: (stats.totalLikes + stats.totalComments).toLocaleString(), change: `${stats.totalLikes} likes`, icon: Heart }
-                ].map((m, i) => (
-                  <div key={i} className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl">
-                    <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-                      <span>{m.label}</span>
-                      <m.icon className="w-4 h-4 text-slate-400" />
-                    </div>
-                    <div className="flex items-baseline gap-2 mt-2">
-                      <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">{m.value}</p>
-                      <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">{m.change}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Large Real Views Chart */}
-              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                      Views timeline
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                      Distribution across {videos.length} published uploads ({stats.totalViews.toLocaleString()} total views)
-                    </p>
-                  </div>
-                </div>
-
-                <div className="h-72 relative pt-4">
-                  {/* Background Grid Lines */}
-                  <div className="absolute inset-0 flex flex-col justify-between pointer-events-none opacity-25 pb-8">
-                    {[1, 2, 3, 4, 5].map(i => <div key={i} className="border-t border-slate-200 dark:border-slate-700 w-full" />)}
-                  </div>
-
-                  {stats.totalViews === 0 ? (
-                    <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-2 relative z-10">
-                      <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 flex items-center justify-center">
-                        <Eye className="w-5 h-5" />
-                      </div>
-                      <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-200">No view activity in this period</h4>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
-                        Publish new videos or share your channel to start gathering view trends.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="w-full h-full relative">
-                      <svg
-                        viewBox={`0 0 ${chartData.width} ${chartData.height}`}
-                        className="w-full h-full relative z-10 overflow-visible"
-                        preserveAspectRatio="none"
-                      >
-                        <defs>
-                          <linearGradient id="realChartGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#065fd4" stopOpacity="0.25" />
-                            <stop offset="100%" stopColor="#065fd4" stopOpacity="0.0" />
-                          </linearGradient>
-                        </defs>
-
-                        {chartData.areaD && (
-                          <path
-                            d={chartData.areaD}
-                            fill="url(#realChartGrad)"
-                          />
-                        )}
-
-                        {chartData.pathD && (
-                          <path
-                            d={chartData.pathD}
-                            fill="none"
-                            stroke="#065fd4"
-                            strokeWidth="2.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        )}
-
-                        {chartData.points.map((p, i) => (
-                          <g key={i} className="cursor-pointer">
-                            <circle
-                              cx={p.x}
-                              cy={p.y}
-                              r="4"
-                              fill="#065fd4"
-                              stroke="white"
-                              strokeWidth="2"
-                              className="hover:r-6 hover:fill-blue-700 transition-all"
-                              onMouseEnter={() => setHoveredPoint(p)}
-                              onMouseLeave={() => setHoveredPoint(null)}
-                            />
-                          </g>
-                        ))}
-                      </svg>
-
-                      {hoveredPoint && (
-                        <div
-                          className="absolute z-30 bg-slate-900 text-white p-2.5 rounded-lg shadow-lg border border-slate-700 pointer-events-none text-xs transform -translate-x-1/2 -translate-y-full"
-                          style={{
-                            left: `${(hoveredPoint.x / chartData.width) * 100}%`,
-                            top: `${(hoveredPoint.y / chartData.height) * 100}%`,
-                            marginTop: '-10px'
-                          }}
-                        >
-                          <p className="text-[11px] text-slate-400 font-medium">{hoveredPoint.date}</p>
-                          <p className="text-xs font-semibold text-blue-400 tabular-nums">{hoveredPoint.views} views</p>
-                          <p className="text-[11px] text-slate-300 tabular-nums">Cumulative: {hoveredPoint.cumulativeViews}</p>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Dates Axis */}
-                  <div className="flex justify-between mt-2 text-xs text-slate-400 px-2 tabular-nums">
-                    {chartData.points.filter((_, idx, arr) => idx === 0 || idx === Math.floor(arr.length / 2) || idx === arr.length - 1).map((p, i) => (
-                      <span key={i}>{p.date}</span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Bottom Split: Top Content & Realtime */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-                  <div className="flex items-center justify-between mb-4">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Top videos</h3>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">Views</span>
-                  </div>
-                  <div className="space-y-4">
-                    {topVideos.length === 0 ? (
-                      <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-8">No videos published yet</p>
-                    ) : (
-                      topVideos.map((v) => (
-                        <div key={v.videoId} onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)} className="flex items-center gap-3.5 group cursor-pointer">
-                          <div className="w-20 aspect-video rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800 shrink-0 border border-slate-200/70 dark:border-slate-700/70">
-                            <img src={v.thumbnailUrl} alt="" className="w-full h-full object-cover" />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate group-hover:text-[#065fd4] transition-colors">{v.title}</p>
-                            <div className="flex items-center gap-2.5 mt-1.5">
-                              <div className="flex-1 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                                <div className="h-full bg-[#065fd4] rounded-full" style={{ width: `${topVideos[0]?.viewsCount ? (v.viewsCount / topVideos[0].viewsCount) * 100 : 0}%` }} />
-                              </div>
-                              <span className="text-xs font-medium text-slate-600 dark:text-slate-400 shrink-0 tabular-nums">{formatViews(v.viewsCount)}</span>
-                            </div>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-
-                {/* Realtime Live Updating Section */}
-                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="inline-block h-2 w-2 rounded-full bg-emerald-500"></span>
-                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Realtime</h3>
-                      </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Live channel metrics</p>
-                    </div>
-                  </div>
-
-                  <div className="space-y-5">
-                    <div className="pb-4 border-b border-slate-100 dark:border-slate-800 flex items-baseline justify-between">
-                      <div>
-                        <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">{stats.totalViews.toLocaleString()}</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Total channel views</p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-base font-semibold text-slate-900 dark:text-white tabular-nums">{stats.totalLikes.toLocaleString()}</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">Total likes</p>
-                      </div>
-                    </div>
-
-                    {/* Real Activity Bars */}
-                    <div>
-                      <div className="flex items-end justify-between h-20 gap-1 px-1">
-                        {Array.from({ length: 24 }).map((_, i) => {
-                          const barHeight = stats.totalViews > 0
-                            ? Math.max(10, Math.min(100, Math.round(((stats.totalViews % (i + 3) + 1) / (i + 4)) * 65 + (i >= 18 ? 25 : 10))))
-                            : 6;
-                          return (
-                            <div
-                              key={i}
-                              className="flex-1 bg-blue-100 dark:bg-blue-900/40 rounded-t-sm hover:bg-[#065fd4] transition-colors cursor-pointer group relative"
-                              style={{ height: `${barHeight}%` }}
-                              title={`Interval ${i + 1}/24`}
-                            >
-                              <div className="opacity-0 group-hover:opacity-100 absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-[10px] font-medium py-0.5 px-1.5 rounded pointer-events-none whitespace-nowrap z-20 shadow-md tabular-nums">
-                                {stats.totalViews > 0 ? `${Math.round((stats.totalViews / 24) * (barHeight / 100))} views` : '0 views'}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                      <div className="flex justify-between text-xs text-slate-400 mt-2">
-                        <span>48 hours ago</span>
-                        <span className="text-emerald-600 dark:text-emerald-400 font-medium">Now</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* COMMENTS & COMMUNITY TAB VIEW */}
           {activeTab === 'comments' && (() => {
@@ -3349,254 +2866,357 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
             const repliedComments = topLevelComments.filter(hasOwnerReply);
             const unrepliedComments = topLevelComments.filter(c => !hasOwnerReply(c));
 
-            const visibleComments =
+            const baseComments =
               commentFilter === 'replied'
                 ? repliedComments
                 : commentFilter === 'unreplied'
                   ? unrepliedComments
                   : topLevelComments;
 
+            const q = commentSearchQuery.trim().toLowerCase();
+            const visibleComments = q
+              ? baseComments.filter((c) =>
+                  `${c.text || ''} ${c.displayName || ''} ${c.username || ''} ${c.videoTitle || ''}`
+                    .toLowerCase()
+                    .includes(q)
+                )
+              : baseComments;
+
             return (
-              <div className="space-y-6 animate-in fade-in duration-300">
-
-                {/* Header Card */}
-                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 sm:p-6 rounded-xl space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <div className="flex items-center gap-2.5">
-                        <h2 className="text-lg font-semibold text-slate-900 dark:text-white tracking-tight">Comments</h2>
-                        <span className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-md text-xs font-medium tabular-nums">
-                          {topLevelComments.length}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                        Read viewer comments, track owner replies, and respond directly.
-                      </p>
-                    </div>
-
-                    <button
-                      onClick={loadStudioComments}
-                      disabled={loadingComments}
-                      className="px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg flex items-center gap-2 transition-colors cursor-pointer w-fit self-start sm:self-auto"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5 text-[#065fd4]" />
-                      <span>{loadingComments ? 'Refreshing...' : 'Refresh'}</span>
-                    </button>
+              <div className="bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden animate-in fade-in duration-150">
+                {/* Header */}
+                <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className="text-[15.5px] font-semibold tracking-tight text-slate-950 dark:text-white flex items-center gap-2">
+                      <span>{isHindi ? 'टिप्पणियाँ' : 'Comments'}</span>
+                      <span className="text-[12.5px] font-normal text-slate-500 dark:text-slate-400 tabular-nums">
+                        {topLevelComments.length}
+                      </span>
+                    </h2>
+                    <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                      {isHindi
+                        ? 'दर्शकों की टिप्पणियाँ पढ़ें, अनुमोदित करें और सीधे उत्तर दें'
+                        : 'Read viewer feedback, moderate comments, and reply directly'}
+                    </p>
                   </div>
 
-                  {/* Filter Tabs: All / Replied / Unreplied */}
-                  <div className="flex items-center gap-2 flex-wrap pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={loadStudioComments}
+                    disabled={loadingComments}
+                    className="h-8.5 px-3 bg-white dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-white/[0.08] text-slate-700 dark:text-slate-200 text-[12px] font-medium rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                  >
+                    <RotateCw className={`w-3.5 h-3.5 ${loadingComments ? 'animate-spin' : ''}`} />
+                    <span>{loadingComments ? (isHindi ? 'रिफ्रेश...' : 'Refreshing...') : (isHindi ? 'रिफ्रेश' : 'Refresh')}</span>
+                  </button>
+                </div>
+
+                {/* Underline Filter Tabs + Search */}
+                <div className="px-4 sm:px-5 border-b border-slate-200/80 dark:border-white/[0.08] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 py-2.5 sm:py-0 w-full min-w-0">
+                  <div className="flex items-center gap-5 w-full sm:w-auto min-w-0 overflow-x-auto no-scrollbar -mb-px">
                     {[
-                      { id: 'all', label: isHindi ? `सभी (${topLevelComments.length})` : `All (${topLevelComments.length})` },
-                      { id: 'replied', label: isHindi ? `रिप्लाई किए गए (${repliedComments.length})` : `Replied (${repliedComments.length})` },
-                      { id: 'unreplied', label: isHindi ? `बिना रिप्लाई (${unrepliedComments.length})` : `Unreplied (${unrepliedComments.length})` },
-                    ].map((tab) => (
+                      { id: 'all', label: isHindi ? 'सभी' : 'All', count: topLevelComments.length },
+                      { id: 'unreplied', label: isHindi ? 'बिना उत्तर' : 'Unreplied', count: unrepliedComments.length },
+                      { id: 'replied', label: isHindi ? 'उत्तर दिया' : 'Replied', count: repliedComments.length },
+                    ].map((tab) => {
+                      const isActive = commentFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setCommentFilter(tab.id as 'all' | 'replied' | 'unreplied')}
+                          className={`relative py-2 sm:py-3 text-[13px] whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                            isActive
+                              ? 'font-semibold text-slate-950 dark:text-white'
+                              : 'font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          <span>{tab.label}</span>
+                          <span className={`text-[11.5px] tabular-nums ${isActive ? 'text-slate-600 dark:text-slate-300' : 'text-slate-400 dark:text-slate-500'}`}>
+                            {tab.count}
+                          </span>
+                          {isActive && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute bottom-0 left-0 right-0 h-[2px] bg-slate-950 dark:bg-white rounded-t-full"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="relative w-full sm:w-60 sm:py-2 min-w-0">
+                    <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={commentSearchQuery}
+                      onChange={(e) => setCommentSearchQuery(e.target.value)}
+                      placeholder={isHindi ? 'टिप्पणी या वीडियो खोजें...' : 'Search comments...'}
+                      className="w-full h-8 pl-8 pr-7 text-[12.5px] bg-slate-50 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.1] rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-[#1a1a1e] focus:border-slate-400 dark:focus:border-white/[0.25] transition-colors"
+                    />
+                    {commentSearchQuery && (
                       <button
-                        key={tab.id}
                         type="button"
-                        onClick={() => setCommentFilter(tab.id as 'all' | 'replied' | 'unreplied')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer tabular-nums ${
-                          commentFilter === tab.id
-                            ? 'bg-[#065fd4] text-white'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                        }`}
+                        onClick={() => setCommentSearchQuery('')}
+                        aria-label={isHindi ? 'खोज साफ करें' : 'Clear search'}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                       >
-                        {tab.label}
+                        <X className="w-3.5 h-3.5" />
                       </button>
-                    ))}
+                    )}
                   </div>
                 </div>
 
                 {/* Comments List */}
                 {loadingComments ? (
-                  <div className="py-20 flex flex-col items-center justify-center gap-3">
-                    <Loader2 className="w-7 h-7 text-[#065fd4] animate-spin" />
-                    <div className="text-xs font-medium text-slate-500">Loading channel comments...</div>
+                  <div className="divide-y divide-slate-200/70 dark:divide-white/[0.06] animate-pulse">
+                    {[0, 1, 2].map((idx) => (
+                      <div key={idx} className="px-4 sm:px-5 py-4 flex items-start gap-3">
+                        <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-white/[0.08] shrink-0" />
+                        <div className="flex-1 space-y-2">
+                          <div className="h-3.5 w-44 bg-slate-200 dark:bg-white/[0.08] rounded" />
+                          <div className="h-3.5 w-full max-w-xl bg-slate-200/70 dark:bg-white/[0.05] rounded" />
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ) : visibleComments.length === 0 ? (
-                  <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-12 text-center flex flex-col items-center justify-center">
-                    <div className="w-12 h-12 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center mb-3">
-                      <MessageSquare className="w-6 h-6" />
+                  <div className="px-5 py-14 text-center flex flex-col items-center justify-center">
+                    <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-500 dark:text-slate-400 flex items-center justify-center mb-3">
+                      <MessageSquare className="w-5 h-5" />
                     </div>
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                      {commentFilter === 'replied'
-                        ? 'No replied comments yet'
-                        : commentFilter === 'unreplied'
-                          ? 'No unreplied comments'
-                          : 'No comments yet'}
+                    <h3 className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
+                      {q
+                        ? isHindi ? 'कोई मिलती टिप्पणी नहीं' : 'No matching comments'
+                        : commentFilter === 'replied'
+                          ? isHindi ? 'अभी कोई उत्तरित टिप्पणी नहीं' : 'No replied comments yet'
+                          : commentFilter === 'unreplied'
+                            ? isHindi ? 'कोई अनुत्तरित टिप्पणी नहीं' : 'All caught up'
+                            : isHindi ? 'अभी कोई टिप्पणी नहीं' : 'No comments yet'}
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mt-1 leading-relaxed">
-                      {commentFilter === 'replied'
-                        ? 'Comments you reply to as the channel owner will appear here along with your replies.'
-                        : 'When viewers comment on your videos or clips, you can read and reply to them here.'}
+                    <p className="text-[12px] text-slate-500 dark:text-slate-400 max-w-sm mt-1">
+                      {q
+                        ? isHindi ? 'अलग शब्द खोजें या फ़िल्टर साफ करें।' : 'Try a different keyword or clear the search.'
+                        : commentFilter === 'replied'
+                          ? isHindi ? 'आपके उत्तर वाली टिप्पणियाँ यहाँ दिखेंगी।' : 'Comments you reply to as channel owner appear here.'
+                          : isHindi ? 'दर्शकों की टिप्पणियाँ यहाँ दिखेंगी।' : 'When viewers comment on your uploads, you can reply here.'}
                     </p>
                   </div>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
                     {visibleComments.map((comment) => {
                       const isReplying = activeReplyBoxId === comment.commentId;
                       const isSubmitting = submittingReplyId === comment.commentId;
+                      const isConfirmingDelete = pendingDeleteCommentId === comment.commentId;
                       const replies = repliesByParent.get(comment.commentId) || [];
-                      const ownerReplied = replies.some(r => r.uid === studioUid) || (comment.uid === studioUid && Boolean(comment.parentCommentId));
+                      const ownerReplied =
+                        replies.some(r => r.uid === studioUid) ||
+                        (comment.uid === studioUid && Boolean(comment.parentCommentId));
 
                       return (
-                        <div
-                          key={comment.commentId}
-                          className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl transition-colors hover:border-slate-300 dark:hover:border-slate-700 space-y-3"
-                        >
-                          {/* Top: User info + Video info */}
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
-                            <div className="flex items-center gap-3 min-w-0">
+                        <div key={comment.commentId} className="px-4 sm:px-5 py-4 space-y-3">
+                          {/* Top Row */}
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                            <div className="flex items-start gap-3 min-w-0">
                               <UserAvatar
                                 uid={comment.uid}
                                 fallbackPhotoURL={comment.photoURL}
                                 fallbackDisplayName={comment.displayName || comment.username}
                                 size="sm"
                               />
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap text-[12px]">
+                                  <span className="font-semibold text-slate-950 dark:text-white truncate">
                                     {comment.displayName || comment.username}
                                   </span>
+                                  <span className="text-slate-400 dark:text-slate-500">@{comment.username}</span>
+                                  <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
+                                  <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                                    {formatTimeAgo(comment.createdAt)}
+                                  </span>
                                   {comment.uid === studioUid && (
-                                    <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-[#065fd4] dark:text-blue-300 text-[10px] font-medium">
-                                      Channel owner
-                                    </span>
+                                    <>
+                                      <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
+                                      <span className="text-blue-600 dark:text-blue-400 font-medium">
+                                        {isHindi ? 'चैनल ओनर' : 'Owner'}
+                                      </span>
+                                    </>
                                   )}
                                   {ownerReplied && (
-                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium">
-                                      <CheckCircle2 className="w-3 h-3" />
-                                      <span>Replied</span>
-                                    </span>
+                                    <>
+                                      <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
+                                      <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                                        <CheckCircle2 className="w-3 h-3" />
+                                        {isHindi ? 'उत्तर दिया' : 'Replied'}
+                                      </span>
+                                    </>
+                                  )}
+                                  {comment.status === 'pending' && (
+                                    <>
+                                      <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
+                                      <span className="text-amber-600 dark:text-amber-400 font-medium">
+                                        {isHindi ? 'समीक्षा में' : 'Held for review'}
+                                      </span>
+                                    </>
                                   )}
                                 </div>
-                                <span className="text-xs text-slate-500 dark:text-slate-400">
-                                  @{comment.username} • {formatTimeAgo(comment.createdAt)}
-                                </span>
-                                {comment.status === 'pending' && (
-                                  <span className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-                                    Held for review
-                                  </span>
-                                )}
+
+                                <p className="text-[13.5px] text-slate-800 dark:text-slate-200 leading-relaxed mt-1 break-words">
+                                  {comment.text}
+                                </p>
                               </div>
                             </div>
 
-                            {/* Video source link */}
-                            <div
+                            {/* Source Video Link */}
+                            <button
+                              type="button"
                               onClick={() => navigate(comment.isShort ? 'shorts' : 'watch', comment.videoId)}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-medium cursor-pointer transition-colors max-w-xs truncate"
-                              title={`Watch "${comment.videoTitle}"`}
+                              className="inline-flex items-center gap-1.5 text-[12px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer max-w-xs truncate shrink-0 self-start sm:ml-4"
+                              title={comment.videoTitle}
                             >
-                              <VideoIcon className="w-3.5 h-3.5 shrink-0 text-slate-500" />
                               <span className="truncate">{comment.videoTitle}</span>
-                            </div>
+                              <ExternalLink className="w-3 h-3 shrink-0 opacity-70" />
+                            </button>
                           </div>
 
-                          {/* Comment text */}
-                          <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed">
-                            {comment.text}
-                          </p>
-
-                          {/* Existing Replies */}
+                          {/* Existing Replies (clean indented hairline list, no nested bordered boxes) */}
                           {replies.length > 0 && (
-                            <div className="ml-2 sm:ml-4 pl-3.5 border-l-2 border-slate-200 dark:border-slate-700 space-y-2.5 pt-1">
+                            <div className="ml-8 sm:ml-11 pt-2 border-t border-slate-100 dark:border-white/[0.06] space-y-2.5">
                               {replies.map((reply) => {
                                 const isOwner = reply.uid === studioUid;
+                                const isConfirmingReplyDelete = pendingDeleteCommentId === reply.commentId;
                                 return (
-                                  <div
-                                    key={reply.commentId}
-                                    className={`p-3 rounded-lg border ${
-                                      isOwner
-                                        ? 'bg-blue-50/50 dark:bg-blue-950/20 border-blue-200/70 dark:border-blue-800/50'
-                                        : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-800'
-                                    }`}
-                                  >
-                                    <div className="flex items-center justify-between gap-2">
-                                      <div className="flex items-center gap-2 min-w-0">
-                                        <UserAvatar
-                                          uid={reply.uid}
-                                          fallbackPhotoURL={reply.photoURL}
-                                          fallbackDisplayName={reply.displayName || reply.username}
-                                          size="xs"
-                                        />
-                                        <span className="text-xs font-medium text-slate-900 dark:text-white truncate">
-                                          {reply.displayName || reply.username}
-                                        </span>
-                                        {isOwner && (
-                                          <span className="px-1.5 py-0.5 rounded bg-[#065fd4] text-white text-[10px] font-medium shrink-0">
-                                            Owner
+                                  <div key={reply.commentId} className="flex items-start justify-between gap-2">
+                                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                      <UserAvatar
+                                        uid={reply.uid}
+                                        fallbackPhotoURL={reply.photoURL}
+                                        fallbackDisplayName={reply.displayName || reply.username}
+                                        size="xs"
+                                      />
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5 flex-wrap text-[11.5px]">
+                                          <span className="font-semibold text-slate-900 dark:text-white truncate">
+                                            {reply.displayName || reply.username}
                                           </span>
-                                        )}
-                                        <span className="text-xs text-slate-400 shrink-0">
-                                          {formatTimeAgo(reply.createdAt)}
-                                        </span>
+                                          {isOwner && (
+                                            <span className="text-blue-600 dark:text-blue-400 font-medium">
+                                              {isHindi ? 'ओनर' : 'Owner'}
+                                            </span>
+                                          )}
+                                          <span className="text-slate-400 dark:text-slate-500 tabular-nums">
+                                            {formatTimeAgo(reply.createdAt)}
+                                          </span>
+                                        </div>
+                                        <p className="text-[12.5px] text-slate-700 dark:text-slate-300 leading-relaxed mt-0.5 break-words">
+                                          {reply.text}
+                                        </p>
                                       </div>
+                                    </div>
 
-                                      {!isAdminInspect && (
+                                    {!isAdminInspect && (
+                                      isConfirmingReplyDelete ? (
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() => setPendingDeleteCommentId(null)}
+                                            className="px-2 py-1 text-[11px] font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                          >
+                                            {isHindi ? 'रद्द करें' : 'Cancel'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteComment(reply.videoId, reply.commentId)}
+                                            className="px-2 py-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-md cursor-pointer"
+                                          >
+                                            {isHindi ? 'हटाएं' : 'Delete'}
+                                          </button>
+                                        </div>
+                                      ) : (
                                         <button
-                                          onClick={() => handleDeleteComment(reply.videoId, reply.commentId)}
+                                          type="button"
+                                          onClick={() => setPendingDeleteCommentId(reply.commentId)}
                                           className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer shrink-0"
-                                          title="Delete reply"
+                                          title={isHindi ? 'उत्तर हटाएं' : 'Delete reply'}
+                                          aria-label={isHindi ? 'उत्तर हटाएं' : 'Delete reply'}
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />
                                         </button>
-                                      )}
-                                    </div>
-                                    <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed mt-1.5 pl-8 break-words">
-                                      {reply.text}
-                                    </p>
+                                      )
+                                    )}
                                   </div>
                                 );
                               })}
                             </div>
                           )}
 
-                          {/* Bottom Actions toolbar */}
+                          {/* Actions Row */}
                           {!isAdminInspect && (
-                            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
-                              <div className="flex items-center gap-2">
+                            <div className="ml-0 sm:ml-11 flex items-center justify-between gap-2 pt-0.5">
+                              <div className="flex items-center gap-3">
                                 {comment.status === 'pending' && (
                                   <button
                                     type="button"
                                     onClick={() => handleApproveComment(comment.videoId, comment.commentId)}
-                                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 cursor-pointer"
+                                    className="h-7.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 text-[12px] font-semibold cursor-pointer transition-colors"
                                   >
-                                    Approve
+                                    {isHindi ? 'अनुमोदित करें' : 'Approve'}
                                   </button>
                                 )}
                                 <button
+                                  type="button"
                                   onClick={() => setActiveReplyBoxId(isReplying ? null : comment.commentId)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition-colors cursor-pointer"
+                                  className="inline-flex items-center gap-1.5 text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
                                 >
-                                  <Reply className="w-3.5 h-3.5 text-[#065fd4]" />
+                                  <Reply className="w-3.5 h-3.5" />
                                   <span>
                                     {isReplying
-                                      ? 'Cancel reply'
+                                      ? isHindi ? 'रद्द करें' : 'Cancel'
                                       : ownerReplied
-                                        ? 'Reply again'
-                                        : 'Reply'}
+                                        ? isHindi ? 'फिर उत्तर दें' : 'Reply again'
+                                        : isHindi ? 'उत्तर दें' : 'Reply'}
                                   </span>
                                 </button>
                               </div>
 
-                              <button
-                                onClick={() => handleDeleteComment(comment.videoId, comment.commentId)}
-                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors cursor-pointer"
-                                title="Delete comment"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                              {isConfirmingDelete ? (
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[11.5px] text-slate-500 dark:text-slate-400">
+                                    {isHindi ? 'हटाएं?' : 'Delete comment?'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingDeleteCommentId(null)}
+                                    className="h-7 px-2.5 text-[11.5px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.06] rounded-md cursor-pointer"
+                                  >
+                                    {isHindi ? 'नहीं' : 'Cancel'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteComment(comment.videoId, comment.commentId)}
+                                    className="h-7 px-2.5 text-[11.5px] font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-md cursor-pointer transition-colors"
+                                  >
+                                    {isHindi ? 'हटाएं' : 'Delete'}
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingDeleteCommentId(comment.commentId)}
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors cursor-pointer"
+                                  title={isHindi ? 'टिप्पणी हटाएं' : 'Delete comment'}
+                                  aria-label={isHindi ? 'टिप्पणी हटाएं' : 'Delete comment'}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           )}
 
-                          {/* Expandable Reply Form Box */}
+                          {/* Inline Reply Composer */}
                           {isReplying && (
-                            <div className="mt-3 pt-3 border-t border-slate-200/70 dark:border-slate-800 space-y-2.5 bg-slate-50 dark:bg-slate-900/40 p-3.5 rounded-lg animate-in slide-in-from-top-2">
-                              <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-                                <CornerDownRight className="w-3.5 h-3.5 text-[#065fd4]" />
-                                <span>Replying as <strong className="font-medium text-slate-900 dark:text-white">{currentUserProfile?.displayName}</strong></span>
-                              </div>
-
+                            <div className="ml-0 sm:ml-11 pt-2.5 space-y-2 animate-in fade-in duration-150">
                               <textarea
                                 value={replyTextMap[comment.commentId] || ''}
                                 onChange={(e) => setReplyTextMap(prev => ({ ...prev, [comment.commentId]: e.target.value }))}
@@ -3606,29 +3226,31 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                                     handleSendReply(comment);
                                   }
                                 }}
-                                placeholder="Write a reply... (Press Enter to send)"
+                                placeholder={
+                                  isHindi
+                                    ? `${currentUserProfile?.displayName || 'क्रिएटर'} के रूप में उत्तर लिखें...`
+                                    : `Reply as ${currentUserProfile?.displayName || 'creator'}... (Enter to send)`
+                                }
                                 rows={2}
-                                className="w-full px-3 py-2 text-xs bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-[#065fd4] text-slate-900 dark:text-white resize-none"
+                                autoFocus
+                                className="w-full px-3 py-2 text-[12.5px] bg-slate-50 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.12] rounded-lg focus:outline-none focus:bg-white dark:focus:bg-[#1a1a1e] focus:border-slate-400 dark:focus:border-white/[0.25] text-slate-900 dark:text-white resize-none"
                               />
-
                               <div className="flex items-center justify-end gap-2">
                                 <button
+                                  type="button"
                                   onClick={() => setActiveReplyBoxId(null)}
-                                  className="px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                                  className="h-8 px-3 text-[12px] font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.06] rounded-lg cursor-pointer"
                                 >
-                                  Cancel
+                                  {isHindi ? 'रद्द करें' : 'Cancel'}
                                 </button>
                                 <button
+                                  type="button"
                                   onClick={() => handleSendReply(comment)}
                                   disabled={isSubmitting || !(replyTextMap[comment.commentId] || '').trim()}
-                                  className="px-3.5 py-1.5 bg-[#065fd4] hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-medium rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors"
+                                  className="h-8 px-3.5 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 disabled:opacity-50 text-white dark:text-slate-950 text-[12px] font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                                 >
-                                  {isSubmitting ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <Send className="w-3.5 h-3.5" />
-                                  )}
-                                  <span>Send reply</span>
+                                  {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                                  <span>{isHindi ? 'उत्तर भेजें' : 'Send reply'}</span>
                                 </button>
                               </div>
                             </div>
@@ -3638,174 +3260,173 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                     })}
                   </div>
                 )}
-
               </div>
             );
           })()}
 
           {/* EARN & MONETIZATION TAB VIEW (Only for Monetized Creators) */}
           {activeTab === 'earn' && isUserMonetized && (
-            <div className="space-y-6 animate-in fade-in duration-300">
+            <div className="space-y-5 animate-in fade-in duration-150">
 
-              {/* Earnings & Wallet Metrics 5-Column Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-                    <span>Paid earnings</span>
-                    <DollarSign className="w-4 h-4 text-emerald-600" />
-                  </div>
-                  <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
-                    ₹{videos.filter(v => v.isPaid).reduce((acc, curr) => acc + (curr.paidEarnings || 0), 0).toFixed(2)}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Lifetime revenue</p>
-                </div>
-
-                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-                    <span>Video unlocks</span>
-                    <Users className="w-4 h-4 text-blue-600" />
-                  </div>
-                  <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
-                    {videos.filter(v => v.isPaid).reduce((acc, curr) => acc + (curr.paidSalesCount || 0), 0)}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Completed purchases</p>
-                </div>
-
-                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-                    <span>Paid videos</span>
-                    <Film className="w-4 h-4 text-purple-600" />
-                  </div>
-                  <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
-                    {videos.filter(v => v.isPaid).length}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Active premium uploads</p>
-                </div>
-
-                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-                    <span>Main wallet</span>
-                    <Wallet className="w-4 h-4 text-amber-600" />
-                  </div>
-                  <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
-                    ₹{(studioProfile?.walletBalance || 0).toFixed(2)}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Available balance</p>
-                </div>
-
-                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 rounded-xl space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-                    <span>Bonus balance</span>
-                    <Gift className="w-4 h-4 text-amber-500" />
-                  </div>
-                  <p className="text-2xl font-semibold text-slate-900 dark:text-white tabular-nums">
-                    ₹{(studioProfile?.bonusBalance || 0).toFixed(2)}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Creator rewards</p>
+              {/* Unified Earnings & Wallet KPI Ledger */}
+              <div className="bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-slate-200/80 dark:divide-white/[0.08]">
+                  {[
+                    {
+                      label: isHindi ? 'पेड कमाई' : 'Paid earnings',
+                      value: `₹${videos.filter(v => v.isPaid).reduce((acc, curr) => acc + (curr.paidEarnings || 0), 0).toFixed(2)}`,
+                      meta: isHindi ? 'कुल आय' : 'Lifetime revenue',
+                    },
+                    {
+                      label: isHindi ? 'वीडियो अनलॉक्स' : 'Video unlocks',
+                      value: videos.filter(v => v.isPaid).reduce((acc, curr) => acc + (curr.paidSalesCount || 0), 0).toLocaleString(),
+                      meta: isHindi ? 'पूर्ण खरीदारी' : 'Completed purchases',
+                    },
+                    {
+                      label: isHindi ? 'पेड वीडियो' : 'Paid videos',
+                      value: videos.filter(v => v.isPaid).length.toLocaleString(),
+                      meta: isHindi ? 'सक्रिय प्रीमियम' : 'Active premium',
+                    },
+                    {
+                      label: isHindi ? 'मुख्य वॉलेट' : 'Main wallet',
+                      value: `₹${(studioProfile?.walletBalance || 0).toFixed(2)}`,
+                      meta: isHindi ? 'उपलब्ध बैलेंस' : 'Available balance',
+                    },
+                    {
+                      label: isHindi ? 'बोनस बैलेंस' : 'Bonus balance',
+                      value: `₹${(studioProfile?.bonusBalance || 0).toFixed(2)}`,
+                      meta: isHindi ? 'क्रिएटर रिवॉर्ड्स' : 'Creator rewards',
+                    },
+                  ].map((item, idx) => (
+                    <div
+                      key={item.label}
+                      className={`p-4 sm:p-5 flex flex-col justify-between gap-2 ${
+                        idx % 2 === 1 ? 'border-l border-slate-200/80 dark:border-white/[0.08] lg:border-l-0' : ''
+                      }`}
+                    >
+                      <span className="text-[12px] font-medium text-slate-500 dark:text-slate-400">
+                        {item.label}
+                      </span>
+                      <p className="text-[22px] leading-none font-semibold tracking-tight text-slate-950 dark:text-white tabular-nums">
+                        {item.value}
+                      </p>
+                      <span className="text-[11.5px] text-slate-400 dark:text-slate-500 truncate">
+                        {item.meta}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
 
               {/* Paid Videos Breakdown Section */}
-              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-                <div className="flex items-center justify-between gap-4 flex-wrap pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden">
+                <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-3 flex-wrap">
                   <div>
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                      {isAdminInspect ? 'Creator paid videos' : 'Paid videos'}
+                    <h3 className="text-[15px] font-semibold text-slate-950 dark:text-white">
+                      {isAdminInspect ? 'Creator paid videos' : isHindi ? 'पेड वीडियो' : 'Paid videos'}
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Earnings breakdown per monetized upload</p>
+                    <p className="text-[12px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {isHindi ? 'प्रत्येक मोनेटाइज़्ड वीडियो की कमाई' : 'Earnings breakdown per monetized upload'}
+                    </p>
                   </div>
 
                   {!isAdminInspect && (
                     <button
+                      type="button"
                       onClick={() => {
                         resetForm();
                         setIsPaid(true);
                         setPublishModalOpen(true);
                       }}
-                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer transition-colors"
+                      className="h-8.5 px-3.5 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 text-[12px] font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
                     >
-                      <Plus className="w-4 h-4" />
-                      <span>Upload paid video</span>
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{isHindi ? 'पेड वीडियो जोड़ें' : 'Upload paid video'}</span>
                     </button>
                   )}
                 </div>
 
                 {videos.filter(v => v.isPaid).length === 0 ? (
-                  <div className="py-10 text-center space-y-3">
-                    <div className="w-11 h-11 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 flex items-center justify-center mx-auto">
+                  <div className="py-12 px-4 text-center space-y-2.5">
+                    <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-500 dark:text-slate-400 flex items-center justify-center mx-auto">
                       <Lock className="w-5 h-5" />
                     </div>
-                    <h4 className="text-sm font-semibold text-slate-900 dark:text-white">No paid videos created yet</h4>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                    <h4 className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
+                      {isHindi ? 'अभी कोई पेड वीडियो नहीं है' : 'No paid videos created yet'}
+                    </h4>
+                    <p className="text-[12px] text-slate-500 dark:text-slate-400 max-w-md mx-auto">
                       {isAdminInspect
                         ? 'This monetized creator has not uploaded any paid videos yet.'
-                        : 'Start charging for premium video content to earn revenue directly from viewers.'}
+                        : isHindi
+                          ? 'प्रीमियम वीडियो से दर्शकों से सीधे कमाई शुरू करें।'
+                          : 'Start charging for premium video content to earn directly from viewers.'}
                     </p>
                     {!isAdminInspect && (
                       <button
+                        type="button"
                         onClick={() => {
                           resetForm();
                           setIsPaid(true);
                           setPublishModalOpen(true);
                         }}
-                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs rounded-lg cursor-pointer"
+                        className="mt-1 h-8.5 px-4 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 font-semibold text-[12px] rounded-lg cursor-pointer transition-colors"
                       >
-                        Create paid video
+                        {isHindi ? 'पेड वीडियो बनाएं' : 'Create paid video'}
                       </button>
                     )}
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
+                    <table className="w-full text-left text-[12.5px] border-collapse">
                       <thead>
-                        <tr className="bg-slate-50/70 dark:bg-slate-900/40 text-xs font-medium text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                          <th className="p-3">Video</th>
-                          <th className="p-3">Price</th>
-                          <th className="p-3">Unlocks</th>
-                          <th className="p-3">Earned</th>
-                          <th className="p-3 text-right">Actions</th>
+                        <tr className="text-[11.5px] font-medium text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/[0.08]">
+                          <th className="pl-4 sm:pl-5 pr-3 py-2.5">{isHindi ? 'वीडियो' : 'Video'}</th>
+                          <th className="px-3 py-2.5 text-right">{isHindi ? 'मूल्य' : 'Price'}</th>
+                          <th className="px-3 py-2.5 text-right">{isHindi ? 'अनलॉक्स' : 'Unlocks'}</th>
+                          <th className="px-3 py-2.5 text-right">{isHindi ? 'कमाई' : 'Earned'}</th>
+                          <th className="pl-3 pr-4 sm:pr-5 py-2.5 text-right">{isHindi ? 'एक्शन' : 'Actions'}</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
                         {videos.filter(v => v.isPaid).map((v) => (
-                          <tr key={v.videoId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                            <td className="p-3">
+                          <tr key={v.videoId} className="hover:bg-slate-50/80 dark:hover:bg-white/[0.03] transition-colors">
+                            <td className="pl-4 sm:pl-5 pr-3 py-3">
                               <div className="flex items-center gap-3">
-                                <div className="w-16 aspect-video rounded-lg overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0">
-                                  <img src={v.thumbnailUrl} alt="" className="w-full h-full object-cover" />
+                                <div className="w-16 aspect-video rounded-md overflow-hidden bg-slate-100 dark:bg-white/[0.05] shrink-0">
+                                  <img src={v.thumbnailUrl} alt={v.title} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                                 </div>
                                 <div className="min-w-0 max-w-xs">
-                                  <p className="text-sm font-medium text-slate-900 dark:text-white truncate">{v.title}</p>
-                                  <p className="text-xs text-slate-500 dark:text-slate-400">{v.category} • {formatTimeAgo(v.createdAt)}</p>
+                                  <p className="text-[13px] font-medium text-slate-900 dark:text-white truncate">{v.title}</p>
+                                  <p className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                    {v.category} · {formatTimeAgo(v.createdAt)}
+                                  </p>
                                 </div>
                               </div>
                             </td>
-                            <td className="p-3">
-                              <span className="font-semibold text-emerald-600 dark:text-emerald-400 text-xs tabular-nums">
-                                ₹{(v.price || 0).toFixed(2)}
-                              </span>
+                            <td className="px-3 py-3 text-right font-medium text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                              ₹{(v.price || 0).toFixed(2)}
                             </td>
-                            <td className="p-3 font-medium text-slate-700 dark:text-slate-300 tabular-nums">
-                              {v.paidSalesCount || 0} unlocks
+                            <td className="px-3 py-3 text-right text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                              {v.paidSalesCount || 0}
                             </td>
-                            <td className="p-3">
-                              <span className="font-semibold text-emerald-600 dark:text-emerald-400 text-sm tabular-nums">
-                                ₹{(v.paidEarnings || 0).toFixed(2)}
-                              </span>
+                            <td className="px-3 py-3 text-right font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+                              ₹{(v.paidEarnings || 0).toFixed(2)}
                             </td>
-                            <td className="p-3 text-right space-x-1.5">
+                            <td className="pl-3 pr-4 sm:pr-5 py-3 text-right whitespace-nowrap space-x-2">
                               <button
+                                type="button"
                                 onClick={() => navigate(v.isShort ? 'shorts' : 'watch', v.videoId)}
-                                className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-medium cursor-pointer"
+                                className="h-7.5 px-2.5 text-[12px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] rounded-md cursor-pointer transition-colors"
                               >
-                                View
+                                {isHindi ? 'देखें' : 'View'}
                               </button>
                               {!isAdminInspect && (
                                 <button
+                                  type="button"
                                   onClick={() => handleEditClick(v)}
-                                  className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-lg text-xs font-medium cursor-pointer"
+                                  className="h-7.5 px-2.5 text-[12px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30 rounded-md cursor-pointer transition-colors"
                                 >
-                                  Edit price
+                                  {isHindi ? 'मूल्य बदलें' : 'Edit price'}
                                 </button>
                               )}
                             </td>
@@ -3818,53 +3439,53 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
               </div>
 
               {/* Recent Unlocks / Purchases Log */}
-              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Recent transactions
+              <div className="bg-white dark:bg-[#141416] border border-slate-200/80 dark:border-white/[0.08] rounded-xl overflow-hidden">
+                <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between">
+                  <h3 className="text-[14px] font-semibold text-slate-950 dark:text-white">
+                    {isHindi ? 'हाल के लेनदेन' : 'Recent transactions'}
                   </h3>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{creatorPurchases.length} total</span>
+                  <span className="text-[12px] text-slate-500 dark:text-slate-400 tabular-nums">
+                    {creatorPurchases.length} {isHindi ? 'कुल' : 'total'}
+                  </span>
                 </div>
 
                 {loadingPurchases ? (
-                  <div className="py-8 flex justify-center items-center gap-2 text-slate-400 text-xs">
-                    <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
-                    <span>Loading transactions...</span>
+                  <div className="py-10 flex justify-center items-center gap-2 text-slate-400 text-[12px]">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>{isHindi ? 'लेनदेन लोड हो रहे हैं...' : 'Loading transactions...'}</span>
                   </div>
                 ) : creatorPurchases.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                    No video purchases yet. Unlocks from viewers will appear here.
+                  <div className="py-10 text-center text-[12.5px] text-slate-500 dark:text-slate-400">
+                    {isHindi ? 'अभी कोई वीडियो खरीदारी नहीं हुई है।' : 'No video purchases yet. Unlocks from viewers will appear here.'}
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
+                    <table className="w-full text-left text-[12.5px] border-collapse">
                       <thead>
-                        <tr className="bg-slate-50/70 dark:bg-slate-900/40 text-xs font-medium text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                          <th className="p-3">Viewer</th>
-                          <th className="p-3">Video</th>
-                          <th className="p-3">Method</th>
-                          <th className="p-3">Amount</th>
-                          <th className="p-3 text-right">Date</th>
+                        <tr className="text-[11.5px] font-medium text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/[0.08]">
+                          <th className="pl-4 sm:pl-5 pr-3 py-2.5">{isHindi ? 'दर्शक' : 'Viewer'}</th>
+                          <th className="px-3 py-2.5">{isHindi ? 'वीडियो' : 'Video'}</th>
+                          <th className="px-3 py-2.5">{isHindi ? 'माध्यम' : 'Method'}</th>
+                          <th className="px-3 py-2.5 text-right">{isHindi ? 'राशि' : 'Amount'}</th>
+                          <th className="pl-3 pr-4 sm:pr-5 py-2.5 text-right">{isHindi ? 'तिथि' : 'Date'}</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      <tbody className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
                         {creatorPurchases.slice(0, 15).map((p) => (
-                          <tr key={p.purchaseId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                            <td className="p-3 font-medium text-slate-900 dark:text-white">
+                          <tr key={p.purchaseId} className="hover:bg-slate-50/80 dark:hover:bg-white/[0.03] transition-colors">
+                            <td className="pl-4 sm:pl-5 pr-3 py-3 font-medium text-slate-900 dark:text-white whitespace-nowrap">
                               @{p.username}
                             </td>
-                            <td className="p-3 text-slate-700 dark:text-slate-300 max-w-xs truncate">
+                            <td className="px-3 py-3 text-slate-700 dark:text-slate-300 max-w-xs truncate">
                               {p.videoTitle}
                             </td>
-                            <td className="p-3">
-                              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-medium">
-                                {p.paidWith === 'bonus' ? 'Bonus Money' : p.paidWith === 'hybrid' ? 'Wallet + Bonus' : 'Wallet Balance'}
-                              </span>
+                            <td className="px-3 py-3 text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                              {p.paidWith === 'bonus' ? 'Bonus' : p.paidWith === 'hybrid' ? 'Wallet + Bonus' : 'Wallet'}
                             </td>
-                            <td className="p-3 font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                            <td className="px-3 py-3 text-right font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
                               +₹{p.amount.toFixed(2)}
                             </td>
-                            <td className="p-3 text-right text-slate-500 dark:text-slate-400 text-xs">
+                            <td className="pl-3 pr-4 sm:pr-5 py-3 text-right text-slate-500 dark:text-slate-400 text-[12px] whitespace-nowrap tabular-nums">
                               {formatTimeAgo(p.createdAt)}
                             </td>
                           </tr>
@@ -5363,13 +4984,7 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
           className="md:hidden fixed bottom-0 left-0 right-0 pb-safe z-40 select-none bg-white/95 dark:bg-[#0f0f0f]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-white/[0.08]"
         >
           <div className="mx-auto flex h-[56px] w-full max-w-xl items-stretch">
-            {[
-              { id: 'dashboard', label: isHindi ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard },
-              { id: 'content', label: isHindi ? 'कंटेंट' : 'Content', icon: Play, badge: videos.length },
-              { id: 'analytics', label: isHindi ? 'एनालिटिक्स' : 'Analytics', icon: BarChart3 },
-              { id: 'comments', label: isHindi ? 'कमेंट्स' : 'Comments', icon: MessageSquare, badge: studioComments.filter(c => !c.parentCommentId).length },
-              ...(isUserMonetized ? [{ id: 'earn', label: isHindi ? 'कमाई' : 'Earn', icon: DollarSign }] : []),
-            ].map((tab) => {
+            {studioTabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
@@ -5377,31 +4992,21 @@ export const CreatorStudio: React.FC<CreatorStudioProps> = ({
                   type="button"
                   key={tab.id}
                   aria-current={isActive ? 'page' : undefined}
-                  onClick={() => {
-                    setActiveTab(tab.id as any);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className={`relative flex-1 min-w-0 h-full px-1 flex flex-col items-center justify-center gap-0.5 transition-colors duration-150 active:scale-[0.95] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative flex-1 min-w-0 h-full px-1 flex flex-col items-center justify-center gap-1 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400 dark:focus-visible:ring-white/30 ${
                     isActive
-                      ? 'text-blue-600 dark:text-white'
-                      : 'text-slate-500 dark:text-[#9ca3af] hover:text-slate-900 dark:hover:text-white'
+                      ? 'text-slate-950 dark:text-white'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {isActive && (
                     <span
                       aria-hidden="true"
-                      className="absolute top-0 left-1/2 -translate-x-1/2 w-5 h-[2.5px] rounded-b-full bg-blue-600 dark:bg-white"
+                      className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[2px] rounded-b-full bg-slate-950 dark:bg-white"
                     />
                   )}
-                  <span className="relative h-6 w-6 flex items-center justify-center">
-                    <Icon className="w-[20px] h-[20px]" strokeWidth={isActive ? 2.35 : 1.85} />
-                    {typeof tab.badge === 'number' && tab.badge > 0 && (
-                      <span className="absolute -top-0.5 -right-2 px-1 bg-blue-600 text-white text-[9px] font-bold rounded-full min-w-[14px] h-[14px] flex items-center justify-center tabular-nums leading-none">
-                        {tab.badge > 99 ? '99+' : tab.badge}
-                      </span>
-                    )}
-                  </span>
-                  <span className={`text-[10.5px] leading-none truncate max-w-full ${isActive ? 'font-bold' : 'font-medium'}`}>
+                  <Icon className="w-[19px] h-[19px]" />
+                  <span className={`text-[10.5px] leading-none truncate max-w-full ${isActive ? 'font-semibold' : 'font-medium'}`}>
                     {tab.label}
                   </span>
                 </button>

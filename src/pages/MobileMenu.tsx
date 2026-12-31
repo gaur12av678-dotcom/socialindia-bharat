@@ -469,8 +469,17 @@ export const MobileMenu: React.FC = () => {
             </div>
           </button>
 
-          {/* Horizontal Quick Action Strip */}
+          {/* Horizontal Quick Action Strip — daily actions first */}
           <div className="flex items-center gap-2 overflow-x-auto scrollbar-none px-4 pb-4">
+            <button
+              type="button"
+              onClick={() => navigate('studio')}
+              className="min-h-[38px] px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all"
+            >
+              <Clapperboard className="w-3.5 h-3.5 stroke-[2]" />
+              <span>{isHindi ? 'क्रिएटर स्टूडियो' : 'Creator Studio'}</span>
+            </button>
+
             <button
               type="button"
               onClick={openSwitchAccount}
@@ -487,15 +496,6 @@ export const MobileMenu: React.FC = () => {
             >
               <Pencil className="w-3.5 h-3.5 stroke-[2]" />
               <span>{isHindi ? 'चैनल संपादित करें' : 'Edit channel'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('studio')}
-              className="min-h-[38px] px-3.5 rounded-lg bg-slate-100 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.12] text-slate-800 dark:text-slate-100 text-[13px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all"
-            >
-              <Clapperboard className="w-3.5 h-3.5 stroke-[2]" />
-              <span>{isHindi ? 'क्रिएटर स्टूडियो' : 'Creator Studio'}</span>
             </button>
           </div>
         </section>
@@ -588,15 +588,15 @@ export const MobileMenu: React.FC = () => {
           </div>
 
           <MenuRow
-            icon={<ThumbsUp className="w-5 h-5 stroke-[1.75]" />}
-            label={isHindi ? 'पसंद किए गए वीडियो' : 'Liked videos'}
-            onClick={() => navigate('liked')}
-            insetDivider
-          />
-          <MenuRow
             icon={<Bookmark className="w-5 h-5 stroke-[1.75]" />}
             label={isHindi ? 'बाद में देखें' : 'Watch later'}
             onClick={() => navigate('saved')}
+            insetDivider
+          />
+          <MenuRow
+            icon={<ThumbsUp className="w-5 h-5 stroke-[1.75]" />}
+            label={isHindi ? 'पसंद किए गए वीडियो' : 'Liked videos'}
+            onClick={() => navigate('liked')}
             insetDivider
           />
           <MenuRow
@@ -612,31 +612,21 @@ export const MobileMenu: React.FC = () => {
           />
         </section>
 
-        {/* 5. CREATOR STUDIO & ADMIN */}
+        {/* 5. SETTINGS, SUPPORT & SIGN OUT (no duplicates of quick actions above) */}
         <section className="py-1 border-b border-slate-200/70 dark:border-white/[0.08]">
-          <MenuRow
-            icon={<Clapperboard className="w-5 h-5 stroke-[1.75] text-blue-600 dark:text-blue-400" />}
-            label={isHindi ? 'सोशल इंडिया स्टूडियो' : 'SocialIndia Studio'}
-            subtitle={isHindi ? 'एनालिटिक्स, वीडियो प्रबंधन और कमाई' : 'Analytics, uploads & earnings'}
-            onClick={() => navigate('studio')}
-            insetDivider={isAdmin}
-          />
           {isAdmin && (
             <MenuRow
               icon={<ShieldCheck className="w-5 h-5 stroke-[1.75] text-rose-600 dark:text-rose-400" />}
               label={isHindi ? 'एडमिन हब' : 'Admin Hub'}
               subtitle={isHindi ? 'प्लेटफ़ॉर्म प्रबंधन और मॉडरेशन' : 'Platform moderation & controls'}
               onClick={() => navigate('admin')}
+              insetDivider
             />
           )}
-        </section>
-
-        {/* 6. SETTINGS & SUPPORT */}
-        <section className="py-1 border-b border-slate-200/70 dark:border-white/[0.08]">
           <MenuRow
             icon={<Settings className="w-5 h-5 stroke-[1.75]" />}
             label={isHindi ? 'चैनल सेटिंग्स' : 'Settings'}
-            subtitle={isHindi ? 'प्रोफ़ाइल, भाषा, सुरक्षा और भुगतान' : 'Account, language, security & payouts'}
+            subtitle={isHindi ? 'प्रोफ़ाइल, थीम, भाषा और सुरक्षा' : 'Profile, theme, language & security'}
             onClick={() => navigate('settings')}
             insetDivider
           />
@@ -650,15 +640,6 @@ export const MobileMenu: React.FC = () => {
             icon={<MessageSquare className="w-5 h-5 stroke-[1.75]" />}
             label={isHindi ? 'फ़ीडबैक भेजें' : 'Send feedback'}
             onClick={() => navigate('feedback')}
-          />
-        </section>
-
-        {/* 7. ACCOUNT ACTIONS */}
-        <section className="py-1 border-b border-slate-200/70 dark:border-white/[0.08]">
-          <MenuRow
-            icon={<RefreshCw className="w-5 h-5 stroke-[1.75]" />}
-            label={isHindi ? 'चैनल / खाता बदलें' : 'Switch account'}
-            onClick={openSwitchAccount}
             insetDivider
           />
           <MenuRow

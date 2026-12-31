@@ -16,7 +16,7 @@ import {
   ensureYouTubeIframeApi,
   shouldPauseMediaInBackground,
 } from '../utils/videoUtils';
-import { PUBLIC_ADS_DISABLED, ADSTERRA_ADS_ENABLED } from '../config/adsConfig';
+import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
 import { useRouter } from '../hooks/useRouter';
 import { useTranslation } from '../i18n';
 import { playbackProgressService } from '../services/playbackProgressService';
@@ -64,12 +64,6 @@ import {
 } from 'lucide-react';
 import { AdCampaign, PlayableVideoAd, User, VideoAdsConfig } from '../types';
 import { videoAdEngine } from '../services/videoAdEngine';
-import {
-  evaluateNativePlayerAdEligibility,
-  confirmNativePlayerAdRendered,
-  releaseFailedNativePlayerAdAttempt,
-} from '../services/nativeAdFrequencyService';
-import { AdsterraNativePlayerOverlay } from './ads/AdsterraNativePlayerOverlay';
 
 interface CustomVideoPlayerProps {
   video: Video;
@@ -437,12 +431,6 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     activeAdRef.current = activePlayerAd;
   }, [activePlayerAd]);
 
-  // Adsterra Native Banner Overlay State (non-interruptive, 1 ad per 3 eligible views)
-  const [showNativeOverlayAd, setShowNativeOverlayAd] = useState(false);
-  const nativeAdDecisionRef = useRef<{ videoId: string; shouldShow: boolean } | null>(null);
-  const nativeAdDismissedRef = useRef<string | null>(null);
-  const pausedForNativeAdRef = useRef(false);
-
   // YouTube Mobile Features State
   const [isScreenLocked, setIsScreenLocked] = useState(false);
   const [showUnlockPill, setShowUnlockPill] = useState(false);
@@ -543,10 +531,6 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     preRollPendingRef.current = false;
     setIsPreRollPending(false);
     setAdElapsedSeconds(0);
-    setShowNativeOverlayAd(false);
-    nativeAdDecisionRef.current = null;
-    nativeAdDismissedRef.current = null;
-    pausedForNativeAdRef.current = false;
     lastMidRollSlotRef.current = 0;
     hasAppliedSeekRef.current = false;
     lastSeekTriggerRef.current = seekTrigger;
@@ -1574,47 +1558,6 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
     activePartSrc,
     attemptDirectPlay,
     startYouTubePlaybackWithFallback,
-  ]);
-
-  // Trigger Adsterra Native Banner overlay once playback actually starts (every 3 eligible views)
-  useEffect(() => {
-    if (!ADSTERRA_ADS_ENABLED || videoAdsConfig?.enabled === false) {
-      setShowNativeOverlayAd(false);
-      return;
-    }
-    if (!isPlaying || !isMediaReady || activePlayerAd || mediaError) {
-      return;
-    }
-    if (nativeAdDismissedRef.current === video.videoId) {
-      return;
-    }
-
-    if (nativeAdDecisionRef.current?.videoId === video.videoId) {
-      if (nativeAdDecisionRef.current.shouldShow) {
-        setShowNativeOverlayAd(true);
-      }
-      return;
-    }
-
-    const decision = evaluateNativePlayerAdEligibility({
-      videoId: video.videoId,
-      isLive: Boolean(video.isLive),
-      viewerUid: viewerProfile?.uid || null,
-      videoAdsConfig,
-    });
-    nativeAdDecisionRef.current = { videoId: video.videoId, shouldShow: decision.shouldShowAd };
-    if (decision.shouldShowAd) {
-      setShowNativeOverlayAd(true);
-    }
-  }, [
-    video.videoId,
-    video.isLive,
-    isPlaying,
-    isMediaReady,
-    activePlayerAd,
-    mediaError,
-    viewerProfile?.uid,
-    videoAdsConfig,
   ]);
 
   const finishActiveAd = React.useCallback(() => {
@@ -2798,52 +2741,6 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
         </div>
       )}
 
-      {/* FULL-FRAME YOUTUBE-STYLE SKIPPABLE ADSTERRA AD (pauses video on render, auto-resumes on skip/end, 1 per 3 views) */}
-      <AdsterraNativePlayerOverlay
-        key={`adsterra-full-ad-${video.videoId}`}
-        isVisible={showNativeOverlayAd && !activePlayerAd && !mediaError}
-        durationSeconds={Math.max(10, videoAdsConfig?.nativeOverlayDurationSeconds || 10)}
-        isHindi={isHindi}
-        onRendered={() => {
-          confirmNativePlayerAdRendered({
-            videoId: video.videoId,
-            viewerUid: viewerProfile?.uid || null,
-          });
-          // Pause underlying video only once the real ad creative has rendered
-          pausedForNativeAdRef.current = true;
-          clearYtAutoplayWatchdog();
-          try {
-            ytPlayerRef.current?.pauseVideo?.();
-          } catch (_) {}
-          if (videoRef.current && !videoRef.current.paused) {
-            videoRef.current.pause();
-          }
-        }}
-        onDismiss={() => {
-          nativeAdDismissedRef.current = video.videoId;
-          setShowNativeOverlayAd(false);
-          if (pausedForNativeAdRef.current) {
-            pausedForNativeAdRef.current = false;
-            if (isMountedRef.current && !isDocumentBackgrounded() && !isUserPausedRef.current && !activeAdRef.current) {
-              if (parsedMedia.type === 'youtube' && ytPlayerRef.current) {
-                startYouTubePlaybackWithFallback(ytPlayerRef.current);
-              } else if (videoRef.current) {
-                attemptDirectPlay();
-              }
-            }
-          }
-        }}
-        onUnavailable={() => {
-          pausedForNativeAdRef.current = false;
-          releaseFailedNativePlayerAdAttempt({
-            videoId: video.videoId,
-            viewerUid: viewerProfile?.uid || null,
-          });
-          nativeAdDismissedRef.current = video.videoId;
-          setShowNativeOverlayAd(false);
-        }}
-      />
-
       {/* YOUTUBE-STYLE CENTER CIRCULAR BUFFER SPINNER */}
       {isBuffering && !mediaError && !activePlayerAd && (
         <div className="absolute inset-0 z-35 flex items-center justify-center pointer-events-none transition-opacity duration-150">
@@ -3622,7 +3519,7 @@ export const CustomVideoPlayer: React.FC<CustomVideoPlayerProps> = ({
                       toggleMute();
                       keepControlsVisible(3600);
                     }}
-                    className="w-9 h-9 rounded-full hover:bg-white/15 active:scale-95 text-white transition-all cursor-pointer shrink-0 flex items-center justify-center"
+                    className="w-9 h-9 rounded-full hover:bg-black/40 active:scale-95 text-white transition-all cursor-pointer shrink-0 flex items-center justify-center"
                     title={isMuted || volume === 0 ? (isHindi ? 'अनम्यूट करें (m)' : 'Unmute (m)') : (isHindi ? 'म्यूट करें (m)' : 'Mute (m)')}
                     aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
                   >

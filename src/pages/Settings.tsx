@@ -132,8 +132,38 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
     | 'language'
   >(getDesiredTab);
 
+  // Detect Desktop Web (>= 1024px) vs Mobile/App (< 1024px) for tailored Settings
+  const [isDesktopView, setIsDesktopView] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return safeMatchMedia('(min-width: 1024px)')?.matches ?? window.innerWidth >= 1024;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = safeMatchMedia('(min-width: 1024px)');
+    if (!mq) return;
+    const update = () => setIsDesktopView(mq.matches);
+    update();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', update);
+      return () => mq.removeEventListener('change', update);
+    }
+    mq.addListener(update);
+    return () => mq.removeListener(update);
+  }, []);
+
+  // Appearance is already in the Web header profile menu; fallback on desktop resize
+  useEffect(() => {
+    if (isDesktopView && activeTab === 'appearance') {
+      setActiveTab('general');
+    }
+  }, [isDesktopView, activeTab]);
+
   // Mobile View State: 'menu' shows settings list, 'content' shows active setting page with Back button
-  const [mobileView, setMobileView] = useState<'menu' | 'content'>('menu');
+  const [mobileView, setMobileView] = useState<'menu' | 'content'>(() => {
+    const tab = getDesiredTab();
+    return tab !== 'general' ? 'content' : 'menu';
+  });
 
   // General Settings Form
   const [username, setUsername] = useState('');
@@ -1073,61 +1103,77 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
     items: SettingsItem[];
   }
 
+  const themeLabel =
+    theme === 'dark'
+      ? (isHindi ? 'डार्क' : 'Dark')
+      : theme === 'light'
+      ? (isHindi ? 'लाइट' : 'Light')
+      : (isHindi ? 'सिस्टम' : 'System');
+
+  const appItemLabel = installedAppInfo.isAndroidApk
+    ? (isHindi ? 'ऐप अपडेट्स' : 'App updates')
+    : isDesktopView
+    ? (isHindi ? 'एंड्रॉयड ऐप डाउनलोड करें' : 'Download Android App')
+    : (isHindi ? 'ऐप इंस्टॉल करें (APK)' : 'Install App (APK)');
+
+  const appItemBadge = installedAppInfo.isAndroidApk
+    ? `v${installedAppInfo.versionName || '2.0'}`
+    : 'APK';
+
+  const accountBaseItems: SettingsItem[] = [
+    { id: 'general', label: isHindi ? 'सामान्य सेटिंग्स' : 'General', icon: Sun },
+    { id: 'profile', label: isHindi ? 'प्रोफ़ाइल संपादित करें' : 'Edit profile', icon: User },
+    ...(isDesktopView ? [] : [{ id: 'appearance', label: isHindi ? 'दिखावट' : 'Appearance', icon: Sun, badge: themeLabel, badgeType: 'blue' as const }]),
+    { id: 'privacy', label: isHindi ? 'गोपनीयता' : 'Privacy', icon: Shield },
+    { id: 'language', label: isHindi ? 'भाषा' : 'Language', icon: Globe, badge: isHindi ? 'हिंदी' : 'English', badgeType: 'blue' },
+  ];
+
+  const earningsItems: SettingsItem[] = [
+    { id: 'monetization', label: isHindi ? 'मोनेटाइजेशन' : 'Monetization', icon: DollarSign, badge: isChannelMonetized ? (isHindi ? 'सक्रिय' : 'Active') : undefined, badgeType: 'amber' },
+    { id: 'wallet', label: isHindi ? 'वॉलेट' : 'Wallet', icon: Wallet, badge: `₹${displayWallet.toFixed(2)}`, badgeType: 'blue' },
+    { id: 'points', label: isHindi ? 'रिवॉर्ड पॉइंट्स' : 'Points', icon: Award, badge: `${points} ${isHindi ? 'पॉइंट्स' : 'pts'}`, badgeType: 'blue' },
+    ...(!isUserAlreadyVerified ? [{
+      id: 'verification',
+      label: isHindi ? 'सत्यापन' : 'Verification',
+      icon: ShieldCheck,
+      badge: userVerificationRequest?.status === 'pending'
+        ? (isHindi ? 'समीक्षाधीन' : 'In Review')
+        : userVerificationRequest?.status === 'rejected'
+        ? (isHindi ? 'अस्वीकृत' : 'Rejected')
+        : (isHindi ? 'आवेदन' : 'Apply'),
+      badgeType: userVerificationRequest?.status === 'pending' ? ('amber' as const) : userVerificationRequest?.status === 'rejected' ? ('rose' as const) : ('blue' as const)
+    }] : []),
+  ];
+
+  // Tailored menu groups: remove items already exposed in Web AppShell or MobileMenu
   const menuGroups: SettingsGroup[] = [
     {
       category: isHindi ? 'खाता' : 'Account',
-      items: [
-        { id: 'general', label: isHindi ? 'सामान्य सेटिंग्स' : 'General', icon: Sun },
-        { id: 'appearance', label: isHindi ? 'दिखावट' : 'Appearance', icon: Sun, mobileOnly: true },
-        { id: 'profile', label: isHindi ? 'प्रोफ़ाइल संपादित करें' : 'Edit profile', icon: User },
-        { id: 'privacy', label: isHindi ? 'गोपनीयता' : 'Privacy', icon: Shield },
-        { id: 'language', label: isHindi ? 'भाषा' : 'Language', icon: Globe, badge: isHindi ? 'हिंदी' : 'English', badgeType: 'blue' },
-      ]
+      items: accountBaseItems,
     },
     {
       category: isHindi ? 'सुरक्षा' : 'Security',
       items: [
         { id: 'password', label: isHindi ? 'पासवर्ड बदलें' : 'Password', icon: Key },
-      ]
+      ],
     },
     {
       category: isHindi ? 'कमाई' : 'Earnings',
-      items: [
-        { id: 'monetization', label: isHindi ? 'मोनेटाइजेशन' : 'Monetization', icon: DollarSign, badge: isChannelMonetized ? (isHindi ? 'सक्रिय' : 'Active') : undefined, badgeType: 'amber' },
-        { id: 'wallet', label: isHindi ? 'वॉलेट' : 'Wallet', icon: Wallet, badge: `₹${displayWallet.toFixed(2)}`, badgeType: 'blue' },
-        { id: 'points', label: isHindi ? 'रिवॉर्ड पॉइंट्स' : 'Points', icon: Award, badge: `${points} ${isHindi ? 'पॉइंट्स' : 'pts'}`, badgeType: 'blue' },
-        // Only show verification tool if the user is NOT yet verified
-        ...(!isUserAlreadyVerified ? [{
-          id: 'verification',
-          label: isHindi ? 'सत्यापन' : 'Verification',
-          icon: ShieldCheck,
-          badge: userVerificationRequest?.status === 'pending'
-            ? (isHindi ? 'समीक्षाधीन' : 'In Review')
-            : userVerificationRequest?.status === 'rejected'
-            ? (isHindi ? 'अस्वीकृत' : 'Rejected')
-            : (isHindi ? 'आवेदन' : 'Apply'),
-          badgeType: userVerificationRequest?.status === 'pending' ? ('amber' as const) : userVerificationRequest?.status === 'rejected' ? ('rose' as const) : ('blue' as const)
-        }] : []),
-      ]
+      items: earningsItems,
     },
     {
-      category: isHindi ? 'ऐप व टूल्स' : 'App & Tools',
+      category: isHindi ? 'ऐप और डेटा' : 'App & Data',
       items: [
-        { id: 'app_download', label: isHindi ? 'ऐप डाउनलोड करें (APK)' : 'Download App (APK)', icon: Smartphone, badge: 'APK', badgeType: 'blue' },
-        { id: 'creator_studio_nav', label: isHindi ? 'क्रिएटर स्टूडियो' : 'Creator Studio', icon: Film, isExternalRoute: true, route: 'studio', badge: isHindi ? 'स्टूडियो' : 'Studio', badgeType: 'blue' },
-        ...(currentUserProfile?.role === 'admin' ? [{ id: 'admin_hub_nav', label: isHindi ? 'एडमिन हब' : 'Admin Hub', icon: ShieldCheck, isExternalRoute: true, route: 'admin', badge: isHindi ? 'एडमिन' : 'Admin', badgeType: 'amber' as const }] : []),
-        { id: 'help_support_nav', label: isHindi ? 'सहायता केंद्र (Help & FAQ)' : 'Help & FAQ', icon: HelpCircle, isExternalRoute: true, route: 'help' },
-        { id: 'feedback_nav', label: isHindi ? 'फ़ीडबैक भेजें' : 'Send Feedback', icon: MessageSquare, isExternalRoute: true, route: 'feedback' },
-      ]
-    },
-    {
-      category: isHindi ? 'डेटा' : 'Data',
-      items: [
+        { id: 'app_download', label: appItemLabel, icon: Smartphone, badge: appItemBadge, badgeType: 'blue' },
         { id: 'my_info', label: isHindi ? 'मेरी जानकारी' : 'My Information', icon: Info },
         { id: 'delete_account', label: isHindi ? 'खाता हटाएं' : 'Delete account', icon: Trash2, isDanger: true },
-      ]
-    }
+      ],
+    },
   ];
+
+  const activeItemLabel =
+    menuGroups.flatMap((g) => g.items).find((i) => i.id === activeTab)?.label ||
+    (isHindi ? 'सेटिंग्स' : 'Settings');
 
   const handleSelectTab = (item: any) => {
     if (typeof item === 'object' && item?.isExternalRoute && item?.route) {
@@ -1140,142 +1186,270 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleMobileBackToMenu = () => {
+    setMobileView('menu');
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
+
   return (
-    <div className="min-h-[calc(100vh-4.5rem)] bg-slate-50/70 dark:bg-[#0b0d10] text-slate-900 dark:text-slate-100 px-3 py-4 sm:px-6 sm:py-6 md:px-8 antialiased transition-colors pb-24 md:pb-12">
+    <div className={
+      isDesktopView
+        ? 'min-h-[calc(100vh-4.5rem)] bg-slate-50/70 dark:bg-[#0b0d10] text-slate-900 dark:text-slate-100 px-6 py-6 md:px-8 antialiased transition-colors pb-12'
+        : 'min-h-screen bg-white dark:bg-[#0f0f0f] text-slate-900 dark:text-slate-100 antialiased transition-colors pb-10'
+    }>
       
       {/* Hidden File Inputs */}
       <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarFileSelect} />
       <input ref={bannerInputRef} type="file" accept="image/*" className="hidden" onChange={handleBannerFileSelect} />
 
-      <div className="max-w-6xl mx-auto flex flex-col lg:flex-row items-start gap-5">
+      <div className={
+        isDesktopView
+          ? 'max-w-6xl mx-auto flex items-start gap-6'
+          : 'w-full max-w-2xl mx-auto'
+      }>
         
         {/* ======================================================== */}
-        {/* LEFT SIDEBAR: SETTINGS NAVIGATION                        */}
+        {/* WEB SETTINGS SIDEBAR (Desktop >= 1024px)                 */}
         {/* ======================================================== */}
-        <aside className={`w-full lg:w-64 xl:w-72 shrink-0 bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 ${
-          mobileView === 'content' ? 'hidden lg:block' : 'block'
-        }`}>
-          
-          {/* Header with Back Arrow and Title */}
-          <div className="flex items-center gap-2.5 pb-3 border-b border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => navigate('home')}
-              className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer shrink-0"
-              title={isHindi ? 'वापस' : 'Back'}
-              aria-label={isHindi ? 'वापस' : 'Back'}
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-              {isHindi ? 'सेटिंग्स' : 'Settings'}
-            </h1>
-          </div>
+        {isDesktopView && (
+          <aside className="w-64 xl:w-72 shrink-0 bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sticky top-20">
+            <div className="flex items-center gap-2.5 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => navigate('home')}
+                className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                title={isHindi ? 'वापस' : 'Back'}
+                aria-label={isHindi ? 'वापस' : 'Back'}
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+                {isHindi ? 'सेटिंग्स' : 'Settings'}
+              </h1>
+            </div>
 
-          {/* Account Summary Strip */}
-          {currentUser && (
-            <button
-              type="button"
-              onClick={() => handleSelectTab('profile')}
-              className="w-full mt-2.5 mb-1 px-2.5 py-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-            >
-              <UserAvatar
-                uid={currentUser.uid}
-                fallbackPhotoURL={photoURL}
-                fallbackDisplayName={displayName || username || 'User'}
-                size="sm"
-                className="w-8 h-8 min-w-[32px] min-h-[32px] shrink-0"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                  {displayName || username || (isHindi ? 'चैनल' : 'Account')}
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  @{username || 'user'}
-                </p>
-              </div>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            </button>
-          )}
-
-          {/* Categorized Menu Groups */}
-          <nav className="mt-2 space-y-4" aria-label={isHindi ? 'सेटिंग्स मेनू' : 'Settings navigation'}>
-            {menuGroups.map((group, gIdx) => (
-              <div key={gIdx} className="space-y-0.5">
-                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-2.5 pb-1">
-                  {group.category}
-                </span>
-
-                <div className="space-y-0.5">
-                  {group.items.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-
-                    return (
-                      <button
-                        type="button"
-                        key={item.id}
-                        onClick={() => handleSelectTab(item)}
-                        className={`w-full min-h-[38px] flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer ${item.mobileOnly ? 'md:hidden' : ''} ${
-                          isActive
-                            ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#065fd4] dark:text-blue-400 font-semibold'
-                            : item.isDanger
-                            ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-medium'
-                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 font-medium'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <Icon className={`w-4 h-4 shrink-0 ${
-                            isActive
-                              ? 'text-[#065fd4] dark:text-blue-400'
-                              : item.isDanger
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-slate-400 dark:text-slate-500'
-                          }`} />
-                          <span className="truncate">{item.label}</span>
-                        </div>
-
-                        {item.badge && (
-                          <span className={`text-[11px] font-medium tabular-nums shrink-0 ml-2 ${
-                            item.badgeType === 'amber'
-                              ? 'text-amber-600 dark:text-amber-400'
-                              : item.badgeType === 'rose'
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : isActive
-                              ? 'text-[#065fd4] dark:text-blue-400'
-                              : 'text-slate-400 dark:text-slate-500'
-                          }`}>
-                            {item.badge}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
+            {currentUser && (
+              <button
+                type="button"
+                onClick={() => handleSelectTab('profile')}
+                className="w-full mt-2.5 mb-1 px-2.5 py-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+              >
+                <UserAvatar
+                  uid={currentUser.uid}
+                  fallbackPhotoURL={photoURL}
+                  fallbackDisplayName={displayName || username || 'User'}
+                  size="sm"
+                  className="w-8 h-8 min-w-[32px] min-h-[32px] shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                    {displayName || username || (isHindi ? 'चैनल' : 'Account')}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    @{username || 'user'}
+                  </p>
                 </div>
-              </div>
-            ))}
-          </nav>
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              </button>
+            )}
 
-        </aside>
+            <nav className="mt-2 space-y-4" aria-label={isHindi ? 'सेटिंग्स मेनू' : 'Settings navigation'}>
+              {menuGroups.map((group, gIdx) => (
+                <div key={gIdx} className="space-y-0.5">
+                  <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-2.5 pb-1">
+                    {group.category}
+                  </span>
+
+                  <div className="space-y-0.5">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeTab === item.id;
+
+                      return (
+                        <button
+                          type="button"
+                          key={item.id}
+                          onClick={() => handleSelectTab(item)}
+                          className={`w-full min-h-[38px] flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer ${
+                            isActive
+                              ? 'bg-blue-50/90 dark:bg-blue-950/40 text-[#065fd4] dark:text-blue-400 font-semibold'
+                              : item.isDanger
+                              ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 font-medium'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 font-medium'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Icon className={`w-4 h-4 shrink-0 ${
+                              isActive
+                                ? 'text-[#065fd4] dark:text-blue-400'
+                                : item.isDanger
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-slate-400 dark:text-slate-500'
+                            }`} />
+                            <span className="truncate">{item.label}</span>
+                          </div>
+
+                          {item.badge && (
+                            <span className={`text-[11px] font-medium tabular-nums shrink-0 ml-2 ${
+                              item.badgeType === 'amber'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : item.badgeType === 'rose'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : isActive
+                                ? 'text-[#065fd4] dark:text-blue-400'
+                                : 'text-slate-400 dark:text-slate-500'
+                            }`}>
+                              {item.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </nav>
+          </aside>
+        )}
 
         {/* ======================================================== */}
-        {/* RIGHT PANEL: ACTIVE TAB CONTENT                          */}
+        {/* MOBILE SETTINGS LIST (Native app style, < 1024px)        */}
         {/* ======================================================== */}
-        <main className={`flex-1 w-full bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-7 min-h-[540px] ${
-          mobileView === 'menu' ? 'hidden lg:block' : 'block'
-        }`}>
-          
-          {/* MOBILE ONLY: Back to Settings button */}
-          <div className="lg:hidden mb-4 pb-3 border-b border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => setMobileView('menu')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#065fd4] dark:text-blue-400 hover:underline cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span>{isHindi ? 'सेटिंग्स पर वापस जाएं' : 'Back to Settings'}</span>
-            </button>
+        {!isDesktopView && mobileView === 'menu' && (
+          <div className="w-full">
+            <header className="sticky top-0 md:top-14 z-20 h-14 px-2 bg-white/95 dark:bg-[#0f0f0f]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-white/[0.08] flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => navigate('profile-menu')}
+                className="w-10 h-10 rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-800 dark:text-slate-100 flex items-center justify-center transition-colors cursor-pointer shrink-0 active:scale-95"
+                title={isHindi ? 'वापस' : 'Back'}
+                aria-label={isHindi ? 'वापस' : 'Back'}
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <h1 className="text-[18px] font-bold tracking-tight text-slate-900 dark:text-white truncate">
+                {isHindi ? 'सेटिंग्स' : 'Settings'}
+              </h1>
+            </header>
+
+            {currentUser && (
+              <button
+                type="button"
+                onClick={() => handleSelectTab('profile')}
+                className="w-full px-4 py-3.5 border-b border-slate-200/70 dark:border-white/[0.08] flex items-center gap-3 text-left active:bg-slate-50 dark:active:bg-white/[0.04] transition-colors cursor-pointer"
+              >
+                <UserAvatar
+                  uid={currentUser.uid}
+                  fallbackPhotoURL={photoURL}
+                  fallbackDisplayName={displayName || username || 'User'}
+                  size="md"
+                  className="w-11 h-11 min-w-[44px] min-h-[44px] shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-semibold text-slate-900 dark:text-white truncate leading-snug">
+                    {displayName || username || (isHindi ? 'चैनल' : 'Account')}
+                  </p>
+                  <p className="text-[12.5px] text-slate-500 dark:text-slate-400 truncate">
+                    @{username || 'user'}
+                  </p>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+            )}
+
+            <nav aria-label={isHindi ? 'मोबाइल सेटिंग्स मेनू' : 'Mobile settings menu'}>
+              {menuGroups.map((group, gIdx) => (
+                <section
+                  key={gIdx}
+                  className="pt-4 pb-1 border-b border-slate-200/70 dark:border-white/[0.08] last:border-b-0"
+                >
+                  <h2 className="px-4 pb-1.5 text-[12px] font-semibold text-slate-500 dark:text-slate-400">
+                    {group.category}
+                  </h2>
+
+                  <div>
+                    {group.items.map((item, idx) => {
+                      const Icon = item.icon;
+                      const isLast = idx === group.items.length - 1;
+                      return (
+                        <button
+                          type="button"
+                          key={item.id}
+                          onClick={() => handleSelectTab(item)}
+                          className="relative w-full min-h-[52px] px-4 py-3 flex items-center justify-between gap-3 text-left active:bg-slate-50 dark:active:bg-white/[0.05] transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <Icon className={`w-[20px] h-[20px] stroke-[1.75] shrink-0 ${
+                              item.isDanger
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-slate-600 dark:text-slate-300'
+                            }`} />
+                            <span className={`text-[15px] truncate ${
+                              item.isDanger
+                                ? 'text-rose-600 dark:text-rose-400 font-medium'
+                                : 'text-slate-900 dark:text-slate-100 font-normal'
+                            }`}>
+                              {item.label}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {item.badge && (
+                              <span className={`text-[13px] tabular-nums ${
+                                item.badgeType === 'amber'
+                                  ? 'text-amber-600 dark:text-amber-400 font-medium'
+                                  : item.badgeType === 'rose'
+                                  ? 'text-rose-600 dark:text-rose-400 font-medium'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}>
+                                {item.badge}
+                              </span>
+                            )}
+                            <ChevronRight className="w-4 h-4 text-slate-400/80 shrink-0" />
+                          </div>
+
+                          {!isLast && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute bottom-0 left-[52px] right-4 h-px bg-slate-200/60 dark:bg-white/[0.06]"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </nav>
           </div>
+        )}
+
+        {/* ======================================================== */}
+        {/* ACTIVE TAB CONTENT (Shared Panels, Platform Frame)       */}
+        {/* ======================================================== */}
+        {(isDesktopView || mobileView === 'content') && (
+          <main className={
+            isDesktopView
+              ? 'flex-1 w-full bg-white dark:bg-[#14161a] border border-slate-200 dark:border-slate-800 rounded-xl p-7 min-h-[540px]'
+              : 'w-full min-h-screen bg-white dark:bg-[#0f0f0f] px-4 pt-0 pb-10'
+          }>
+            
+            {/* MOBILE ONLY: Native sticky detail header */}
+            {!isDesktopView && (
+              <div className="sticky top-0 md:top-14 z-20 -mx-4 px-2 mb-5 h-14 bg-white/95 dark:bg-[#0f0f0f]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-white/[0.08] flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleMobileBackToMenu}
+                  className="w-10 h-10 rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-800 dark:text-slate-100 flex items-center justify-center cursor-pointer shrink-0 active:scale-95 transition-colors"
+                  aria-label={isHindi ? 'सेटिंग्स पर वापस जाएं' : 'Back to Settings'}
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <span className="text-[17px] font-bold tracking-tight text-slate-900 dark:text-white truncate">
+                  {activeItemLabel}
+                </span>
+              </div>
+            )}
 
           {/* ====================================================== */}
           {/* TAB: APPEARANCE                                        */}
@@ -3600,6 +3774,7 @@ export const Settings: React.FC<SettingsProps> = ({ initialTab }) => {
           )}
 
         </main>
+        )}
 
       </div>
 

@@ -5,6 +5,7 @@ import { authService } from './../services/authService';
 import { accountService, SavedAccount } from '../services/accountService';
 import { UserAvatar } from './UserAvatar';
 import { useTranslation } from '../i18n';
+import { safeSessionSet } from '../utils/safeStorage';
 import { 
   Check, 
   Plus, 
@@ -512,11 +513,11 @@ export const SwitchAccountModal: React.FC<SwitchAccountModalProps> = ({ isOpen, 
               {/* Bottom Actions: Add Account & Sign Out */}
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1">
                 <button
+                  type="button"
                   onClick={() => {
-                    setView('add_account');
-                    setNewIdentifier('');
-                    setNewPassword('');
-                    setAddAccountError('');
+                    safeSessionSet('si_skip_account_chooser', '1');
+                    onClose();
+                    navigate('signin');
                   }}
                   className="w-full p-3 rounded-2xl hover:bg-slate-100 dark:hover:bg-slate-800/60 flex items-center gap-3 text-left transition-colors cursor-pointer group text-slate-800 dark:text-slate-200"
                 >

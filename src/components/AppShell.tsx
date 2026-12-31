@@ -6,6 +6,7 @@ import { AuthModal } from './AuthModal';
 import { SocialIndiaLogo } from './SocialIndiaLogo';
 import { ShortsLogo } from './ShortsLogo';
 import { SantaCap, useChristmasActive } from './ChristmasCelebration';
+import { safeSessionSet } from '../utils/safeStorage';
 import { 
   Home, 
   ArrowLeft,
@@ -1054,7 +1055,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                           onClick={() => {
                             setProfileDropdownOpen(false);
                             setProfileDropdownView('main');
-                            openSwitchAccount();
+                            safeSessionSet('si_skip_account_chooser', '1');
+                            navigate('signin');
                           }}
                           className="w-full px-3 py-2 rounded-xl hover:bg-slate-100/80 dark:hover:bg-[#25262c] flex items-center gap-3 transition-colors duration-150 cursor-pointer group text-left"
                         >

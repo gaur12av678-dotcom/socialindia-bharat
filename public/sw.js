@@ -30,7 +30,7 @@ self.addEventListener('install', (event) => {
         uniqueAssets.map(async (assetUrl) => {
           try {
             const response = await fetch(assetUrl, {
-              cache: 'reload',
+              cache: 'default',
               credentials: 'same-origin'
             });
             if (response && response.ok) {

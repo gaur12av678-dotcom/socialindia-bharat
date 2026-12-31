@@ -17,14 +17,17 @@ import {
 } from './utils/seo';
 import { installGlobalMediaLifecycleListeners, stopAllMediaPlayback } from './utils/videoUtils';
 import { isAndroidApkWebView } from './utils/mediaDownloadShare';
+import { authService } from './services/authService';
+import { accountService } from './services/accountService';
 
-// Eager Welcome, SignIn, Home, Downloads, and Chat for 0ms boot & instant auth navigation
-import { WelcomePage } from './pages/Welcome';
-import { SignInPage } from './pages/SignIn';
+// Eager Home for 0ms public boot and fast crawler rendering
 import { Home } from './pages/Home';
-import { Downloads } from './pages/Downloads';
-import { ChatPage } from './pages/Chat';
-import { GetAppPage } from './pages/GetApp';
+
+const WelcomePage = lazyWithRetry(() => import('./pages/Welcome').then(m => ({ default: m.WelcomePage })));
+const SignInPage = lazyWithRetry(() => import('./pages/SignIn').then(m => ({ default: m.SignInPage })));
+const Downloads = lazyWithRetry(() => import('./pages/Downloads').then(m => ({ default: m.Downloads })));
+const ChatPage = lazyWithRetry(() => import('./pages/Chat').then(m => ({ default: m.ChatPage })));
+const GetAppPage = lazyWithRetry(() => import('./pages/GetApp').then(m => ({ default: m.GetAppPage })));
 
 const CHUNK_RELOAD_GUARD_KEY = 'socialindia_chunk_reload_at';
 
@@ -279,10 +282,58 @@ function getStoredActiveUid(): string | null {
 
 function MainAppContent() {
   const { route, navigate } = useRouter();
-  const { currentUser, currentUserProfile, loading: appLoading } = useApp();
+  const { currentUser, currentUserProfile, loading: appLoading, addToast, refreshProfile } = useApp();
 
   useEffect(() => {
     installGlobalMediaLifecycleListeners();
+  }, []);
+
+  // Complete same-tab Google OAuth redirect even if the browser returned to / instead of /signin
+  useEffect(() => {
+    let active = true;
+    authService
+      .checkRedirectResult()
+      .then(async (res) => {
+        if (!active || !res?.userProfile) return;
+        accountService.saveAccount(res.userProfile, undefined, 'google');
+        await accountService.snapshotAuthSession();
+        void refreshProfile();
+        addToast(
+          `Welcome to SocialIndia, ${res.userProfile.displayName || res.userProfile.username}!`,
+          'success'
+        );
+        if (res.isNewUser || needsUserOnboarding(res.userProfile)) {
+          try {
+            sessionStorage.removeItem(POST_LOGIN_ROUTE_KEY);
+          } catch {}
+          navigate('onboarding');
+          return;
+        }
+        try {
+          const raw = sessionStorage.getItem(POST_LOGIN_ROUTE_KEY);
+          if (raw) {
+            sessionStorage.removeItem(POST_LOGIN_ROUTE_KEY);
+            const saved = JSON.parse(raw) as {
+              path?: string;
+              param?: string;
+              searchParams?: Record<string, string>;
+            };
+            if (saved?.path) {
+              navigate(saved.path, saved.param, saved.searchParams);
+              return;
+            }
+          }
+        } catch {}
+        if (route.path === 'signin' || route.path === 'login') {
+          navigate('home');
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+    // Run once on initial boot
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Notify native Android WebView wrapper as soon as the first ready screen (Welcome or authenticated view) is painted
@@ -520,7 +571,11 @@ function MainAppContent() {
     route.path === 'apk' ||
     route.path === 'app'
   ) {
-    return <GetAppPage />;
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <GetAppPage />
+      </Suspense>
+    );
   }
 
   const isNativeAndroidApp = isAndroidApkWebView();
@@ -536,7 +591,11 @@ function MainAppContent() {
         </div>
       );
     }
-    return <WelcomePage />;
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <WelcomePage />
+      </Suspense>
+    );
   }
 
   // Visiting /welcome goes directly to Home (signed-in users and all web visitors)

@@ -17,7 +17,7 @@ import {
 } from '../utils/safeStorage';
 
 // Ultra-fast in-memory and session caches for YouTube-like instant profile & subscriber rendering
-const userProfileMemoryCache = new Map<string, { data: User; timestamp: number }>();
+const userProfileMemoryCache = new Map<string, { data: User; timestamp: number; isFull: boolean }>();
 const usernameToUidMap = new Map<string, string>();
 const USER_CACHE_TTL_MS = 60000; // 60 seconds TTL with stale-while-revalidate
 let usersDirectoryMemoryCache: Record<string, any> | null = null;
@@ -163,10 +163,22 @@ function scheduleDirectoryFlush() {
   }, 400);
 }
 
-function saveToLocalUserCache(user: Partial<User> & { uid: string }, memoryOnly: boolean = false) {
+function saveToLocalUserCache(
+  user: Partial<User> & { uid: string },
+  memoryOnly: boolean = false,
+  explicitIsFull?: boolean,
+  preserveExistingIdentity: boolean = false
+) {
   if (!user || !user.uid) return;
-  const existingMem = userProfileMemoryCache.get(user.uid)?.data;
-  const existing = existingMem || getFromLocalUserCache(user.uid);
+  const existingMemEntry = userProfileMemoryCache.get(user.uid);
+  const existingMem = existingMemEntry?.data;
+  const existing = existingMem || getFromLocalUserCache(user.uid, true);
+  const incomingIsFull = explicitIsFull !== undefined
+    ? explicitIsFull
+    : typeof user.followersCount === 'number';
+  const existingIsFull = Boolean(existingMemEntry?.isFull);
+  const nextIsFull = existingIsFull || incomingIsFull;
+  const lockIdentity = preserveExistingIdentity && existingIsFull && !incomingIsFull;
 
   const nextFollowers = typeof user.followersCount === 'number'
     ? user.followersCount
@@ -180,30 +192,60 @@ function saveToLocalUserCache(user: Partial<User> & { uid: string }, memoryOnly:
 
   if (
     existingMem &&
-    (user.displayName === undefined || user.displayName === existingMem.displayName) &&
-    (user.username === undefined || user.username === existingMem.username) &&
-    (user.photoURL === undefined || user.photoURL === existingMem.photoURL) &&
-    (user.isVerified === undefined || user.isVerified === existingMem.isVerified) &&
+    existingIsFull === nextIsFull &&
+    (user.displayName === undefined || lockIdentity || user.displayName === existingMem.displayName) &&
+    (user.username === undefined || lockIdentity || user.username === existingMem.username) &&
+    (user.photoURL === undefined || lockIdentity || user.photoURL === existingMem.photoURL) &&
+    (user.isVerified === undefined || (!incomingIsFull && existingIsFull) || user.isVerified === existingMem.isVerified) &&
     nextFollowers === (existingMem.followersCount ?? 0) &&
     nextFollowing === (existingMem.followingCount ?? 0) &&
     nextVideos === (existingMem.videosCount ?? 0) &&
-    (user.role === undefined || user.role === existingMem.role) &&
+    (user.role === undefined || (!incomingIsFull && existingIsFull) || user.role === existingMem.role) &&
     (user.onboardingCompleted === undefined || user.onboardingCompleted === existingMem.onboardingCompleted) &&
     (user.lastClientPlatform === undefined || user.lastClientPlatform === existingMem.lastClientPlatform) &&
     (user.hasInstalledApp === undefined || user.hasInstalledApp === existingMem.hasInstalledApp) &&
     (user.apkDownloadedAt === undefined || user.apkDownloadedAt === existingMem.apkDownloadedAt)
   ) {
-    userProfileMemoryCache.set(user.uid, { data: existingMem, timestamp: Date.now() });
+    userProfileMemoryCache.set(user.uid, { data: existingMem, timestamp: Date.now(), isFull: nextIsFull });
     return;
   }
 
-  const merged: User = existing ? {
-    ...existing,
-    ...user,
-    followersCount: nextFollowers,
-    followingCount: nextFollowing,
-    videosCount: nextVideos,
-  } : (user as User);
+  // Never let a partial stub overwrite real profile fields (photoURL, displayName, username, followersCount, isVerified, role, etc.)
+  const merged: User = existing
+    ? incomingIsFull
+      ? {
+          ...existing,
+          ...user,
+          followersCount: nextFollowers,
+          followingCount: nextFollowing,
+          videosCount: nextVideos,
+        }
+      : preserveExistingIdentity
+        ? {
+            ...user,
+            ...existing,
+            displayName: (existingIsFull && existing.displayName) ? existing.displayName : (user.displayName || existing.displayName),
+            username: (existingIsFull && existing.username) ? existing.username : (user.username || existing.username),
+            photoURL: (existingIsFull && typeof existing.photoURL === 'string') ? existing.photoURL : (user.photoURL || existing.photoURL),
+            followersCount: existing.followersCount ?? nextFollowers,
+            followingCount: existing.followingCount ?? nextFollowing,
+            videosCount: existing.videosCount ?? nextVideos,
+            isVerified: existing.isVerified ?? user.isVerified ?? false,
+            role: existing.role || user.role || 'user',
+            isPro: existing.isPro ?? user.isPro ?? false,
+            status: existing.status || user.status || 'active',
+          }
+        : {
+            ...existing,
+            ...user,
+            displayName: user.displayName !== undefined ? user.displayName : existing.displayName,
+            username: user.username !== undefined ? user.username : existing.username,
+            photoURL: user.photoURL !== undefined ? user.photoURL : existing.photoURL,
+            followersCount: existing.followersCount ?? nextFollowers,
+            followingCount: existing.followingCount ?? nextFollowing,
+            videosCount: existing.videosCount ?? nextVideos,
+          }
+    : (user as User);
 
   if (existing?.username && existing.username.trim().toLowerCase() !== merged.username?.trim().toLowerCase()) {
     const oldUsername = existing.username.trim().toLowerCase();
@@ -212,16 +254,17 @@ function saveToLocalUserCache(user: Partial<User> & { uid: string }, memoryOnly:
     safeSessionRemove(`si_un_${oldUsername}`);
   }
 
-  userProfileMemoryCache.set(user.uid, { data: merged, timestamp: Date.now() });
+  userProfileMemoryCache.set(user.uid, { data: merged, timestamp: Date.now(), isFull: nextIsFull });
   if (merged.username) {
     usernameToUidMap.set(merged.username.trim().toLowerCase(), user.uid);
   }
 
-  if (memoryOnly || typeof window === 'undefined') return;
+  // Never persist partial stubs (missing real followersCount) to disk storage or users directory
+  if (memoryOnly || !nextIsFull || typeof window === 'undefined') return;
 
   try {
     const safeForStorage = sanitizeProfileForStorage(merged);
-    const serialized = sealLocalJson(`user_profile_${user.uid}`, safeForStorage);
+    const serialized = sealLocalJson(`user_profile_${user.uid}`, { ...safeForStorage, _siFull: true });
     safeLocalSet(`si_u_${user.uid}`, serialized);
     safeSessionSet(`si_u_${user.uid}`, serialized);
     if (merged.username) {
@@ -236,7 +279,8 @@ function saveToLocalUserCache(user: Partial<User> & { uid: string }, memoryOnly:
       photoURL: merged.photoURL || '',
       followersCount: merged.followersCount || 0,
       country: merged.country || 'Not selected',
-      isVerified: isUserVerified(merged)
+      isVerified: isUserVerified(merged),
+      _siFull: true
     };
     const keys = Object.keys(dir);
     if (keys.length > 250) {
@@ -247,30 +291,40 @@ function saveToLocalUserCache(user: Partial<User> & { uid: string }, memoryOnly:
   } catch (_) {}
 }
 
-function getFromLocalUserCache(uid: string): User | null {
+function getFromLocalUserCache(uid: string, allowPartial: boolean = true): User | null {
   if (!uid) return null;
   const mem = userProfileMemoryCache.get(uid);
-  if (mem) return mem.data;
+  if (mem) {
+    if (allowPartial || mem.isFull) return mem.data;
+  }
   try {
     if (typeof window !== 'undefined') {
       const raw = safeLocalGet(`si_u_${uid}`) || safeSessionGet(`si_u_${uid}`);
       if (raw) {
-        const parsed = unsealLocalJson<User>(`user_profile_${uid}`, raw);
+        const parsed = unsealLocalJson<User & { _siFull?: boolean }>(`user_profile_${uid}`, raw);
         if (parsed && parsed.uid) {
-          userProfileMemoryCache.set(uid, { data: parsed, timestamp: Date.now() });
+          const isFullRecord = Boolean(parsed._siFull && typeof parsed.followersCount === 'number');
+          if (!allowPartial && !isFullRecord) {
+            return null;
+          }
+          userProfileMemoryCache.set(uid, { data: parsed, timestamp: Date.now(), isFull: isFullRecord });
           return parsed;
         }
       }
-      // Check lightweight directory fallback
+      if (!allowPartial) {
+        return null;
+      }
+      // Check lightweight directory fallback (trust followersCount only when _siFull is true)
       const dir = readUsersDirectory();
       if (dir && dir[uid]) {
         const entry = dir[uid];
+        const hasVerifiedFollowers = Boolean(entry._siFull && typeof entry.followersCount === 'number');
         const fallbackUser: User = {
           uid,
           displayName: entry.displayName || 'User',
           username: entry.username || '',
           photoURL: entry.photoURL || '',
-          followersCount: entry.followersCount || 0,
+          followersCount: hasVerifiedFollowers ? entry.followersCount : (undefined as unknown as number),
           email: '',
           followingCount: 0,
           videosCount: 0,
@@ -283,7 +337,7 @@ function getFromLocalUserCache(uid: string): User | null {
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString()
         };
-        userProfileMemoryCache.set(uid, { data: fallbackUser, timestamp: Date.now() });
+        userProfileMemoryCache.set(uid, { data: fallbackUser, timestamp: Date.now(), isFull: hasVerifiedFollowers });
         return fallbackUser;
       }
     }
@@ -291,7 +345,7 @@ function getFromLocalUserCache(uid: string): User | null {
   return null;
 }
 
-function getFromLocalUsernameCache(username: string): User | null {
+function getFromLocalUsernameCache(username: string, allowPartial: boolean = true): User | null {
   if (!username) return null;
   const clean = username.replace(/^@/, '').trim().toLowerCase();
   let uid = usernameToUidMap.get(clean);
@@ -299,15 +353,16 @@ function getFromLocalUsernameCache(username: string): User | null {
     uid = safeLocalGet(`si_un_${clean}`) || safeSessionGet(`si_un_${clean}`) || undefined;
   }
   if (uid) {
-    return getFromLocalUserCache(uid);
+    return getFromLocalUserCache(uid, allowPartial);
   }
+  if (!allowPartial) return null;
   // Search in lightweight directory
   try {
     const dir = readUsersDirectory();
     if (dir) {
       for (const [dirUid, entry] of Object.entries<any>(dir)) {
         if (entry.username && entry.username.trim().toLowerCase() === clean) {
-          return getFromLocalUserCache(dirUid);
+          return getFromLocalUserCache(dirUid, allowPartial);
         }
       }
     }
@@ -321,17 +376,41 @@ const inFlightUsernamePromises = new Map<string, Promise<User | null>>();
 
 export const userService = {
   // Expose cache manually for prefetching from video/comment payloads
-  cacheUserProfile(user: Partial<User> & { uid: string }) {
-    saveToLocalUserCache(user);
+  cacheUserProfile(user: Partial<User> & { uid: string }, options?: { partial?: boolean }) {
+    const isPartial = Boolean(options?.partial);
+    const explicitFull = isPartial ? false : typeof user.followersCount === 'number';
+    saveToLocalUserCache(user, false, explicitFull, isPartial);
   },
 
   // Synchronous 0ms retrieval for instant initial state
   getCachedUserProfile(uid: string): User | null {
-    return getFromLocalUserCache(uid);
+    return getFromLocalUserCache(uid, true);
+  },
+
+  hasFullUserProfile(uid: string): boolean {
+    if (!uid) return false;
+    const mem = userProfileMemoryCache.get(uid);
+    if (mem?.isFull) return true;
+    try {
+      if (typeof window !== 'undefined') {
+        const raw = safeLocalGet(`si_u_${uid}`) || safeSessionGet(`si_u_${uid}`);
+        if (raw) {
+          const parsed = unsealLocalJson<User & { _siFull?: boolean }>(`user_profile_${uid}`, raw);
+          if (parsed && parsed._siFull && typeof parsed.followersCount === 'number') {
+            return true;
+          }
+        }
+        const dir = readUsersDirectory();
+        if (dir && dir[uid] && dir[uid]._siFull && typeof dir[uid].followersCount === 'number') {
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
   },
 
   getCachedUserByUsername(username: string): User | null {
-    return getFromLocalUsernameCache(username);
+    return getFromLocalUsernameCache(username, true);
   },
 
   // Check if a username/handle is already taken
@@ -358,14 +437,14 @@ export const userService = {
     const cached = userProfileMemoryCache.get(uid);
     const now = Date.now();
 
-    // Fast return if valid in memory cache
-    if (!forceFresh && cached && now - cached.timestamp < USER_CACHE_TTL_MS) {
+    // Fast return if valid FULL profile in memory cache
+    if (!forceFresh && cached && cached.isFull && now - cached.timestamp < USER_CACHE_TTL_MS) {
       return cached.data;
     }
 
-    // Fast return from local disk cache if available
+    // Fast return from local disk cache ONLY if it is a verified full profile
     if (!forceFresh) {
-      const local = getFromLocalUserCache(uid);
+      const local = getFromLocalUserCache(uid, false);
       if (local) {
         return local;
       }
@@ -385,13 +464,13 @@ export const userService = {
         if (snap.exists()) {
           const raw = snap.data() as User;
           const freshData = { ...raw, uid: raw.uid || snap.id };
-          saveToLocalUserCache(freshData);
+          saveToLocalUserCache(freshData, false, true);
           return freshData;
         }
-        return getFromLocalUserCache(uid);
+        return getFromLocalUserCache(uid, true);
       } catch (err) {
         handleFirestoreError(err, OperationType.GET, `users/${uid}`);
-        return getFromLocalUserCache(uid);
+        return getFromLocalUserCache(uid, true);
       } finally {
         inFlightUserPromises.delete(uid);
       }
@@ -408,15 +487,14 @@ export const userService = {
     if (!username) return null;
     const rawUsername = username.replace(/^@/, '').trim();
     const cleanUsername = rawUsername.toLowerCase();
-    const cached = getFromLocalUsernameCache(cleanUsername);
+    const cached = getFromLocalUsernameCache(cleanUsername, false);
     const now = Date.now();
 
     if (!forceFresh && cached) {
       const mem = userProfileMemoryCache.get(cached.uid);
-      if (mem && now - mem.timestamp < USER_CACHE_TTL_MS) {
+      if (mem && mem.isFull && now - mem.timestamp < USER_CACHE_TTL_MS) {
         return cached;
       }
-      return cached;
     }
 
     // A forced refresh must not reuse a possibly stale username lookup.
@@ -442,13 +520,13 @@ export const userService = {
         }
         if (!snap.empty) {
           const freshData = snap.docs[0].data() as User;
-          saveToLocalUserCache(freshData);
+          saveToLocalUserCache(freshData, false, true);
           return freshData;
         }
-        return cached || null;
+        return cached || getFromLocalUsernameCache(cleanUsername, true) || null;
       } catch (err) {
         handleFirestoreError(err, OperationType.GET, 'users');
-        return cached;
+        return cached || getFromLocalUsernameCache(cleanUsername, true);
       } finally {
         inFlightUsernamePromises.delete(cleanUsername);
       }

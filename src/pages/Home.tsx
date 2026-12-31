@@ -20,7 +20,6 @@ import { playlistService } from '../services/playlistService';
 import { openShareModal } from '../components/ShareModal';
 import { MediaActionMenu } from '../components/MediaActionMenu';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
-import { FirstVideoEncourageCard } from '../components/FirstVideoEncourageCard';
 import { AdSenseSlot } from '../components/ads/AdSenseSlot';
 import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
 
@@ -1685,13 +1684,6 @@ export const Home: React.FC = () => {
         />
       ) : (
       <div className="px-0 py-3 sm:p-4 md:p-6 space-y-5 sm:space-y-6 max-w-7xl mx-auto">
-        {/* Top-of-feed creator prompt (placed above feed for 0-video users) */}
-        {selectedCategory === 'All' && !loading && (
-          <div className="px-3.5 sm:px-0">
-            <FirstVideoEncourageCard variant="home" />
-          </div>
-        )}
-
         {/* 1. Recommended Videos Section (Row 1) */}
         <div className="space-y-3 sm:space-y-4">
         <div className="flex items-center justify-between px-3.5 sm:px-0">

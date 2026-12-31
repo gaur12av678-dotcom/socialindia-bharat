@@ -1,5 +1,5 @@
 import { signOut, updateCurrentUser, User as FirebaseUser } from 'firebase/auth';
-import { authService } from './authService';
+import { authService, isFirebaseUserVerified } from './authService';
 import { auth, getVaultAuth } from '../firebase';
 import { User } from '../types';
 import { sealLocalJson, unsealLocalJson } from '../utils/messageCrypto';
@@ -95,8 +95,7 @@ class AccountService {
     const targetUser = fbUser ?? auth.currentUser;
     if (!targetUser || !targetUser.uid) return;
 
-    const isRealEmail = Boolean(targetUser.email && !targetUser.email.endsWith('@socialindia.com'));
-    if (isRealEmail && !targetUser.emailVerified) {
+    if (!isFirebaseUserVerified(targetUser)) {
       return;
     }
 
@@ -193,17 +192,14 @@ class AccountService {
       fbUser?.providerData?.some((p) => p.providerId === 'google.com')
     );
 
+    const isRealEmail = Boolean(effectiveEmail && !effectiveEmail.toLowerCase().endsWith('@socialindia.com'));
     const isEffectiveVerified = Boolean(
-      userProfile.emailVerified ||
-      fbUser?.emailVerified ||
-      fbUser !== null ||
-      existing !== undefined ||
+      !isRealEmail ||
       isFirebaseGoogleUser ||
-      !effectiveEmail ||
-      effectiveEmail.endsWith('@socialindia.com')
+      (fbUser ? fbUser.emailVerified : Boolean(userProfile.emailVerified))
     );
 
-    // Unverified real-email accounts that have never completed sign-in must NOT be saved
+    // Unverified real-email accounts must NOT be saved
     if (!isEffectiveVerified) {
       return;
     }
@@ -215,7 +211,9 @@ class AccountService {
       (isFirebaseGoogleUser ? 'google' : undefined) ||
       (existingProvider === 'google' ? 'google' : 'password');
 
-    const safePhoto = sanitizeStoredPhoto(userProfile.photoURL) ?? sanitizeStoredPhoto(existing?.photoURL);
+    const safePhoto = typeof userProfile.photoURL === 'string'
+      ? sanitizeStoredPhoto(userProfile.photoURL)
+      : sanitizeStoredPhoto(existing?.photoURL);
 
     // Never store passwords in localStorage; keep legacy token only until vault snapshot succeeds
     const updatedAccount: SavedAccount = {
@@ -269,14 +267,14 @@ class AccountService {
       const fallbackEmail = fbUser.email || '';
       const existing = this.getSavedAccounts().find((a) => a.uid === fbUser.uid);
       const isGoogle = Boolean(fbUser.providerData?.some((p) => p.providerId === 'google.com'));
-      if (fallbackEmail && !fallbackEmail.endsWith('@socialindia.com') && !fbUser.emailVerified && !isGoogle && !existing) {
+      if (!isFirebaseUserVerified(fbUser, fallbackEmail)) {
         return;
       }
       this.saveAccount(
         {
           uid: fbUser.uid,
           email: fallbackEmail || existing?.email || '',
-          emailVerified: fbUser.emailVerified || isGoogle || fallbackEmail.endsWith('@socialindia.com') || Boolean(existing),
+          emailVerified: isFirebaseUserVerified(fbUser, fallbackEmail),
           username: existing?.username || (fallbackEmail ? fallbackEmail.split('@')[0] : 'user'),
           displayName: fbUser.displayName || existing?.displayName || 'User',
           photoURL: fbUser.photoURL || existing?.photoURL,
@@ -301,8 +299,9 @@ class AccountService {
       {
         ...userProfile,
         emailVerified: Boolean(
-          userProfile.emailVerified ||
-          (fbUser?.uid === userProfile.uid && (fbUser.emailVerified || isFirebaseGoogleUser))
+          fbUser?.uid === userProfile.uid
+            ? isFirebaseUserVerified(fbUser, userProfile.email)
+            : userProfile.emailVerified
         )
       },
       undefined,
@@ -337,6 +336,15 @@ class AccountService {
         const vaultUser = vaultAuth.currentUser;
 
         if (vaultUser && vaultUser.uid === targetAccount.uid) {
+          if (!isFirebaseUserVerified(vaultUser, targetAccount.email)) {
+            await this.clearVaultSession(targetAccount.uid);
+            this.removeAccount(targetAccount.uid);
+            return {
+              success: false,
+              requiresPassword: true,
+              error: 'Your account is not verified yet. Please verify your email before signing in.',
+            };
+          }
           await updateCurrentUser(auth, vaultUser);
 
           let sessionValid = true;

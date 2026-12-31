@@ -9,4 +9,4 @@ export const PUBLIC_ADS_DISABLED = true;
  * - Watch sidebar 300x250 iframe banner (ExternalBannerAd)
  * - Non-interruptive video player Native Banner overlay (AdsterraNativePlayerOverlay)
  */
-export const ADSTERRA_ADS_ENABLED = true;
+export const ADSTERRA_ADS_ENABLED = false;

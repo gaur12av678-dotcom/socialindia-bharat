@@ -24,13 +24,13 @@ import { Video, Comment, User, AdCampaign, Playlist, VideoAdsConfig } from '../t
 import { SponsoredAdCard } from '../components/ads/SponsoredAdCard';
 import { AdSenseSlot } from '../components/ads/AdSenseSlot';
 import { FollowSnowman } from '../components/ChristmasCelebration';
-import { ExternalBannerAd } from '../components/ads/ExternalBannerAd';
-import { PUBLIC_ADS_DISABLED, ADSTERRA_ADS_ENABLED } from '../config/adsConfig';
+import { PUBLIC_ADS_DISABLED } from '../config/adsConfig';
 import { CustomVideoPlayer } from '../components/CustomVideoPlayer';
 import { SaveToPlaylistModal } from '../components/SaveToPlaylistModal';
 import { MediaActionMenu } from '../components/MediaActionMenu';
 import { UserAvatar } from '../components/UserAvatar';
 import { VideoCommentsPanel } from '../components/VideoCommentsPanel';
+import { VideoDescription, parseChaptersFromDescription } from '../components/VideoDescription';
 import { parseVideoUrl, formatViews, formatTimeAgo, formatDuration, formatSubscribers, getInitials, prewarmVideoPlayback, stopAllMediaPlayback, areMediaUrlsEquivalent } from '../utils/videoUtils';
 import { liveBroadcastService } from '../services/liveBroadcastService';
 import { isUserVerified } from '../utils/userUtils';
@@ -78,6 +78,14 @@ import {
   WifiOff
 } from 'lucide-react';
 
+function formatCompactCount(count: number): string {
+  const n = Math.max(0, Number(count) || 0);
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1).replace(/\.0$/, '')}B`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  return n.toLocaleString();
+}
+
 export const Watch: React.FC = () => {
   const { route, navigate } = useRouter();
   const { currentUser, currentUserProfile, addToast, refreshProfile } = useApp();
@@ -93,6 +101,12 @@ export const Watch: React.FC = () => {
   const [creator, setCreator] = useState<User | null>(() => {
     if (cachedInitialVid?.creatorId) {
       return userService.getCachedUserProfile(cachedInitialVid.creatorId);
+    }
+    return null;
+  });
+  const [creatorFollowersReadyUid, setCreatorFollowersReadyUid] = useState<string | null>(() => {
+    if (cachedInitialVid?.creatorId && userService.hasFullUserProfile(cachedInitialVid.creatorId)) {
+      return cachedInitialVid.creatorId;
     }
     return null;
   });
@@ -890,6 +904,7 @@ export const Watch: React.FC = () => {
   // Mobile YouTube-style comments bottom sheet state (docked directly below player)
   const playerSlotRef = useRef<HTMLDivElement | null>(null);
   const [mobileCommentsSheetOpen, setMobileCommentsSheetOpen] = useState(false);
+  const [mobileDescSheetOpen, setMobileDescSheetOpen] = useState(false);
   const [mobileCommentsTopPx, setMobileCommentsTopPx] = useState(240);
 
   const measurePlayerBottomPx = () => {
@@ -902,12 +917,19 @@ export const Watch: React.FC = () => {
   };
 
   const openMobileCommentsSheet = () => {
+    setMobileDescSheetOpen(false);
     setMobileCommentsTopPx(measurePlayerBottomPx());
     setMobileCommentsSheetOpen(true);
   };
 
+  const openMobileDescSheet = () => {
+    setMobileCommentsSheetOpen(false);
+    setMobileCommentsTopPx(measurePlayerBottomPx());
+    setMobileDescSheetOpen(true);
+  };
+
   useEffect(() => {
-    if (!mobileCommentsSheetOpen || typeof window === 'undefined') return;
+    if ((!mobileCommentsSheetOpen && !mobileDescSheetOpen) || typeof window === 'undefined') return;
     const syncTop = () => setMobileCommentsTopPx(measurePlayerBottomPx());
     syncTop();
     window.addEventListener('resize', syncTop);
@@ -916,7 +938,7 @@ export const Watch: React.FC = () => {
       window.removeEventListener('resize', syncTop);
       window.removeEventListener('scroll', syncTop);
     };
-  }, [mobileCommentsSheetOpen]);
+  }, [mobileCommentsSheetOpen, mobileDescSheetOpen]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1256,6 +1278,7 @@ export const Watch: React.FC = () => {
       setSidebarDisplayCount(getInitialSidebarCount());
       hasUserScrolledSidebarRef.current = false;
       setMobileCommentsSheetOpen(false);
+      setMobileDescSheetOpen(false);
       setIsDescriptionExpanded(false);
       const initialCachedComments = cached?.commentsMode === 'disabled'
         ? []
@@ -1269,17 +1292,29 @@ export const Watch: React.FC = () => {
 
       const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
       const isAndroidWebView = isAndroidApkWebView();
+      let prefetchedCreatorId: string | null = null;
       if (cached && !isOfflineNow) {
         setVideo(cached);
         setLoading(false);
         if (cached.creatorId) {
           const cr = userService.getCachedUserProfile(cached.creatorId);
           if (cr) setCreator(cr);
+          setCreatorFollowersReadyUid(userService.hasFullUserProfile(cached.creatorId) ? cached.creatorId : null);
+          // Fire creator profile fetch IMMEDIATELY in parallel (do NOT wait behind video/IndexedDB fetches)
+          prefetchedCreatorId = cached.creatorId;
+          userService.getUserProfile(cached.creatorId, true).then(crProfile => {
+            if (!isMounted || !crProfile) return;
+            setCreator(crProfile);
+            setCreatorFollowersReadyUid(cached.creatorId);
+          }).catch(console.error);
+        } else {
+          setCreatorFollowersReadyUid(null);
         }
       } else {
         // When offline, resolve IndexedDB blob before mounting player so remote URL never stalls first
         setVideo(null);
         setCreator(null);
+        setCreatorFollowersReadyUid(null);
         setLoading(true);
       }
 
@@ -1562,22 +1597,25 @@ export const Watch: React.FC = () => {
           }
         }
 
-        userService.getUserProfile(mergedVideo.creatorId, false).then(crProfile => {
-          if (isMounted && crProfile) {
-            setCreator(crProfile);
-            
-            // NEW: Lazy migration - Sync video metadata if it's outdated
-            if (mergedVideo.creatorPhotoURL !== crProfile.photoURL || 
-                mergedVideo.creatorDisplayName !== crProfile.displayName || 
-                mergedVideo.creatorUsername !== crProfile.username) {
-              videoService.editVideo(mergedVideo.videoId, {
-                creatorPhotoURL: crProfile.photoURL,
-                creatorDisplayName: crProfile.displayName,
-                creatorUsername: crProfile.username
-              }).catch(console.error);
+        if (mergedVideo.creatorId && mergedVideo.creatorId !== prefetchedCreatorId) {
+          userService.getUserProfile(mergedVideo.creatorId, true).then(crProfile => {
+            if (isMounted && crProfile) {
+              setCreator(crProfile);
+              setCreatorFollowersReadyUid(mergedVideo.creatorId);
+              
+              // NEW: Lazy migration - Sync video metadata if it's outdated
+              if (mergedVideo.creatorPhotoURL !== crProfile.photoURL || 
+                  mergedVideo.creatorDisplayName !== crProfile.displayName || 
+                  mergedVideo.creatorUsername !== crProfile.username) {
+                videoService.editVideo(mergedVideo.videoId, {
+                  creatorPhotoURL: crProfile.photoURL,
+                  creatorDisplayName: crProfile.displayName,
+                  creatorUsername: crProfile.username
+                }).catch(console.error);
+              }
             }
-          }
-        }).catch(console.error);
+          }).catch(console.error);
+        }
 
         // Check offline downloaded status
         downloadService.isDownloaded(videoId).then(isD => {
@@ -2770,16 +2808,16 @@ export const Watch: React.FC = () => {
                   {isHindi ? 'लाइव' : 'LIVE'}
                 </span>
               )}
-              <h1 className="text-[18px] sm:text-lg md:text-xl font-bold md:font-extrabold text-[#0f0f0f] dark:text-[#F8FAFC] leading-[1.3] md:leading-snug flex-1 min-w-0 break-words">
+              <h1 className="text-[18px] sm:text-lg md:text-[20px] font-bold md:leading-[1.35] md:tracking-tight text-[#0f0f0f] dark:text-[#F8FAFC] md:dark:text-[#f1f1f1] leading-[1.3] flex-1 min-w-0 break-words">
                 <RichText text={video.title} onTimestampClick={handleTimestampSeek} />
               </h1>
             </div>
 
-            {/* Mobile YouTube-style 1-line metadata summary + ...more trigger */}
+            {/* Mobile YouTube-style 1-line metadata summary + ...more sheet trigger */}
             <button
               type="button"
-              onClick={() => setIsDescriptionExpanded(prev => !prev)}
-              aria-expanded={isDescriptionExpanded}
+              onClick={openMobileDescSheet}
+              aria-expanded={mobileDescSheetOpen}
               className="md:hidden w-full text-left flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12.5px] leading-[1.35] text-[#606060] dark:text-[#aaaaaa] font-normal cursor-pointer active:opacity-80"
             >
               {video.isLive ? (
@@ -2802,44 +2840,62 @@ export const Watch: React.FC = () => {
                 </>
               )}
               <span className="ml-0.5 font-semibold text-[#0f0f0f] dark:text-[#f1f1f1]">
-                {isDescriptionExpanded
-                  ? (isHindi ? 'कम दिखाएं' : 'less')
-                  : (isHindi ? '...और' : '...more')}
+                {isHindi ? '...और' : '...more'}
               </span>
             </button>
           </div>
 
-          <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-3 md:gap-4 pt-0.5 pb-1 md:py-2 md:border-y md:border-slate-200 md:dark:border-[#334155] min-w-0 w-full">
+          <div className="flex flex-col md:flex-row md:flex-wrap md:items-center md:justify-between gap-3 md:gap-4 pt-0.5 pb-1 md:py-0 min-w-0 w-full">
             {/* Creator Channel Row (Order 2 on mobile below action pills, Order 1 on desktop left) */}
-            <div className="order-2 md:order-1 flex items-center justify-between gap-3 min-w-0 w-full md:w-auto">
-              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="order-2 md:order-1 flex items-center justify-between md:justify-start gap-3 min-w-0 w-full md:w-auto">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 md:flex-none">
                 <UserAvatar 
                   uid={video.creatorId}
                   fallbackPhotoURL={video.creatorPhotoURL}
                   fallbackDisplayName={video.creatorDisplayName}
                   size="md"
                   onClick={() => navigate('creator', video.creatorUsername)}
-                  className="w-9 h-9 sm:w-11 sm:h-11 rounded-full shadow-xs cursor-pointer hover:scale-105 transition-transform shrink-0"
+                  className="w-9 h-9 sm:w-11 sm:h-11 md:w-10 md:h-10 rounded-full shadow-xs md:shadow-none cursor-pointer hover:scale-105 md:hover:scale-100 transition-transform shrink-0"
                 />
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 md:flex-none md:max-w-[260px]">
                   <h4 
                     onClick={() => navigate('creator', video.creatorUsername)}
-                    className="text-[14px] sm:text-sm font-bold sm:font-black text-[#0f0f0f] dark:text-[#F8FAFC] hover:underline cursor-pointer truncate flex items-center gap-1.5"
+                    className="text-[14px] sm:text-sm md:text-[16px] font-bold sm:font-black md:font-semibold text-[#0f0f0f] dark:text-[#F8FAFC] md:dark:text-[#f1f1f1] hover:underline cursor-pointer truncate flex items-center gap-1.5 md:leading-[1.3]"
                   >
                     <span className="truncate">{video.creatorDisplayName || video.creatorUsername || "Creator"}</span>
                     {(isUserVerified(creator) || isUserVerified(userService.getCachedUserProfile(video.creatorId))) && (
-                      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white shadow-sm" title="Verified Creator" aria-label="Verified Creator">
+                      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-blue-600 md:bg-[#606060] md:dark:bg-[#aaaaaa] text-white md:dark:text-[#0f0f0f] shadow-sm md:shadow-none" title="Verified Creator" aria-label="Verified Creator">
                         <svg className="h-2.5 w-2.5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                           <path d="m5 12.5 4.2 4.2L19 7" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
                       </span>
                     )}
                   </h4>
-                  <p className="hidden sm:block text-[11px] font-semibold text-blue-600 dark:text-blue-400 leading-tight mt-0.5 truncate">
+                  <p className="hidden sm:block md:hidden text-[11px] font-semibold text-blue-600 dark:text-blue-400 leading-tight mt-0.5 truncate">
                     @{video.creatorUsername || 'creator'}
                   </p>
-                  <p className="text-[11.5px] sm:text-[10px] text-[#606060] dark:text-[#94A3B8] font-medium leading-tight mt-0.5 tabular-nums">
-                    {creator ? (isHindi ? `${formatSubscribers(creator.followersCount).replace(/followers?|subscribers?/i, '').trim()} फ़ॉलोअर्स` : formatSubscribers(creator.followersCount)) : (isHindi ? '0 फ़ॉलोअर्स' : '0 followers')}
+                  <p className="text-[11.5px] sm:text-[10px] md:text-[12px] text-[#606060] dark:text-[#94A3B8] md:dark:text-[#aaaaaa] font-medium md:font-normal leading-tight mt-0.5 md:mt-0 tabular-nums min-h-[15px]">
+                    {(() => {
+                      const hasRealFollowers = Boolean(
+                        video.creatorId && (
+                          creatorFollowersReadyUid === video.creatorId ||
+                          userService.hasFullUserProfile(video.creatorId) ||
+                          (creator && creator.uid === video.creatorId && typeof creator.followersCount === 'number' && creator.followersCount > 0)
+                        )
+                      );
+                      if (!hasRealFollowers) {
+                        return (
+                          <span
+                            aria-hidden="true"
+                            className="inline-block h-3 w-16 rounded bg-black/[0.08] dark:bg-white/[0.12] animate-pulse align-middle"
+                          />
+                        );
+                      }
+                      const count = typeof creator?.followersCount === 'number' ? creator.followersCount : 0;
+                      return isHindi
+                        ? `${formatSubscribers(count).replace(/followers?|subscribers?/i, '').trim()} फ़ॉलोअर्स`
+                        : formatSubscribers(count);
+                    })()}
                   </p>
                 </div>
               </div>
@@ -2848,63 +2904,87 @@ export const Watch: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate('studio')}
-                  className="ml-auto md:ml-3 shrink-0 px-4 py-2 text-xs font-bold rounded-full bg-[#f2f2f2] hover:bg-[#e5e5e5] dark:bg-[#1E293B] dark:hover:bg-slate-800 text-[#0f0f0f] dark:text-[#F8FAFC] border border-slate-200 dark:border-slate-700 transition-all cursor-pointer shadow-xs active:scale-95"
+                  className="ml-auto md:ml-3 shrink-0 px-4 py-2 md:h-9 md:py-0 text-xs md:text-[14px] font-bold md:font-medium rounded-full bg-[#f2f2f2] hover:bg-[#e5e5e5] dark:bg-[#1E293B] md:dark:bg-[#272727] dark:hover:bg-slate-800 md:dark:hover:bg-[#3f3f3f] text-[#0f0f0f] dark:text-[#F8FAFC] md:dark:text-[#f1f1f1] border border-slate-200 dark:border-slate-700 md:border-0 transition-all cursor-pointer shadow-xs md:shadow-none active:scale-95"
                   title={t('nav_studio', 'Creator Studio')}
                 >
                   {t('nav_studio', 'Creator Studio')}
                 </button>
               ) : (
                 <div className="ml-auto md:ml-3 flex items-center gap-1.5 shrink-0">
+                  {/* Mobile Follow Button (untouched) */}
                   <button
                     type="button"
                     onClick={handleSubscribeToggle}
                     disabled={isSubscribing}
-                    className={`shrink-0 px-4 sm:px-5 py-2 text-xs font-extrabold rounded-full border transition-all cursor-pointer shadow-xs active:scale-95 disabled:opacity-60 ${
+                    className={`md:hidden shrink-0 px-4 sm:px-5 py-2 text-xs font-extrabold rounded-full border transition-all cursor-pointer shadow-xs active:scale-95 disabled:opacity-60 ${
                       subscribed ? 'si-btn-following' : 'si-btn-follow'
                     }`}
                     title={subscribed ? 'Following' : 'Follow'}
                   >
                     {subscribed ? t('action_subscribed', 'Following') : t('action_subscribe', 'Follow')}
                   </button>
-                  <FollowSnowman className="w-7 h-8 -mt-1" />
+                  {/* Desktop YouTube-style monochrome Follow / Following Pill */}
+                  <button
+                    type="button"
+                    onClick={handleSubscribeToggle}
+                    disabled={isSubscribing}
+                    className={`hidden md:inline-flex shrink-0 h-9 px-4 items-center justify-center text-[14px] font-medium rounded-full transition-colors cursor-pointer active:scale-[0.98] disabled:opacity-60 whitespace-nowrap ${
+                      subscribed
+                        ? 'bg-[#f2f2f2] hover:bg-[#e5e5e5] text-[#0f0f0f] dark:bg-[#272727] dark:hover:bg-[#3f3f3f] dark:text-[#f1f1f1]'
+                        : 'bg-[#0f0f0f] hover:bg-[#272727] text-white dark:bg-[#f1f1f1] dark:hover:bg-[#d9d9d9] dark:text-[#0f0f0f]'
+                    }`}
+                    title={subscribed ? 'Following' : 'Follow'}
+                  >
+                    {subscribed ? t('action_subscribed', 'Following') : t('action_subscribe', 'Follow')}
+                  </button>
+                  <FollowSnowman className="w-7 h-8 -mt-1 md:hidden" />
                 </div>
               )}
             </div>
 
             {/* Video Social controls (Order 1 on mobile directly under metadata, Order 2 on desktop right) */}
-            <div className="order-1 md:order-2 relative w-full xl:w-auto max-w-full min-w-0">
-              <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 pb-0.5 w-full max-w-full min-w-0 overflow-x-auto sm:overflow-visible [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+            <div className="order-1 md:order-2 relative w-full md:w-auto max-w-full min-w-0">
+              <div className="flex flex-nowrap sm:flex-wrap md:flex-nowrap items-center gap-2 pb-0.5 md:pb-0 w-full max-w-full min-w-0 overflow-x-auto sm:overflow-visible [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
                 {/* Like Pill */}
-                <div className="h-9 bg-[#f2f2f2] hover:bg-[#e5e5e5] dark:bg-[#272727] dark:hover:bg-[#3f3f3f] rounded-full flex items-center text-xs font-semibold sm:font-bold text-[#0f0f0f] dark:text-[#f1f1f1] transition-colors shrink-0">
+                <div className="h-9 bg-[#f2f2f2] hover:bg-[#e5e5e5] dark:bg-[#272727] dark:hover:bg-[#3f3f3f] rounded-full flex items-center text-xs md:text-[14px] font-semibold sm:font-bold md:font-medium text-[#0f0f0f] dark:text-[#f1f1f1] transition-colors shrink-0">
                   <button
                     onClick={handleLikeToggle}
-                    className="h-full flex items-center gap-1.5 px-3.5 sm:px-4 rounded-full cursor-pointer transition-colors"
+                    className="h-full flex items-center gap-1.5 md:gap-2 px-3.5 sm:px-4 rounded-full cursor-pointer transition-colors"
                     title={t('action_like', 'Like')}
+                    aria-label={t('action_like', 'Like')}
                   >
-                    <ThumbsUp className={`w-4 h-4 ${liked ? 'fill-[#2563eb] text-[#2563eb]' : ''}`} />
+                    <ThumbsUp className={`w-4 h-4 md:w-[18px] md:h-[18px] ${liked ? 'fill-[#2563eb] text-[#2563eb]' : ''}`} />
                     {(video.likesCount || 0) > 0 ? (
-                      <span className="tabular-nums">{(video.likesCount || 0).toLocaleString()}</span>
+                      <>
+                        <span className="md:hidden tabular-nums">{(video.likesCount || 0).toLocaleString()}</span>
+                        <span className="hidden md:inline tabular-nums">{formatCompactCount(video.likesCount || 0)}</span>
+                      </>
                     ) : (
                       <span>{t('action_like', 'Like')}</span>
                     )}
                   </button>
                 </div>
 
-                {/* Share Pill */}
+                {/* Share (Pill on Mobile, Circular Icon on Web) */}
                 <button
                   onClick={handleShare}
-                  className="h-9 bg-[#f2f2f2] hover:bg-[#e5e5e5] dark:bg-[#272727] dark:hover:bg-[#3f3f3f] rounded-full px-3.5 sm:px-4 flex items-center gap-1.5 text-xs font-semibold sm:font-bold text-[#0f0f0f] dark:text-[#f1f1f1] transition-colors cursor-pointer shrink-0"
+                  className="h-9 md:w-9 md:h-9 md:px-0 md:justify-center bg-[#f2f2f2] hover:bg-[#e5e5e5] dark:bg-[#272727] dark:hover:bg-[#3f3f3f] rounded-full px-3.5 sm:px-4 flex items-center gap-1.5 text-xs font-semibold sm:font-bold text-[#0f0f0f] dark:text-[#f1f1f1] transition-colors cursor-pointer shrink-0"
                   title={t('action_share', 'Share')}
+                  aria-label={t('action_share', 'Share')}
                 >
-                  <Share2 className="w-4 h-4" />
-                  <span>{t('action_share', 'Share')}</span>
+                  <Share2 className="w-4 h-4 md:w-[18px] md:h-[18px]" />
+                  <span className="md:hidden">{t('action_share', 'Share')}</span>
                 </button>
 
-                {/* Download Pill */}
+                {/* Download (Pill on Mobile, Circular Icon on Web; shows % while downloading) */}
                 <button
                   onClick={handleDownloadToggle}
                   disabled={downloadProgress !== null}
-                  className={`h-9 rounded-full px-3.5 sm:px-4 flex items-center gap-1.5 text-xs font-semibold sm:font-bold transition-colors cursor-pointer shrink-0 ${
+                  className={`h-9 rounded-full flex items-center gap-1.5 text-xs font-semibold sm:font-bold transition-colors cursor-pointer shrink-0 ${
+                    downloadProgress !== null
+                      ? 'px-3.5 sm:px-4 md:px-3'
+                      : 'px-3.5 sm:px-4 md:w-9 md:h-9 md:px-0 md:justify-center'
+                  } ${
                     isDownloaded
                       ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
                       : 'bg-[#f2f2f2] hover:bg-[#e5e5e5] dark:bg-[#272727] dark:hover:bg-[#3f3f3f] text-[#0f0f0f] dark:text-[#f1f1f1]'
@@ -2919,32 +2999,33 @@ export const Watch: React.FC = () => {
                     </>
                   ) : isDownloaded ? (
                     <>
-                      <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                      <span>{t('action_downloaded', 'Downloaded')}</span>
+                      <CheckCircle2 className="w-4 h-4 md:w-[18px] md:h-[18px] text-emerald-500" />
+                      <span className="md:hidden">{t('action_downloaded', 'Downloaded')}</span>
                     </>
                   ) : (
                     <>
-                      <ArrowDownToLine className="w-4 h-4" />
-                      <span>{t('action_download', 'Download')}</span>
+                      <ArrowDownToLine className="w-4 h-4 md:w-[18px] md:h-[18px]" />
+                      <span className="md:hidden">{t('action_download', 'Download')}</span>
                     </>
                   )}
                 </button>
 
-                {/* Save Pill */}
+                {/* Save (Pill on Mobile, Circular Icon on Web) */}
                 <button
                   onClick={() => {
                     setSaveModalVideo(video);
                     setPlaylistModalOpen(true);
                   }}
-                  className={`h-9 rounded-full px-3.5 sm:px-4 flex items-center gap-1.5 text-xs font-semibold sm:font-bold transition-colors cursor-pointer shrink-0 ${
+                  className={`h-9 md:w-9 md:h-9 md:px-0 md:justify-center rounded-full px-3.5 sm:px-4 flex items-center gap-1.5 text-xs font-semibold sm:font-bold transition-colors cursor-pointer shrink-0 ${
                     saved
                       ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
                       : 'bg-[#f2f2f2] hover:bg-[#e5e5e5] dark:bg-[#272727] dark:hover:bg-[#3f3f3f] text-[#0f0f0f] dark:text-[#f1f1f1]'
                   }`}
-                  title={isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to Playlist'}
+                  title={saved ? t('action_saved', 'Saved') : (isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to Playlist')}
+                  aria-label={saved ? t('action_saved', 'Saved') : (isHindi ? 'प्लेलिस्ट में सहेजें' : 'Save to Playlist')}
                 >
-                  <Bookmark className={`w-4 h-4 ${saved ? 'fill-current' : ''}`} />
-                  <span>{saved ? t('action_saved', 'Saved') : t('action_save', 'Save')}</span>
+                  <Bookmark className={`w-4 h-4 md:w-[18px] md:h-[18px] ${saved ? 'fill-current' : ''}`} />
+                  <span className="md:hidden">{saved ? t('action_saved', 'Saved') : t('action_save', 'Save')}</span>
                 </button>
 
                 {/* 3-Dots More Button (YouTube Style) */}
@@ -2958,7 +3039,7 @@ export const Watch: React.FC = () => {
                     }}
                     className={`rounded-full w-9 h-9 flex items-center justify-center transition-colors cursor-pointer ${
                       showMoreActions 
-                        ? 'bg-blue-600 text-white' 
+                        ? 'bg-blue-600 text-white md:bg-[#e5e5e5] md:text-[#0f0f0f] md:dark:bg-[#3f3f3f] md:dark:text-[#f1f1f1]' 
                         : 'bg-[#f2f2f2] hover:bg-[#e5e5e5] dark:bg-[#272727] dark:hover:bg-[#3f3f3f] text-[#0f0f0f] dark:text-[#f1f1f1]'
                     }`}
                     title={isHindi ? 'अधिक विकल्प' : 'More actions'}
@@ -3042,106 +3123,179 @@ export const Watch: React.FC = () => {
           </div>
         </div>
 
-        {/* Video Description Box (Always visible on md+; expands cleanly on mobile when ...more tapped) */}
-        <div className={`${isDescriptionExpanded ? 'block' : 'hidden md:block'} mx-3.5 sm:mx-0 p-3.5 sm:p-4 bg-[#f2f2f2] md:bg-slate-100/90 dark:bg-[#1e1e1e] md:dark:bg-[#1E293B]/70 rounded-xl sm:rounded-2xl border border-transparent md:border-slate-200/70 md:dark:border-slate-800 shadow-xs space-y-2`}>
-          <div className="flex flex-wrap items-center gap-2 text-xs font-black text-slate-900 dark:text-white">
-            {video.isLive ? (
-              <span className="text-red-600 dark:text-red-400 flex items-center gap-1.5 font-black">
-                <span className="w-2 h-2 rounded-full bg-red-600 animate-pulse" />
-                {formatLocalizedViews(video.viewsCount || 0)} {isHindi ? 'लाइव देख रहे हैं' : 'watching now'}
-              </span>
-            ) : (
-              <span>{formatLocalizedViews(video.viewsCount || 0)}</span>
-            )}
-            <span>•</span>
-            <span>
-              {video.isLive 
-                ? (isHindi ? 'लाइव प्रसारण जारी है' : 'Live Stream Active')
-                : (video.createdAt ? (isHindi ? new Date(video.createdAt).toLocaleDateString('hi-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : new Date(video.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })) : (isHindi ? 'अभी-अभी' : 'Just now'))}
-            </span>
-            {video.category && (
-              <>
-                <span>•</span>
-                <span 
-                  onClick={() => navigate('home', undefined, { category: video.category })}
-                  className="uppercase text-[#0070f3] dark:text-[#00d2ff] hover:text-[#005cd6] dark:hover:text-[#67e8f9] hover:underline cursor-pointer font-bold transition-colors"
-                >
-                  #{video.category}
-                </span>
-              </>
-            )}
-          </div>
+        {/* Video Description Box (Desktop — YouTube Web Flat Card) */}
+        {(() => {
+          const desktopChapters = parseChaptersFromDescription(video.description);
+          const hasDesc = Boolean(video.description && video.description.trim().length > 0);
+          const hasExtra = Boolean(
+            video.category ||
+              (video.tags && video.tags.length > 0) ||
+              desktopChapters.length > 0 ||
+              (video.description && (video.description.length > 160 || video.description.split(/\r?\n/).length > 2))
+          );
 
-          {/* Real Hashtags from Database if tags exist (Electric Blue) */}
-          {video.tags && video.tags.length > 0 && (
-            <div className="flex flex-wrap gap-2 text-xs font-bold">
-              {video.tags.map((t, idx) => (
-                <span 
-                  key={idx}
-                  onClick={() => navigate('search', undefined, { q: `#${t}` })}
-                  className="text-[#0070f3] dark:text-[#00d2ff] hover:text-[#005cd6] dark:hover:text-[#67e8f9] hover:underline cursor-pointer transition-colors"
-                >
-                  #{t}
+          return (
+            <div
+              onClick={() => {
+                if (!isDescriptionExpanded) setIsDescriptionExpanded(true);
+              }}
+              role={!isDescriptionExpanded ? 'button' : undefined}
+              tabIndex={!isDescriptionExpanded ? 0 : undefined}
+              onKeyDown={(e) => {
+                if (!isDescriptionExpanded && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  setIsDescriptionExpanded(true);
+                }
+              }}
+              aria-expanded={isDescriptionExpanded}
+              className={`hidden md:block px-3.5 py-3 rounded-xl bg-[#f2f2f2] dark:bg-[#272727] transition-colors space-y-1.5 ${
+                !isDescriptionExpanded ? 'hover:bg-[#e5e5e5] dark:hover:bg-[#3f3f3f] cursor-pointer' : ''
+              }`}
+            >
+              {/* Top Stats Line: Views + Relative Date (collapsed) or Full Date (expanded) */}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] leading-snug">
+                {video.isLive ? (
+                  <span className="text-red-600 dark:text-red-400 inline-flex items-center gap-1.5 font-semibold tabular-nums">
+                    <span className="w-1.5 h-1.5 rounded-full bg-red-600 animate-pulse" />
+                    {formatLocalizedViews(video.viewsCount || 0)} {isHindi ? 'लाइव देख रहे हैं' : 'watching now'}
+                  </span>
+                ) : (
+                  <span className="font-semibold text-[#0f0f0f] dark:text-[#f1f1f1] tabular-nums">
+                    {`${formatLocalizedViews(video.viewsCount || 0)} ${isHindi ? 'व्यूज़' : ((video.viewsCount || 0) === 1 ? 'view' : 'views')}`}
+                  </span>
+                )}
+                <span className="font-semibold text-[#0f0f0f] dark:text-[#f1f1f1]">
+                  {video.isLive
+                    ? (isHindi ? 'लाइव प्रसारण जारी है' : 'Live Stream Active')
+                    : isDescriptionExpanded
+                    ? (video.createdAt
+                        ? new Date(video.createdAt).toLocaleDateString(isHindi ? 'hi-IN' : 'en-GB', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })
+                        : (isHindi ? 'अभी-अभी' : 'Just now'))
+                    : formatTime(video.createdAt)}
                 </span>
-              ))}
-            </div>
-          )}
-
-          {/* Real Video Description from Database */}
-          <div className="text-xs text-slate-700 dark:text-slate-300 font-medium leading-relaxed pt-1">
-            {video.description ? (
-              video.description.length <= 150 ? (
-                <div>
-                  <RichText text={video.description} onTimestampClick={handleTimestampSeek} />
-                  {isDescriptionExpanded && (
-                    <button
-                      type="button"
-                      onClick={() => setIsDescriptionExpanded(false)}
-                      className="md:hidden mt-2 font-black text-[#0070f3] dark:text-[#00d2ff] hover:underline cursor-pointer block text-xs"
-                    >
-                      {isHindi ? 'कम दिखाएं' : 'Show less'}
-                    </button>
-                  )}
-                </div>
-              ) : isDescriptionExpanded ? (
-                <div>
-                  <RichText text={video.description} onTimestampClick={handleTimestampSeek} />
+                {isDescriptionExpanded && video.category && (
                   <button
                     type="button"
-                    onClick={() => setIsDescriptionExpanded(false)}
-                    className="mt-2 font-black text-[#0070f3] dark:text-[#00d2ff] hover:underline cursor-pointer block text-xs"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigate('home', undefined, { category: video.category });
+                    }}
+                    className="font-medium text-[#065fd4] dark:text-[#3ea6ff] hover:underline cursor-pointer"
                   >
-                    {isHindi ? 'कम दिखाएं' : 'Show less'}
-                  </button>
-                </div>
-              ) : (
-                <div>
-                  <RichText text={video.description.slice(0, 150) + '...'} onTimestampClick={handleTimestampSeek} className="inline" />
-                  <button
-                    type="button"
-                    onClick={() => setIsDescriptionExpanded(true)}
-                    className="ml-1 font-black text-[#0070f3] dark:text-[#00d2ff] hover:underline cursor-pointer inline-block text-xs"
-                  >
-                    {isHindi ? '...और दिखाएं' : '...more'}
-                  </button>
-                </div>
-              )
-            ) : (
-              <div>
-                <p className="text-slate-400 dark:text-slate-500 italic">{isHindi ? 'इस वीडियो के लिए कोई विवरण नहीं दिया गया है।' : 'No description provided for this video.'}</p>
-                {isDescriptionExpanded && (
-                  <button
-                    type="button"
-                    onClick={() => setIsDescriptionExpanded(false)}
-                    className="md:hidden mt-2 font-black text-[#0070f3] dark:text-[#00d2ff] hover:underline cursor-pointer block text-xs"
-                  >
-                    {isHindi ? 'कम दिखाएं' : 'Show less'}
+                    #{video.category}
                   </button>
                 )}
+                {isDescriptionExpanded && video.tags && video.tags.length > 0 && video.tags.map((tag, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigate('search', undefined, { q: `#${tag}` });
+                    }}
+                    className="font-medium text-[#065fd4] dark:text-[#3ea6ff] hover:underline cursor-pointer"
+                  >
+                    #{tag}
+                  </button>
+                ))}
               </div>
-            )}
-          </div>
-        </div>
+
+              {/* Description Text */}
+              <div className="text-[14px] text-[#0f0f0f] dark:text-[#f1f1f1] font-normal leading-[1.45] break-words">
+                {hasDesc ? (
+                  isDescriptionExpanded ? (
+                    <div className="space-y-3">
+                      <div className="whitespace-pre-wrap">
+                        <RichText text={video.description} onTimestampClick={handleTimestampSeek} />
+                      </div>
+
+                      {desktopChapters.length > 0 && (
+                        <div className="pt-3 border-t border-black/[0.08] dark:border-white/[0.1] space-y-2">
+                          <div className="flex items-center gap-1.5 text-[14px] font-semibold text-[#0f0f0f] dark:text-[#f1f1f1]">
+                            <Clock className="w-4 h-4 text-[#606060] dark:text-[#aaaaaa]" />
+                            <span>{isHindi ? 'चैप्टर्स' : 'Chapters'}</span>
+                          </div>
+                          <div className="space-y-1">
+                            {desktopChapters.map((ch) => (
+                              <button
+                                key={ch.seconds}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleTimestampSeek(ch.seconds);
+                                }}
+                                className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-3 text-left hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+                              >
+                                <span className="text-[13px] font-medium tabular-nums text-[#065fd4] dark:text-[#3ea6ff] shrink-0">
+                                  {ch.timeLabel || formatDuration(ch.seconds)}
+                                </span>
+                                <span className="text-[13.5px] text-[#0f0f0f] dark:text-[#f1f1f1] truncate">
+                                  {ch.title}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setIsDescriptionExpanded(false);
+                        }}
+                        className="pt-1 font-semibold text-[#0f0f0f] dark:text-[#f1f1f1] hover:underline cursor-pointer block text-[14px]"
+                      >
+                        {isHindi ? 'कम दिखाएं' : 'Show less'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-end gap-2 min-w-0">
+                      <p className="line-clamp-3 whitespace-pre-wrap flex-1 min-w-0">
+                        {video.description}
+                      </p>
+                      {hasExtra && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setIsDescriptionExpanded(true);
+                          }}
+                          className="font-semibold text-[#0f0f0f] dark:text-[#f1f1f1] cursor-pointer shrink-0 text-[14px]"
+                        >
+                          {isHindi ? 'और' : 'more'}
+                        </button>
+                      )}
+                    </div>
+                  )
+                ) : (
+                  <p className="text-[#606060] dark:text-[#aaaaaa] italic text-[14px]">
+                    {isHindi ? 'इस वीडियो के लिए कोई विवरण नहीं दिया गया है।' : 'No description provided for this video.'}
+                  </p>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
+        <VideoDescription
+          mode="sheet"
+          video={video}
+          creator={creator || userService.getCachedUserProfile(video.creatorId) || null}
+          isHindi={isHindi}
+          isOpen={mobileDescSheetOpen}
+          topOffsetPx={mobileCommentsTopPx}
+          onClose={() => setMobileDescSheetOpen(false)}
+          formatLocalizedViews={formatLocalizedViews}
+          onTimestampClick={handleTimestampSeek}
+          onNavigateCreator={() => navigate('creator', video.creatorUsername)}
+          onNavigateCategory={(category) => navigate('home', undefined, { category })}
+          onNavigateTag={(tag) => navigate('search', undefined, { q: `#${tag}` })}
+        />
 
         {/* Comments Section: YouTube Preview Card + Docked Bottom Sheet on Mobile | Clean Inline Thread on Desktop */}
         {video.commentsMode === 'disabled' ? (
@@ -3491,19 +3645,6 @@ export const Watch: React.FC = () => {
               className="rounded-2xl overflow-hidden bg-white dark:bg-[#111827] border border-slate-200/70 dark:border-[#334155] p-2"
             />
           )}
-
-        {/* External Adsterra Banner (compact 320x50 above category chips, YouTube-style right sidebar) */}
-        {ADSTERRA_ADS_ENABLED && isOnline && (
-          <ExternalBannerAd
-            key={video.videoId}
-            adKey="a87583553f4aeee22f68cfeda92d3612"
-            scriptSrc="https://bicea.org/22/a87583553f4aeee22f68cfeda92d3612"
-            width={320}
-            height={50}
-            label={isHindi ? 'विज्ञापन' : 'Sponsored'}
-            className="px-2 sm:px-0"
-          />
-        )}
 
         {/* Category Filter Bar (Desktop) */}
         {(isOnline || displayedSidebarVideos.length > 0) && (

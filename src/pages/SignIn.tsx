@@ -6,7 +6,7 @@ import { accountService, SavedAccount } from '../services/accountService';
 import { SocialIndiaLogo } from '../components/SocialIndiaLogo';
 import { useTranslation, LanguageCode } from '../i18n';
 import { needsUserOnboarding } from '../utils/creatorEncouragement';
-import { isEmbeddedIframe } from '../utils/safeStorage';
+import { isEmbeddedIframe, safeSessionGet, safeSessionRemove } from '../utils/safeStorage';
 import { isAndroidApkWebView } from '../utils/mediaDownloadShare';
 import {
   Loader2,
@@ -59,6 +59,98 @@ const inputClass = (hasError?: boolean) =>
 
 const labelClass = 'block text-[13px] font-medium text-slate-700 dark:text-slate-300 mb-1.5';
 
+function getFriendlyAuthError(err: unknown, isHindi: boolean, fallback?: string): string {
+  const defaultMsg =
+    fallback ||
+    (isHindi
+      ? 'अभी अनुरोध पूरा नहीं हो सका। कृपया पुनः प्रयास करें।'
+      : 'Unable to complete this request right now. Please try again.');
+
+  const rawCode =
+    typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+      ? (err as { code: string }).code
+      : '';
+  const rawMessage =
+    typeof err === 'string'
+      ? err
+      : typeof err === 'object' &&
+          err !== null &&
+          'message' in err &&
+          typeof (err as { message?: unknown }).message === 'string'
+        ? (err as { message: string }).message
+        : '';
+
+  const embeddedCodeMatch = rawMessage.match(/auth\/[a-z0-9-]+/i);
+  const code = (rawCode || (embeddedCodeMatch ? embeddedCodeMatch[0] : '')).toLowerCase();
+
+  switch (code) {
+    case 'auth/too-many-requests':
+      return isHindi
+        ? 'कई गलत प्रयास किए गए हैं। आपकी सुरक्षा के लिए, कृपया कुछ मिनट बाद पुनः प्रयास करें या पासवर्ड रीसेट करें।'
+        : 'Too many failed attempts. For your security, please wait a few minutes before trying again or reset your password.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return isHindi
+        ? 'गलत ईमेल/यूज़रनेम या पासवर्ड। कृपया पुनः प्रयास करें।'
+        : 'Incorrect email, username, or password.';
+    case 'auth/user-disabled':
+      return isHindi
+        ? 'यह खाता अस्थायी रूप से बंद कर दिया गया है। सहायता के लिए संपर्क करें।'
+        : 'This account has been disabled. Please contact support for help.';
+    case 'auth/email-already-in-use':
+      return isHindi
+        ? 'इस ईमेल पते पर पहले से एक खाता मौजूद है। कृपया साइन इन करें।'
+        : 'An account with this email already exists. Please sign in instead.';
+    case 'auth/invalid-email':
+      return isHindi ? 'कृपया एक मान्य ईमेल पता दर्ज करें।' : 'Please enter a valid email address.';
+    case 'auth/weak-password':
+      return isHindi
+        ? 'पासवर्ड बहुत कमजोर है। कम से कम 8 अक्षर का उपयोग करें।'
+        : 'Password is too weak. Use at least 8 characters.';
+    case 'auth/network-request-failed':
+      return isHindi
+        ? 'इंटरनेट कनेक्शन की जांच करें और पुनः प्रयास करें।'
+        : 'Network error. Please check your internet connection and try again.';
+    case 'auth/unauthorized-domain':
+      return isHindi
+        ? 'इस डोमेन पर Google साइन-इन उपलब्ध नहीं है। ईमेल या यूज़रनेम से साइन इन करें।'
+        : 'Google Sign-In is not available on this domain. Use email or username instead.';
+    case 'auth/operation-not-allowed':
+      return isHindi ? 'यह साइन-इन विकल्प अभी उपलब्ध नहीं है।' : 'This sign-in option is currently unavailable.';
+    case 'auth/popup-blocked':
+      return isEmbeddedIframe()
+        ? isHindi
+          ? 'प्रीव्यू फ़्रेम में पॉपअप ब्लॉक हो गया। नए टैब में खोलें या ईमेल से साइन इन करें।'
+          : 'Popup was blocked in the embedded preview. Open in a new tab or sign in with email.'
+        : isHindi
+          ? 'ब्राउज़र ने पॉपअप ब्लॉक कर दिया। कृपया पॉपअप की अनुमति दें।'
+          : 'Popup was blocked by your browser. Allow popups and try again.';
+    case 'auth/requires-recent-login':
+      return isHindi
+        ? 'सुरक्षा कारणों से, कृपया दोबारा साइन इन करें।'
+        : 'For your security, please sign in again to continue.';
+    case 'auth/expired-action-code':
+    case 'auth/invalid-action-code':
+      return isHindi
+        ? 'यह लिंक समाप्त हो चुका है या अमान्य है। कृपया नया लिंक मंगाएं।'
+        : 'This link has expired or is invalid. Please request a new one.';
+    case 'auth/missing-password':
+      return isHindi ? 'कृपया अपना पासवर्ड दर्ज करें।' : 'Please enter your password.';
+    case 'auth/email-not-verified':
+      return isHindi
+        ? 'आपका खाता अभी सत्यापित नहीं है। कृपया पहले ईमेल लिंक पर क्लिक करें।'
+        : 'Your account is not verified yet. Check your inbox and verify before signing in.';
+    default:
+      break;
+  }
+
+  if (!rawMessage || /firebase|auth\/|identitytoolkit|googleapis/i.test(rawMessage)) {
+    return defaultMsg;
+  }
+  return rawMessage;
+}
+
 export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' }) => {
   const { navigate, route } = useRouter();
   const { addToast, refreshProfile, currentUser } = useApp();
@@ -102,6 +194,11 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
   const [showAccountChooser, setShowAccountChooser] = useState(false);
   const [switchingAccountUid, setSwitchingAccountUid] = useState<string | null>(null);
+  const skipChooserOnEntryRef = React.useRef<boolean>(false);
+  if (!skipChooserOnEntryRef.current && safeSessionGet('si_skip_account_chooser') === '1') {
+    skipChooserOnEntryRef.current = true;
+    safeSessionRemove('si_skip_account_chooser');
+  }
 
   useEffect(() => {
     if (mode === 'verify-email') return;
@@ -113,6 +210,10 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
       setShowAccountChooser(false);
     } else if (route.path === 'signin' || route.path === 'login') {
       setMode('login');
+      if (skipChooserOnEntryRef.current) {
+        setShowAccountChooser(false);
+        return;
+      }
       const accounts = accountService.getSavedAccounts();
       setSavedAccounts(accounts);
       if (accounts.length > 0 && !currentUser) {
@@ -128,7 +229,7 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
       return accounts;
     };
     const accounts = sync();
-    if (accounts.length > 0 && mode === 'login' && !currentUser) {
+    if (!skipChooserOnEntryRef.current && accounts.length > 0 && mode === 'login' && !currentUser) {
       setShowAccountChooser(true);
     }
     window.addEventListener('si_saved_accounts_changed', sync);
@@ -146,13 +247,15 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [agreeTerms, setAgreeTerms] = useState(true);
+  const [agreeTerms, setAgreeTerms] = useState(false);
 
   // UI state
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const googleAttemptRef = React.useRef(0);
+  const googleFocusTimerRef = React.useRef<number | null>(null);
   const [serverError, setServerError] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -174,18 +277,44 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
 
   // Handle Google OAuth redirect return
   useEffect(() => {
+    let active = true;
     authService
       .checkRedirectResult()
       .then(async (res) => {
-        if (res?.userProfile) {
-          accountService.saveAccount(res.userProfile, undefined, 'google');
-          await accountService.snapshotAuthSession();
-          void refreshProfile();
-          addToast(`Welcome to SocialIndia, ${res.userProfile.displayName || res.userProfile.username}!`, 'success');
-          navigateAfterAuth('home');
+        if (!active) return;
+        if (!res?.userProfile) {
+          const redirectErr = authService.getLastRedirectError();
+          if (redirectErr) {
+            setServerError(
+              getFriendlyAuthError(
+                redirectErr,
+                isHindi,
+                isHindi ? 'Google साइन-इन पूरा नहीं हो सका।' : 'Google sign-in could not be completed.'
+              )
+            );
+          }
+          return;
         }
+        accountService.saveAccount(res.userProfile, undefined, 'google');
+        await accountService.snapshotAuthSession();
+        void refreshProfile();
+        addToast(`Welcome to SocialIndia, ${res.userProfile.displayName || res.userProfile.username}!`, 'success');
+        navigateAfterAuth(res.isNewUser || needsUserOnboarding(res.userProfile) ? 'onboarding' : 'home');
       })
-      .catch(console.warn);
+      .catch((err) => {
+        if (active) {
+          setServerError(
+            getFriendlyAuthError(
+              err,
+              isHindi,
+              isHindi ? 'Google साइन-इन पूरा नहीं हो सका।' : 'Google sign-in could not be completed.'
+            )
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -308,17 +437,13 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
           );
           return;
         }
-        let msg = err.message || 'Authentication failed.';
-        if (
-          msg.includes('auth/invalid-credential') ||
-          msg.includes('auth/wrong-password') ||
-          msg.includes('auth/user-not-found')
-        ) {
-          msg = isHindi
-            ? 'गलत ईमेल/यूज़रनेम या पासवर्ड। पुनः प्रयास करें।'
-            : 'Incorrect email, username, or password.';
-        }
-        setServerError(msg);
+        setServerError(
+          getFriendlyAuthError(
+            err,
+            isHindi,
+            isHindi ? 'साइन इन नहीं हो सका। कृपया पुनः प्रयास करें।' : 'Sign-in failed. Please try again.'
+          )
+        );
       } finally {
         setLoading(false);
       }
@@ -369,63 +494,106 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
           'success'
         );
       } catch (err: any) {
-        let msg = err.message || 'Registration failed.';
-        if (msg.includes('auth/email-already-in-use')) {
-          msg = isHindi
-            ? 'इस ईमेल पते पर पहले से एक खाता मौजूद है। कृपया साइन इन करें।'
-            : 'An account with this email already exists. Please sign in instead.';
-        } else if (msg.includes('auth/invalid-email')) {
-          msg = isHindi ? 'कृपया एक मान्य ईमेल पता दर्ज करें।' : 'Please enter a valid email address.';
-        } else if (msg.includes('auth/weak-password')) {
-          msg = isHindi
-            ? 'पासवर्ड बहुत कमजोर है। कम से कम 8 अक्षर का उपयोग करें।'
-            : 'Password is too weak. Use at least 8 characters.';
-        }
-        setServerError(msg);
+        setServerError(
+          getFriendlyAuthError(
+            err,
+            isHindi,
+            isHindi ? 'खाता नहीं बन सका। कृपया पुनः प्रयास करें।' : 'Registration failed. Please try again.'
+          )
+        );
       } finally {
         setLoading(false);
       }
     }
   };
 
+  // Reset "Connecting..." state if user closes the Google popup without signing in
+  // or returns via browser Back button (bfcache) without completing redirect sign-in.
+  useEffect(() => {
+    if (!googleLoading) {
+      if (googleFocusTimerRef.current !== null) {
+        window.clearTimeout(googleFocusTimerRef.current);
+        googleFocusTimerRef.current = null;
+      }
+      return;
+    }
+
+    const handlePageShow = () => {
+      googleAttemptRef.current += 1;
+      setGoogleLoading(false);
+    };
+
+    const handleWindowFocus = () => {
+      if (googleFocusTimerRef.current !== null) {
+        window.clearTimeout(googleFocusTimerRef.current);
+      }
+      googleFocusTimerRef.current = window.setTimeout(() => {
+        googleAttemptRef.current += 1;
+        setGoogleLoading(false);
+        googleFocusTimerRef.current = null;
+      }, 1200);
+    };
+
+    const handleWindowBlur = () => {
+      if (googleFocusTimerRef.current !== null) {
+        window.clearTimeout(googleFocusTimerRef.current);
+        googleFocusTimerRef.current = null;
+      }
+    };
+
+    window.addEventListener('pageshow', handlePageShow);
+    window.addEventListener('focus', handleWindowFocus);
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow);
+      window.removeEventListener('focus', handleWindowFocus);
+      window.removeEventListener('blur', handleWindowBlur);
+      if (googleFocusTimerRef.current !== null) {
+        window.clearTimeout(googleFocusTimerRef.current);
+        googleFocusTimerRef.current = null;
+      }
+    };
+  }, [googleLoading]);
+
   const handleGoogleAuth = async () => {
+    const attemptId = ++googleAttemptRef.current;
     setServerError('');
     setGoogleLoading(true);
     try {
-      await accountService.preserveCurrentSession();
+      // Preserve any existing session without awaiting before signInWithGoogle so browsers
+      // keep the user click gesture active and do not block the Google sign-in window.
+      if (currentUser) {
+        void accountService.preserveCurrentSession();
+      }
       const { userProfile, isNewUser } = await authService.signInWithGoogle();
+      if (googleFocusTimerRef.current !== null) {
+        window.clearTimeout(googleFocusTimerRef.current);
+        googleFocusTimerRef.current = null;
+      }
       accountService.saveAccount(userProfile, undefined, 'google');
       await accountService.snapshotAuthSession();
       addToast(`Welcome to SocialIndia, ${userProfile.displayName || userProfile.username}!`, 'success');
       navigateAfterAuth(isNewUser || needsUserOnboarding(userProfile) ? 'onboarding' : 'home');
       void refreshProfile();
     } catch (err: any) {
-      if (err.code === 'auth/popup-closed-by-user') return;
-      if (err.code === 'auth/unauthorized-domain') {
-        setServerError(
-          isHindi
-            ? 'यह डोमेन Firebase में अधिकृत नहीं है। ईमेल या यूज़रनेम से साइन इन करें।'
-            : 'This domain is not authorized for Google Sign-In. Use email or username instead.'
-        );
-      } else if (err.code === 'auth/popup-blocked') {
-        setServerError(
-          isEmbeddedIframe()
-            ? isHindi
-              ? 'प्रीव्यू फ़्रेम में पॉपअप ब्लॉक हो गया। नए टैब में खोलें या ईमेल से साइन इन करें।'
-              : 'Popup was blocked in the embedded preview. Open in a new tab or sign in with email.'
-            : isHindi
-              ? 'ब्राउज़र ने पॉपअप ब्लॉक कर दिया। कृपया पॉपअप की अनुमति दें।'
-              : 'Popup was blocked by your browser. Allow popups and try again.'
-        );
-      } else if (err.code === 'auth/operation-not-allowed') {
-        setServerError(
-          isHindi ? 'Google साइन-इन अभी चालू नहीं है।' : 'Google Sign-In is not enabled.'
-        );
-      } else {
-        setServerError(err.message || (isHindi ? 'Google साइन-इन पूरा नहीं हो सका।' : 'Google sign-in failed.'));
+      if (attemptId !== googleAttemptRef.current) return;
+      if (
+        err?.code === 'auth/popup-closed-by-user' ||
+        err?.code === 'auth/cancelled-popup-request'
+      ) {
+        return;
       }
+      setServerError(
+        getFriendlyAuthError(
+          err,
+          isHindi,
+          isHindi ? 'Google साइन-इन पूरा नहीं हो सका।' : 'Google sign-in failed.'
+        )
+      );
     } finally {
-      setGoogleLoading(false);
+      if (attemptId === googleAttemptRef.current) {
+        setGoogleLoading(false);
+      }
     }
   };
 
@@ -445,10 +613,22 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
           isHindi ? `कृपया @${acc.username} का पासवर्ड दर्ज करें।` : `Enter your password for @${acc.username}.`
         );
       } else if (res.error) {
-        setServerError(res.error);
+        setServerError(
+          getFriendlyAuthError(
+            res.error,
+            isHindi,
+            isHindi ? 'खाता नहीं बदला जा सका।' : 'Could not switch account.'
+          )
+        );
       }
     } catch (e: any) {
-      setServerError(e.message || 'Could not switch account.');
+      setServerError(
+        getFriendlyAuthError(
+          e,
+          isHindi,
+          isHindi ? 'खाता नहीं बदला जा सका।' : 'Could not switch account.'
+        )
+      );
     } finally {
       setSwitchingAccountUid(null);
     }
@@ -493,7 +673,11 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
         );
       } else {
         setServerError(
-          err.message || (isHindi ? 'सत्यापन स्थिति नहीं जांची जा सकी।' : 'Could not check verification status.')
+          getFriendlyAuthError(
+            err,
+            isHindi,
+            isHindi ? 'सत्यापन स्थिति नहीं जांची जा सकी।' : 'Could not check verification status.'
+          )
         );
       }
     } finally {
@@ -515,7 +699,13 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
         'success'
       );
     } catch (err: any) {
-      setServerError(err.message || (isHindi ? 'ईमेल भेजने में विफल।' : 'Failed to resend email.'));
+      setServerError(
+        getFriendlyAuthError(
+          err,
+          isHindi,
+          isHindi ? 'ईमेल भेजने में विफल।' : 'Failed to resend email.'
+        )
+      );
     } finally {
       setResendingEmail(false);
     }
@@ -546,7 +736,13 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
         'success'
       );
     } catch (err: any) {
-      setResetError(err.message || (isHindi ? 'रीसेट लिंक नहीं भेजा जा सका।' : 'Could not send reset email.'));
+      setResetError(
+        getFriendlyAuthError(
+          err,
+          isHindi,
+          isHindi ? 'रीसेट लिंक नहीं भेजा जा सका।' : 'Could not send reset email.'
+        )
+      );
     } finally {
       setSendingReset(false);
     }
@@ -1093,7 +1289,18 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
                         <input
                           type="checkbox"
                           checked={agreeTerms}
-                          onChange={(e) => setAgreeTerms(e.target.checked)}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setAgreeTerms(checked);
+                            if (checked) {
+                              setErrors((prev) => {
+                                if (!prev.agreeTerms) return prev;
+                                const next = { ...prev };
+                                delete next.agreeTerms;
+                                return next;
+                              });
+                            }
+                          }}
                           className="mt-0.5 w-4 h-4 rounded accent-[#0b57d0]"
                         />
                         <span className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
@@ -1227,21 +1434,13 @@ export const SignInPage: React.FC<SignInPageProps> = ({ initialMode = 'login' })
         <div className="flex items-center gap-1.5">
           <Globe className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
           <select
-            value={language}
+            value={language === 'hi' ? 'hi' : 'en'}
             onChange={(e) => setLanguage(e.target.value as LanguageCode)}
             aria-label="Change language"
             className="bg-transparent text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white py-1 pr-2 rounded-md border-0 focus:outline-none focus:ring-1 focus:ring-slate-300 dark:focus:ring-slate-700 cursor-pointer"
           >
             <option value="en" className="dark:bg-[#14161a] text-slate-900 dark:text-white">English (India)</option>
             <option value="hi" className="dark:bg-[#14161a] text-slate-900 dark:text-white">हिन्दी (भारत)</option>
-            <option value="bn" className="dark:bg-[#14161a] text-slate-900 dark:text-white">বাংলা</option>
-            <option value="te" className="dark:bg-[#14161a] text-slate-900 dark:text-white">తెలుగు</option>
-            <option value="mr" className="dark:bg-[#14161a] text-slate-900 dark:text-white">मराठी</option>
-            <option value="ta" className="dark:bg-[#14161a] text-slate-900 dark:text-white">தமிழ்</option>
-            <option value="gu" className="dark:bg-[#14161a] text-slate-900 dark:text-white">ગુજરાતી</option>
-            <option value="kn" className="dark:bg-[#14161a] text-slate-900 dark:text-white">ಕನ್ನಡ</option>
-            <option value="ml" className="dark:bg-[#14161a] text-slate-900 dark:text-white">മലയാളം</option>
-            <option value="pa" className="dark:bg-[#14161a] text-slate-900 dark:text-white">ਪੰਜਾਬੀ</option>
           </select>
         </div>
 

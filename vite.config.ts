@@ -35,6 +35,19 @@ export default defineConfig(({ command }) => {
     plugins: [react(), tailwindcss(), socialIndiaOfflinePrecachePlugin()],
     build: {
       sourcemap: false,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('firebase')) return 'vendor-firebase';
+            if (id.includes('mediabunny')) return 'vendor-media';
+            if (id.includes('motion') || id.includes('framer-motion')) return 'vendor-motion';
+            if (id.includes('lucide-react')) return 'vendor-icons';
+            if (id.includes('react-dom') || id.includes('/react/')) return 'vendor-react';
+            return undefined;
+          },
+        },
+      },
     },
     esbuild: command === 'build' ? { drop: ['console', 'debugger'], legalComments: 'none' } : undefined,
     resolve: {

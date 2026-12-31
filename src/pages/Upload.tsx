@@ -47,8 +47,6 @@ import { PostCard } from '../components/community/PostCard';
 import { postService } from '../services/postService';
 import { CommunityPost } from '../types';
 import {
-  CREATOR_STARTER_IDEAS,
-  FIRST_VIDEO_TOTAL_POINTS,
   hasCreatorUploadedLocally,
   markCreatorHasUploaded,
   rewardVideoUploadPoints,
@@ -914,58 +912,6 @@ export const UploadPage: React.FC = () => {
           {/* STEP 1: MAIN UPLOAD CARD */}
           {currentStep === 1 && (
             <div className="space-y-6 animate-in fade-in">
-              {isFirstTimeUploader && !videoPreviewUrl && (
-                <div className="rounded-2xl border border-amber-200/80 dark:border-amber-900/50 bg-gradient-to-r from-amber-50/90 via-blue-50/50 to-white dark:from-amber-950/30 dark:via-blue-950/20 dark:to-slate-900 p-4 flex flex-col gap-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500 text-white text-[10px] font-black uppercase tracking-wider shadow-xs">
-                        <Sparkles className="w-3 h-3" />
-                        <span>
-                          {isHindi
-                            ? `+${FIRST_VIDEO_TOTAL_POINTS} फर्स्ट क्रिएटर पॉइंट्स`
-                            : `+${FIRST_VIDEO_TOTAL_POINTS} First Creator Points`}
-                        </span>
-                      </span>
-                      <p className="text-xs font-extrabold text-slate-900 dark:text-white">
-                        {isHindi
-                          ? 'पहली बार पोस्ट कर रहे हैं? 1 आइडिया चुनें और वीडियो अपलोड करें'
-                          : 'Posting for the first time? Pick an idea & upload your video'}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {CREATOR_STARTER_IDEAS.map((idea) => {
-                      const ideaTitle = isHindi ? idea.titlePrefixHi : idea.titlePrefixEn;
-                      const isSelected = title.trim() === ideaTitle.trim() && category === idea.category;
-                      return (
-                        <button
-                          key={idea.id}
-                          type="button"
-                          onClick={() => {
-                            setTitle(ideaTitle);
-                            if (categoriesList.includes(idea.category)) {
-                              setCategory(idea.category);
-                            }
-                            setUploadMode(idea.mode);
-                            setIsShort(idea.mode === 'short');
-                          }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-left transition-all cursor-pointer ${
-                            isSelected
-                              ? 'bg-[#065fd4] text-white border-[#065fd4] shadow-xs'
-                              : 'bg-white dark:bg-slate-900/90 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-[#065fd4]'
-                          }`}
-                        >
-                          <Lightbulb className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-amber-300' : 'text-amber-500'}`} />
-                          <span className="text-[11px] font-extrabold">
-                            {isHindi ? idea.labelHi : idea.labelEn}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-              
               {/* Hidden File & Camera Inputs */}
               <input 
                 type="file" 

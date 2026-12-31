@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo, ReactNode } from 'react';
 import { User as FirebaseUser } from 'firebase/auth';
 import { auth } from '../firebase';
-import { authService } from '../services/authService';
+import { authService, isFirebaseUserVerified } from '../services/authService';
 import { userService } from '../services/userService';
 import { notificationService } from '../services/notificationService';
 import { User, Notification, PrivateUserInfo } from '../types';
@@ -67,7 +67,7 @@ const readCachedProfile = (uid: string | null): User | null => {
     if (raw) {
       const parsed = JSON.parse(raw) as User;
       if (parsed?.uid === uid) {
-        if (!parsed.email || parsed.email.endsWith('@socialindia.com') || parsed.emailVerified) {
+        if (!parsed.email || parsed.email.toLowerCase().endsWith('@socialindia.com') || parsed.emailVerified) {
           return parsed;
         }
       }
@@ -76,7 +76,11 @@ const readCachedProfile = (uid: string | null): User | null => {
 
   try {
     const cached = userService.getCachedUserProfile(uid);
-    if (cached && cached.uid === uid) {
+    if (
+      cached &&
+      cached.uid === uid &&
+      (!cached.email || cached.email.toLowerCase().endsWith('@socialindia.com') || cached.emailVerified)
+    ) {
       return cached;
     }
   } catch {}
@@ -130,10 +134,15 @@ const getStoredActiveUid = (): string | null => {
 };
 
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(() => auth.currentUser || null);
-  const [currentUserProfile, setCurrentUserProfile] = useState<User | null>(() =>
-    readCachedProfile(auth.currentUser?.uid || getStoredActiveUid())
+  const [currentUser, setCurrentUser] = useState<FirebaseUser | null>(() =>
+    isFirebaseUserVerified(auth.currentUser) ? auth.currentUser : null
   );
+  const [currentUserProfile, setCurrentUserProfile] = useState<User | null>(() => {
+    if (auth.currentUser && !isFirebaseUserVerified(auth.currentUser)) {
+      return null;
+    }
+    return readCachedProfile(auth.currentUser?.uid || getStoredActiveUid());
+  });
   const [loading, setLoading] = useState(true);
   const [theme, setThemeState] = useState<'light' | 'dark' | 'system'>(() =>
     readThemePreference()
@@ -286,10 +295,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, [language]);
 
   const refreshProfile = useCallback(async () => {
-    const uid = authService.getCurrentUserUid();
-    if (uid) {
+    const fbUser = auth.currentUser;
+    const uid = fbUser?.uid || null;
+    if (uid && fbUser) {
+      if (!isFirebaseUserVerified(fbUser)) {
+        return;
+      }
       let profile = await userService.getUserProfile(uid, true);
-      if (profile && authService.getCurrentUserUid() === uid) {
+      if (profile && authService.getCurrentUserUid() === uid && isFirebaseUserVerified(auth.currentUser)) {
         const enrichedProfile = {
           ...profile,
           emailVerified: Boolean(profile.emailVerified || auth.currentUser?.emailVerified)
@@ -417,46 +430,54 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         requestSequence === authStateSequenceRef.current &&
         authService.getCurrentUserUid() === (user?.uid || null);
 
-      // If registration is actively creating and saving profile documents, do not interfere
-      if (authService.isRegistrationInProgress()) {
+      // If registration or a temporary auth flow (e.g. resending verification email) is active, do not interfere
+      if (authService.isRegistrationInProgress() || authService.isTempAuthInProgress()) {
         return;
       }
 
-      setLoading(true);
-      setCurrentUser(user);
-      const cachedProfile = readCachedProfile(user?.uid || null);
-      setCurrentUserProfile(cachedProfile);
-      const activeUid = user?.uid || null;
-      try {
-        if (activeUid) safeLocalSet('socialindia_active_uid', activeUid);
-        else safeLocalRemove('socialindia_active_uid');
-      } catch {}
-      setNotifications([]);
-      setUnreadCount(0);
       if (user) {
-        const isRealEmail = Boolean(user.email && !user.email.endsWith('@socialindia.com'));
-        if (isRealEmail && !user.emailVerified) {
+        // CRITICAL: Never expose or persist an unverified real-email account before checking verification status.
+        if (!isFirebaseUserVerified(user)) {
+          setLoading(true);
           try {
             await user.reload();
           } catch {}
-          if (!isCurrentRequest()) return;
-          if (!user.emailVerified) {
+          if (requestSequence !== authStateSequenceRef.current) return;
+          const refreshedUser = auth.currentUser?.uid === user.uid ? auth.currentUser : user;
+          if (!isFirebaseUserVerified(refreshedUser)) {
             console.warn('Unverified user session detected. Signing out:', user.email);
             await authService.logout();
-            if (!isCurrentRequest()) return;
+            if (requestSequence !== authStateSequenceRef.current) return;
+            privateInfoRef.current = null;
+            notifSeededUidRef.current = null;
+            notifiedIdsRef.current = new Set();
             setCurrentUser(null);
             setCurrentUserProfile(null);
             safeLocalRemove('socialindia_cached_profile');
+            safeLocalRemove(getProfileCacheKey(user.uid));
             safeLocalRemove('socialindia_active_uid');
+            setNotifications([]);
+            setUnreadCount(0);
             setLoading(false);
             return;
           }
         }
 
+        const verifiedUser = auth.currentUser?.uid === user.uid ? auth.currentUser : user;
+        setLoading(true);
+        setCurrentUser(verifiedUser);
+        const cachedProfile = readCachedProfile(verifiedUser.uid);
+        setCurrentUserProfile(cachedProfile);
+        try {
+          safeLocalSet('socialindia_active_uid', verifiedUser.uid);
+        } catch {}
+        setNotifications([]);
+        setUnreadCount(0);
+
         // Sync cached or Firebase Auth fallback immediately so outgoing switches never drop the account
         try {
           accountService.syncCurrentProfile(cachedProfile);
-          void accountService.snapshotAuthSession(user);
+          void accountService.snapshotAuthSession(verifiedUser);
         } catch {}
 
         // Immediately publish authenticated user so UI & Follow/Like states never reset on reload

@@ -633,7 +633,7 @@ export const subscriptionService = {
         isVerified: existing?.isVerified || false,
         isPro: existing?.isPro || false,
         status: 'active'
-      });
+      }, { partial: true });
     });
     if (subs.has('socialindia') && seenIds.has(OFFICIAL_SOCIALINDIA_UID)) {
       subs.delete('socialindia');

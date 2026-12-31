@@ -18,19 +18,51 @@ import { userService } from './userService';
 import { notificationService } from './notificationService';
 import { User, PrivateUserInfo } from '../types';
 import { markOnboardingPending } from '../utils/creatorEncouragement';
-import { isEmbeddedIframe } from '../utils/safeStorage';
+import { isEmbeddedIframe, safeLocalRemove, safeSessionSet, safeSessionRemove } from '../utils/safeStorage';
 
 // Map simple username to a system-safe email fallback
 export function usernameToEmail(username: string): string {
   return `${username.trim().toLowerCase()}@socialindia.com`;
 }
 
+export function isFirebaseUserVerified(
+  fbUser: FirebaseUser | null | undefined,
+  fallbackEmail?: string
+): boolean {
+  if (!fbUser) return false;
+  const effectiveEmail = (fbUser.email || fallbackEmail || '').trim().toLowerCase();
+  const isRealEmail = Boolean(effectiveEmail && !effectiveEmail.endsWith('@socialindia.com'));
+  if (!isRealEmail) return true;
+  if (fbUser.emailVerified) return true;
+  const isGoogleProvider = Boolean(
+    fbUser.providerData?.some((p) => p.providerId === 'google.com')
+  );
+  return isGoogleProvider;
+}
+
 let registrationInProgress = false;
+let tempAuthInProgress = false;
+let redirectResultPromise: Promise<{ userProfile: User; emailVerified: boolean; isNewUser: boolean } | null> | null = null;
+let lastRedirectError: string | null = null;
+const GOOGLE_REDIRECT_PENDING_KEY = 'si_google_redirect_pending';
+
+function isSameOriginAuthDomain(): boolean {
+  if (typeof window === 'undefined') return false;
+  const authDomain = auth.config?.authDomain || '';
+  return Boolean(authDomain) && window.location.hostname === authDomain;
+}
 
 export const authService = {
+  getLastRedirectError(): string | null {
+    return lastRedirectError;
+  },
   // Check if account registration is currently writing user documents
   isRegistrationInProgress(): boolean {
     return registrationInProgress;
+  },
+  // Check if a temporary sign-in (e.g. resending a verification email) is in progress
+  isTempAuthInProgress(): boolean {
+    return tempAuthInProgress;
   },
 
   // Register a new user with real email verification
@@ -190,10 +222,18 @@ export const authService = {
       return;
     }
     if (password) {
-      const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
-      await sendEmailVerification(cred.user);
-      await signOut(auth);
-      return;
+      tempAuthInProgress = true;
+      try {
+        const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+        try {
+          await sendEmailVerification(cred.user);
+        } finally {
+          await signOut(auth).catch(() => {});
+        }
+        return;
+      } finally {
+        tempAuthInProgress = false;
+      }
     }
     // If no password provided, send password reset link as verification fallback
     await sendPasswordResetEmail(auth, cleanEmail);
@@ -262,22 +302,26 @@ export const authService = {
 
     const credential = await signInWithEmailAndPassword(auth, loginEmail, pass);
     const uid = credential.user.uid;
+    const effectiveEmail = (credential.user.email || loginEmail || '').trim().toLowerCase();
 
-    // Verify email requirement for real email accounts
-    const isRealEmail = credential.user.email && !credential.user.email.endsWith('@socialindia.com');
-    if (isRealEmail && !credential.user.emailVerified) {
+    // Verify email requirement for real email accounts (whether signing in by username or email)
+    if (!isFirebaseUserVerified(credential.user, effectiveEmail)) {
       try {
         await credential.user.reload();
       } catch {}
 
-      if (!credential.user.emailVerified) {
+      const refreshedUser = auth.currentUser?.uid === uid ? auth.currentUser : credential.user;
+      if (!isFirebaseUserVerified(refreshedUser, effectiveEmail)) {
         // CRITICAL: Unverified users must NOT be allowed to sign in!
-        await signOut(auth);
+        await signOut(auth).catch(() => {});
+        safeLocalRemove('socialindia_active_uid');
+        safeLocalRemove('socialindia_cached_profile');
+        safeLocalRemove(`socialindia_cached_profile_${uid}`);
         const err: any = new Error(
           'Your account is not verified yet. Please check your email inbox (and Spam folder) to verify your account before signing in.'
         );
         err.code = 'auth/email-not-verified';
-        err.email = credential.user.email;
+        err.email = effectiveEmail;
         throw err;
       }
     }
@@ -527,30 +571,49 @@ export const authService = {
       customParams.login_hint = loginHint;
     }
     provider.setCustomParameters(customParams);
-    try {
-      const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
-      return await this.syncGoogleUserProfile(result.user);
-    } catch (popupErr: any) {
-      // If browser blocked popup window, fallback to redirect flow only when top-level (never inside an iframe)
-      if (popupErr?.code === 'auth/popup-blocked' && !isEmbeddedIframe()) {
-        await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
-        return new Promise(() => {});
-      }
-      throw popupErr;
+    // Same-tab redirect ONLY works reliably in modern browsers when the page hostname
+    // matches Firebase authDomain (same-origin). On cross-origin domains (e.g. socialindia.web.app,
+    // *.run.app, localhost) browsers block third-party iframe storage and getRedirectResult returns null.
+    if (!isEmbeddedIframe() && isSameOriginAuthDomain()) {
+      safeSessionSet(GOOGLE_REDIRECT_PENDING_KEY, '1');
+      await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
+      return new Promise(() => {});
     }
+    const result = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+    return await this.syncGoogleUserProfile(result.user);
   },
 
-  // Check if returning from Google OAuth redirect flow
+  // Check if returning from Google OAuth redirect flow (deduplicated so App + SignIn never race)
   async checkRedirectResult(): Promise<{ userProfile: User; emailVerified: boolean; isNewUser: boolean } | null> {
-    try {
-      const result = await getRedirectResult(auth, browserPopupRedirectResolver);
-      if (result && result.user) {
-        return await this.syncGoogleUserProfile(result.user);
-      }
-    } catch (err) {
-      console.warn('Redirect result error:', err);
+    if (!redirectResultPromise) {
+      redirectResultPromise = (async () => {
+        try {
+          const result = await getRedirectResult(auth, browserPopupRedirectResolver);
+          safeSessionRemove(GOOGLE_REDIRECT_PENDING_KEY);
+          if (result && result.user) {
+            return await this.syncGoogleUserProfile(result.user);
+          }
+        } catch (err: any) {
+          safeSessionRemove(GOOGLE_REDIRECT_PENDING_KEY);
+          const rawMsg = typeof err?.message === 'string' ? err.message : '';
+          const code = typeof err?.code === 'string' ? err.code : '';
+          if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+            lastRedirectError = null;
+          } else if (code === 'auth/unauthorized-domain') {
+            lastRedirectError = 'Google Sign-In is not available on this domain. Use email or username instead.';
+          } else if (code === 'auth/network-request-failed') {
+            lastRedirectError = 'Network error. Please check your internet connection and try again.';
+          } else if (!rawMsg || /firebase|auth\/|identitytoolkit|googleapis/i.test(rawMsg)) {
+            lastRedirectError = 'Google sign-in could not be completed. Please try again.';
+          } else {
+            lastRedirectError = rawMsg;
+          }
+          console.warn('Redirect result error:', err);
+        }
+        return null;
+      })();
     }
-    return null;
+    return redirectResultPromise;
   },
 
   // Listen to Auth State Changes

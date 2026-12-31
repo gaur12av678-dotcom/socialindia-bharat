@@ -180,7 +180,7 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
         displayName: video.creatorDisplayName || cachedProfile?.displayName || '',
         username: video.creatorUsername || cachedProfile?.username || '',
         photoURL: video.creatorPhotoURL || cachedProfile?.photoURL || ''
-      });
+      }, { partial: true });
     }
     
     const now = Date.now();
@@ -234,6 +234,9 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
     }
     if (e) e.preventDefault();
     videoService.cacheVideo(video);
+    if (video.creatorId) {
+      userService.getUserProfile(video.creatorId, false).catch(() => {});
+    }
     if (video.isShort) {
       navigate('clips', video.videoId);
     } else {
@@ -254,6 +257,9 @@ const VideoCardComponent: React.FC<VideoCardProps> = ({
     // On mobile touch screens, pointerdown fires on every scroll swipe; skip prewarming during touch scroll
     if (e.pointerType === 'touch') return;
     videoService.cacheVideo(video);
+    if (video.creatorId) {
+      userService.getUserProfile(video.creatorId, false).catch(() => {});
+    }
     prewarmVideoPlayback(video.videoUrl, {
       isShort: video.isShort,
       fileSizeBytes: video.fileSizeBytes,
