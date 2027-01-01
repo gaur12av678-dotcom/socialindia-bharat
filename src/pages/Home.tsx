@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { videoService } from '../services/videoService';
 import { recommendationService, NOT_INTERESTED_EVENT } from '../services/recommendationService';
+import { blockService } from '../services/blockService';
 import { Video } from '../types';
 import { VideoGrid } from '../components/VideoGrid';
 import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { adService } from '../services/adService';
 import { AdCampaign } from '../types';
-import { Flame, ArrowRight, Play, RotateCw, ArrowDown, ChevronLeft, ChevronRight, MoreVertical, Share2, ArrowDownToLine, Bookmark, Clock, Ban, Flag, WifiOff } from 'lucide-react';
+import { Play, RotateCw, ArrowDown, ChevronLeft, ChevronRight, MoreVertical, Share2, ArrowDownToLine, Bookmark, Clock, Ban, Flag, WifiOff } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { ShortsLogo } from '../components/ShortsLogo';
 import { Subscriptions } from './Subscriptions';
@@ -43,7 +44,9 @@ export const categoryHindiMap: Record<string, string> = {
   'Lifestyle': 'लाइफस्टाइल',
   'Science': 'विज्ञान',
   'Vlogs': 'व्लॉग्स',
-  'Comedy': 'कॉमेडी'
+  'Comedy': 'कॉमेडी',
+  'Travel': 'यात्रा',
+  'Food': 'खान-पान'
 };
 
 
@@ -433,7 +436,8 @@ export const Home: React.FC = () => {
   const openHomeShort = React.useCallback((id: string) => navigate('shorts', id), [navigate]);
   const openSignInFromCard = React.useCallback(() => navigate('signin'), [navigate]);
   const [selectedCategory, setSelectedCategory] = useState(route.searchParams?.category || persistentHomeCategory || 'All');
-  const [mobileFeedTab, setMobileFeedTab] = useState<'all' | 'trending' | 'explore' | 'following'>('all');
+  const [mobileFeedTab, setMobileFeedTab] = useState<'all' | 'explore' | 'following' | 'trending'>('all');
+  const mobileFilterScrollRef = useRef<HTMLDivElement>(null);
   const [trendingRefreshSignal, setTrendingRefreshSignal] = useState(0);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
@@ -515,6 +519,11 @@ export const Home: React.FC = () => {
   const [hasMorePlatformVideos, setHasMorePlatformVideos] = useState<boolean>(() => persistentHasMoreVideos);
   const [isLoadingMoreVideos, setIsLoadingMoreVideos] = useState<boolean>(false);
   const [notInterestedVersion, setNotInterestedVersion] = useState<number>(0);
+  const [blockedUsersVersion, setBlockedUsersVersion] = useState<number>(0);
+
+  useEffect(() => {
+    return blockService.subscribeBlockedUsers(() => setBlockedUsersVersion((v) => v + 1));
+  }, []);
   const moreSentinelRef = useRef<HTMLDivElement>(null);
   const lastMoreRevealScrollYRef = useRef(-1);
   const lastVideoDocRef = useRef<any>(persistentLastVideoDoc);
@@ -562,18 +571,26 @@ export const Home: React.FC = () => {
   const pullArrowRef = useRef<HTMLDivElement>(null);
   const pullRafRef = useRef<number | null>(null);
 
-  // Category Filter Chips Horizontal Scroll State (YouTube Style)
+  // Category Filter Chips Horizontal Scroll State (Desktop & Mobile)
   const filterScrollRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
-
-  // Shorts Horizontal Scroll Shelf State (YouTube Style)
+  const [canScrollMobileLeft, setCanScrollMobileLeft] = useState(false);
+  const [canScrollMobileRight, setCanScrollMobileRight] = useState(true);
 
   const checkFilterScroll = () => {
     if (filterScrollRef.current) {
       const { scrollLeft, scrollWidth, clientWidth } = filterScrollRef.current;
       setCanScrollLeft(scrollLeft > 6);
       setCanScrollRight(scrollLeft + clientWidth < scrollWidth - 6);
+    }
+  };
+
+  const checkMobileFilterScroll = () => {
+    if (mobileFilterScrollRef.current) {
+      const { scrollLeft, scrollWidth, clientWidth } = mobileFilterScrollRef.current;
+      setCanScrollMobileLeft(scrollLeft > 4);
+      setCanScrollMobileRight(scrollLeft + clientWidth < scrollWidth - 4);
     }
   };
 
@@ -585,17 +602,46 @@ export const Home: React.FC = () => {
     }
   };
 
+  const scrollMobileFilter = (direction: 'left' | 'right') => {
+    if (mobileFilterScrollRef.current) {
+      const scrollAmount = direction === 'left' ? -200 : 200;
+      mobileFilterScrollRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
+      setTimeout(checkMobileFilterScroll, 220);
+    }
+  };
+
   useEffect(() => {
     checkFilterScroll();
+    checkMobileFilterScroll();
+    const raf = requestAnimationFrame(checkMobileFilterScroll);
     const handleResize = () => {
       setIsMobileViewport(window.innerWidth < 768);
       checkFilterScroll();
-      };
+      checkMobileFilterScroll();
+    };
     window.addEventListener('resize', handleResize);
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener('resize', handleResize);
     };
   }, []);
+
+  // Keep the active mobile filter chip scrolled comfortably into view
+  useEffect(() => {
+    if (!isMobileViewport) return;
+    const container = mobileFilterScrollRef.current;
+    if (!container) return;
+    const activeKey = mobileFeedTab === 'all' ? `cat:${selectedCategory}` : `tab:${mobileFeedTab}`;
+    const escapedKey =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(activeKey)
+        : activeKey.replace(/"/g, '\\"');
+    const target = container.querySelector<HTMLElement>(`[data-filter-key="${escapedKey}"]`);
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+      setTimeout(checkMobileFilterScroll, 260);
+    }
+  }, [isMobileViewport, mobileFeedTab, selectedCategory]);
 
   // Sync category with URL query param if present
   useEffect(() => {
@@ -1377,12 +1423,21 @@ export const Home: React.FC = () => {
   const isTrendingFeed = isMobileViewport && mobileFeedTab === 'trending';
   const isExploreFeed = isMobileViewport && mobileFeedTab === 'explore';
 
+  const blockedCreatorIds = React.useMemo(
+    () => blockService.getBlockedIds(currentUser?.uid),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [currentUser?.uid, blockedUsersVersion]
+  );
+
   // Stable YouTube-style feed layout:
   // For 'All': Top 3 videos in Row 1 above Shorts shelf, then More Videos below Shorts.
   // For specific category: all filtered category videos in Row 1.
   const firstRowVideos = React.useMemo(() => {
-    return selectedCategory === 'All' ? videos.slice(0, 3) : videos;
-  }, [selectedCategory, videos]);
+    const visible = blockedCreatorIds.size === 0
+      ? videos
+      : videos.filter((v) => !v.creatorId || !blockedCreatorIds.has(v.creatorId));
+    return selectedCategory === 'All' ? visible.slice(0, 3) : visible;
+  }, [selectedCategory, videos, blockedCreatorIds]);
 
   const firstRowIdsKey = React.useMemo(() => {
     return selectedCategory === 'All' ? firstRowVideos.map(v => v.videoId).join(',') : '';
@@ -1412,12 +1467,17 @@ export const Home: React.FC = () => {
     const seen = new Set(firstRowVideos.map(v => v.videoId));
     const uniqueVideos: Video[] = [];
     for (const video of [...baseMoreVideos, ...extraMoreVideos]) {
-      if (!video.videoId || seen.has(video.videoId) || blocked.has(video.videoId)) continue;
+      if (
+        !video.videoId ||
+        seen.has(video.videoId) ||
+        blocked.has(video.videoId) ||
+        (video.creatorId && blockedCreatorIds.has(video.creatorId))
+      ) continue;
       seen.add(video.videoId);
       uniqueVideos.push(video);
     }
     return uniqueVideos;
-  }, [baseMoreVideos, extraMoreVideos, firstRowVideos, currentUser?.uid, notInterestedVersion]);
+  }, [baseMoreVideos, extraMoreVideos, firstRowVideos, currentUser?.uid, notInterestedVersion, blockedCreatorIds]);
 
   const displayedMoreVideos = React.useMemo(() => {
     return allMoreVideos.slice(0, moreDisplayCount);
@@ -1504,93 +1564,127 @@ export const Home: React.FC = () => {
         </div>
       )}
 
-      {/* Top Filter Bar: Mobile Instagram-style All/Following tabs | Desktop YouTube-style Category Chips */}
-      <div className="si-filter-bar sticky top-0 z-20 bg-white/98 dark:bg-[#0f0f0f]/98 md:bg-white/95 md:dark:bg-[#0f0f0f] md:backdrop-blur-md border-b border-[#e5e5e5] dark:border-[#262626] transition-colors shadow-2xs">
-        <div className="relative max-w-7xl mx-auto px-3 sm:px-6">
-          {/* Mobile Only: Clean 4-Tab Filter Bar (All · Trending · Explore · Following) */}
-          <div
-            role="navigation"
-            aria-label={isHindi ? 'होम फ़ीड फ़िल्टर' : 'Home feed filter'}
-            className="grid grid-cols-4 md:hidden w-full"
-          >
-            <button
-              type="button"
-              aria-current={mobileFeedTab === 'all' ? 'true' : undefined}
-              onClick={() => {
-                setMobileFeedTab('all');
-                if (selectedCategory !== 'All') {
-                  handleCategorySelect('All');
-                }
-                window.scrollTo({ top: 0, behavior: 'instant' });
-              }}
-              className={`relative h-10 text-[13px] transition-colors cursor-pointer flex items-center justify-center select-none whitespace-nowrap px-1 ${
-                mobileFeedTab === 'all'
-                  ? 'font-bold text-slate-900 dark:text-white'
-                  : 'font-medium text-slate-500 dark:text-slate-400 active:text-slate-800 dark:active:text-slate-200'
-              }`}
-            >
-              <span>{isHindi ? 'सभी' : 'All'}</span>
-              {mobileFeedTab === 'all' && (
-                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-9 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
-              )}
-            </button>
+      {/* Top Filter Bar: Mobile Priority Tabs + Scrollable Categories & Sheet | Desktop YouTube-style Category Chips */}
+      <div
+        data-no-pull-refresh="true"
+        className="si-filter-bar sticky top-0 z-20 bg-white/98 dark:bg-[#0f0f0f]/98 md:bg-white/95 md:dark:bg-[#0f0f0f] md:backdrop-blur-md border-b border-[#e5e5e5] dark:border-[#262626] transition-colors shadow-2xs"
+      >
+        <div className="relative max-w-7xl mx-auto px-0 md:px-6">
+          {/* Mobile Only: Swipeable Priority Feeds (All · Explore · Following · Trending) + Divider + All Categories + Arrows */}
+          <div className="relative flex md:hidden items-center h-12 w-full">
+            {/* Mobile Left Scroll Arrow */}
+            {canScrollMobileLeft && (
+              <div className="si-filter-fade-left absolute left-0 top-0 bottom-0 z-10 flex items-center pl-1.5 pr-4 bg-gradient-to-r from-white via-white/95 to-transparent dark:from-[#0f0f0f] dark:via-[#0f0f0f]">
+                <button
+                  type="button"
+                  onClick={() => scrollMobileFilter('left')}
+                  className="w-7 h-7 rounded-full bg-white dark:bg-[#272727] hover:bg-slate-100 dark:hover:bg-[#3f3f3f] shadow-sm border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer transition-all active:scale-95"
+                  aria-label={isHindi ? 'बाएँ स्क्रॉल करें' : 'Scroll left'}
+                >
+                  <ChevronLeft className="w-4 h-4 stroke-[2.5]" />
+                </button>
+              </div>
+            )}
 
-            <button
-              type="button"
-              aria-current={mobileFeedTab === 'trending' ? 'true' : undefined}
-              onClick={() => {
-                setMobileFeedTab('trending');
-                window.scrollTo({ top: 0, behavior: 'instant' });
-              }}
-              className={`relative h-10 text-[13px] transition-colors cursor-pointer flex items-center justify-center select-none whitespace-nowrap px-1 ${
-                mobileFeedTab === 'trending'
-                  ? 'font-bold text-slate-900 dark:text-white'
-                  : 'font-medium text-slate-500 dark:text-slate-400 active:text-slate-800 dark:active:text-slate-200'
-              }`}
+            <div
+              ref={mobileFilterScrollRef}
+              onScroll={checkMobileFilterScroll}
+              role="navigation"
+              aria-label={isHindi ? 'होम फ़ीड और श्रेणियाँ' : 'Home feed and categories'}
+              data-no-scrollbar="true"
+              style={{ scrollbarWidth: 'none', msOverflowStyle: 'none', WebkitOverflowScrolling: 'touch' }}
+              className={`flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto touch-pan-x scrollbar-none no-scrollbar py-1.5 scroll-smooth select-none ${
+                canScrollMobileLeft ? 'pl-9' : 'pl-3'
+              } ${canScrollMobileRight ? 'pr-9' : 'pr-3'}`}
             >
-              <span>{isHindi ? 'ट्रेंडिंग' : 'Trending'}</span>
-              {mobileFeedTab === 'trending' && (
-                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-11 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
-              )}
-            </button>
+              {/* Priority Feed Buttons */}
+              {(
+                [
+                  { id: 'all', label: isHindi ? 'सभी' : 'All' },
+                  { id: 'explore', label: isHindi ? 'एक्सप्लोर' : 'Explore' },
+                  { id: 'following', label: isHindi ? 'फ़ॉलोइंग' : 'Following' },
+                  { id: 'trending', label: isHindi ? 'ट्रेंडिंग' : 'Trending' },
+                ] as const
+              ).map((tab) => {
+                const isSelected =
+                  tab.id === 'all'
+                    ? mobileFeedTab === 'all' && selectedCategory === 'All'
+                    : mobileFeedTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-filter-key={tab.id === 'all' ? 'cat:All' : `tab:${tab.id}`}
+                    aria-current={isSelected ? 'true' : undefined}
+                    onClick={() => {
+                      setMobileFeedTab(tab.id);
+                      if (tab.id === 'all' && selectedCategory !== 'All') {
+                        handleCategorySelect('All');
+                      }
+                      window.scrollTo({ top: 0, behavior: 'instant' });
+                    }}
+                    className={`h-8 px-3 rounded-lg text-[12.5px] whitespace-nowrap shrink-0 flex items-center justify-center border transition-colors duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                      isSelected
+                        ? 'si-chip-active shadow-xs'
+                        : 'si-chip-inactive'
+                    }`}
+                  >
+                    <span className="font-semibold">{tab.label}</span>
+                  </button>
+                );
+              })}
 
-            <button
-              type="button"
-              aria-current={mobileFeedTab === 'explore' ? 'true' : undefined}
-              onClick={() => {
-                setMobileFeedTab('explore');
-                window.scrollTo({ top: 0, behavior: 'instant' });
-              }}
-              className={`relative h-10 text-[13px] transition-colors cursor-pointer flex items-center justify-center select-none whitespace-nowrap px-1 ${
-                mobileFeedTab === 'explore'
-                  ? 'font-bold text-slate-900 dark:text-white'
-                  : 'font-medium text-slate-500 dark:text-slate-400 active:text-slate-800 dark:active:text-slate-200'
-              }`}
-            >
-              <span>{isHindi ? 'एक्सप्लोर' : 'Explore'}</span>
-              {mobileFeedTab === 'explore' && (
-                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-11 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
-              )}
-            </button>
+              {/* Subtle Hairline Divider between Priority Feeds and Topic Categories */}
+              <span
+                aria-hidden="true"
+                className="w-px h-5 bg-slate-200 dark:bg-white/15 shrink-0 mx-0.5"
+              />
 
-            <button
-              type="button"
-              aria-current={mobileFeedTab === 'following' ? 'true' : undefined}
-              onClick={() => {
-                setMobileFeedTab('following');
-                window.scrollTo({ top: 0, behavior: 'instant' });
-              }}
-              className={`relative h-10 text-[13px] transition-colors cursor-pointer flex items-center justify-center select-none whitespace-nowrap px-1 ${
-                mobileFeedTab === 'following'
-                  ? 'font-bold text-slate-900 dark:text-white'
-                  : 'font-medium text-slate-500 dark:text-slate-400 active:text-slate-800 dark:active:text-slate-200'
-              }`}
-            >
-              <span>{isHindi ? 'फ़ॉलोइंग' : 'Following'}</span>
-              {mobileFeedTab === 'following' && (
-                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-11 h-[2px] rounded-full bg-[#065fd4] dark:bg-white" />
-              )}
-            </button>
+              {/* Remaining Topic Categories */}
+              {categoriesList
+                .filter((cat) => cat !== 'All')
+                .map((cat) => {
+                  const isSelected = mobileFeedTab === 'all' && selectedCategory === cat;
+                  const label = isHindi ? (categoryHindiMap[cat] || cat) : cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      data-filter-key={`cat:${cat}`}
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        setMobileFeedTab('all');
+                        if (selectedCategory !== cat) {
+                          handleCategorySelect(cat);
+                        } else {
+                          window.scrollTo({ top: 0, behavior: 'instant' });
+                        }
+                      }}
+                      className={`h-8 px-3 rounded-lg text-[12.5px] whitespace-nowrap shrink-0 flex items-center justify-center border transition-colors duration-150 cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                        isSelected
+                          ? 'si-chip-active shadow-xs'
+                          : 'si-chip-inactive'
+                      }`}
+                    >
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+            </div>
+
+            {/* Mobile Right Scroll Arrow */}
+            {canScrollMobileRight && (
+              <div className="si-filter-fade-right absolute right-0 top-0 bottom-0 z-10 flex items-center pl-4 pr-1.5 bg-gradient-to-l from-white via-white/95 to-transparent dark:from-[#0f0f0f] dark:via-[#0f0f0f]">
+                <button
+                  type="button"
+                  onClick={() => scrollMobileFilter('right')}
+                  className="w-7 h-7 rounded-full bg-white dark:bg-[#272727] hover:bg-slate-100 dark:hover:bg-[#3f3f3f] shadow-sm border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 cursor-pointer transition-all active:scale-95"
+                  aria-label={isHindi ? 'दाएँ स्क्रॉल करें' : 'Scroll right'}
+                >
+                  <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Desktop Only: Left Scroll Button with Gradient Fade */}

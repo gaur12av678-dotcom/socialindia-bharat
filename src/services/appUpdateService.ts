@@ -2,6 +2,8 @@ import { adminConfigService } from './adminConfigService';
 
 export const DEFAULT_RELEASE_APK_URL =
   'https://github.com/gaur12av678-dotcom/socialindia-bharat/releases/download/latest-apk/app-release.apk';
+export const PLAY_STORE_URL =
+  'https://play.google.com/store/apps/details?id=us.ci.socialindia';
 
 export const NATIVE_MANIFEST_UPDATED_EVENT = 'socialindia:native-manifest-updated';
 export const CHECK_APP_UPDATE_EVENT = 'socialindia:check-app-update';
@@ -337,8 +339,8 @@ export function triggerApkInstall(
 
   if (typeof window !== 'undefined') {
     if (info.isAndroidApk) {
-      // Legacy SocialIndia APKs intercept external github.com URLs in shouldOverrideUrlLoading
-      window.location.href = resolvedUrl;
+      // Play Store builds do not ship a native APK sideloader; send users to Google Play Store.
+      window.open(PLAY_STORE_URL, '_blank', 'noopener,noreferrer');
     } else {
       const anchor = document.createElement('a');
       anchor.href = resolvedUrl;

@@ -5,7 +5,6 @@ import { needsUserOnboarding } from './utils/creatorEncouragement';
 import { useRouter } from './hooks/useRouter';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AndroidOAuthBridge } from './components/AndroidOAuthBridge';
-import { AppUpdateModal } from './components/AppUpdateModal';
 import { ShareModal } from './components/ShareModal';
 import { ChristmasCelebration } from './components/ChristmasCelebration';
 import {
@@ -27,7 +26,6 @@ const WelcomePage = lazyWithRetry(() => import('./pages/Welcome').then(m => ({ d
 const SignInPage = lazyWithRetry(() => import('./pages/SignIn').then(m => ({ default: m.SignInPage })));
 const Downloads = lazyWithRetry(() => import('./pages/Downloads').then(m => ({ default: m.Downloads })));
 const ChatPage = lazyWithRetry(() => import('./pages/Chat').then(m => ({ default: m.ChatPage })));
-const GetAppPage = lazyWithRetry(() => import('./pages/GetApp').then(m => ({ default: m.GetAppPage })));
 const DeleteAccountPage = lazyWithRetry(() => import('./pages/DeleteAccount').then(m => ({ default: m.DeleteAccountPage })));
 const PlayStoreKitPage = lazyWithRetry(() => import('./pages/PlayStoreKit').then(m => ({ default: m.PlayStoreKitPage })));
 
@@ -497,10 +495,6 @@ function MainAppContent() {
       'language',
       'guidelines',
       'help',
-      'download-app',
-      'get-app',
-      'apk',
-      'app',
       'delete-account',
       'account-deletion',
       'playstore-kit',
@@ -575,18 +569,6 @@ function MainAppContent() {
   }
   if (route.path === 'playstore-kit') {
     return <Suspense fallback={<RouteFallback />}><PlayStoreKitPage /></Suspense>;
-  }
-  if (
-    route.path === 'download-app' ||
-    route.path === 'get-app' ||
-    route.path === 'apk' ||
-    route.path === 'app'
-  ) {
-    return (
-      <Suspense fallback={<RouteFallback />}>
-        <GetAppPage />
-      </Suspense>
-    );
   }
 
   const isNativeAndroidApp = isAndroidApkWebView();
@@ -739,11 +721,6 @@ function MainAppContent() {
         return <CreatorStudio />;
       case 'settings':
         return <Settings />;
-      case 'download-app':
-      case 'app':
-      case 'apk':
-      case 'get-app':
-        return <Settings initialTab="app_download" />;
       case 'profile-menu':
         return <MobileMenu />;
       case 'chat':
@@ -827,7 +804,6 @@ export default function App() {
   return (
     <AppProvider>
       <MainAppContent />
-      <AppUpdateModal />
       <ShareModal />
       <ChristmasCelebration />
     </AppProvider>

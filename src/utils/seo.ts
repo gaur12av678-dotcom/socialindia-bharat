@@ -110,34 +110,10 @@ export const ROUTE_SEO_META: Record<string, RouteSeoMeta> = {
     canonicalPath: 'delete-account',
   },
   downloads: {
-    title: 'Download SocialIndia App – Android APK & PWA',
+    title: 'Offline Downloads – SocialIndia',
     description:
-      'Download the SocialIndia Android app (APK) or install the fast PWA to watch videos, explore Clips, and chat on mobile.',
+      'Watch your saved videos and Clips offline anytime in the SocialIndia Downloads library.',
     canonicalPath: 'downloads',
-  },
-  'download-app': {
-    title: 'Download SocialIndia App for Android (APK)',
-    description:
-      'Download the official SocialIndia Android APK. Watch videos, explore Clips, connect with creators, and chat across India.',
-    canonicalPath: 'download-app',
-  },
-  'get-app': {
-    title: 'Download SocialIndia App for Android (APK)',
-    description:
-      'Download the official SocialIndia Android APK. Watch videos, explore Clips, connect with creators, and chat across India.',
-    canonicalPath: 'download-app',
-  },
-  apk: {
-    title: 'Download SocialIndia App for Android (APK)',
-    description:
-      'Download the official SocialIndia Android APK. Watch videos, explore Clips, connect with creators, and chat across India.',
-    canonicalPath: 'download-app',
-  },
-  app: {
-    title: 'Download SocialIndia App for Android (APK)',
-    description:
-      'Download the official SocialIndia Android APK. Watch videos, explore Clips, connect with creators, and chat across India.',
-    canonicalPath: 'download-app',
   },
   guidelines: {
     title: 'Community Guidelines & Safety – SocialIndia',

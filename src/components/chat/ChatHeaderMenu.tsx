@@ -21,6 +21,7 @@ import {
   ChevronRight,
   ArrowLeft,
   Download,
+  UserX,
 } from 'lucide-react';
 import { ChatMessage, ChatSession } from '../../types';
 import { UserAvatar } from '../UserAvatar';
@@ -247,6 +248,8 @@ interface ChatThreeDotMenuProps {
   onOpenBackground: () => void;
   onToggleShortcut: () => void;
   onClearHistory?: () => void;
+  isBlocked?: boolean;
+  onToggleBlock?: () => void;
   autoSavePhotos?: boolean;
   onToggleAutoSavePhotos?: () => void;
 }
@@ -272,6 +275,8 @@ export const ChatThreeDotMenu: React.FC<ChatThreeDotMenuProps> = ({
   onOpenBackground,
   onToggleShortcut,
   onClearHistory,
+  isBlocked = false,
+  onToggleBlock,
   autoSavePhotos = true,
   onToggleAutoSavePhotos,
 }) => {
@@ -646,6 +651,28 @@ export const ChatThreeDotMenu: React.FC<ChatThreeDotMenuProps> = ({
               <span className="flex-1 truncate">{item.label}</span>
             </button>
           ))}
+
+          {!isPocket && onToggleBlock && (
+            <>
+              <div className="my-1 border-t border-slate-100 dark:border-[#2e3036]" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onClose();
+                  onToggleBlock();
+                }}
+                className="w-full px-4 py-2.5 text-left text-[13px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-3 hover:bg-rose-50 dark:hover:bg-rose-950/30 active:scale-[0.98] transition-all cursor-pointer"
+              >
+                <UserX className="w-4 h-4" />
+                <span>
+                  {isBlocked
+                    ? isHindi ? 'यूज़र अनब्लॉक करें' : 'Unblock user'
+                    : isHindi ? 'यूज़र ब्लॉक करें' : 'Block user'}
+                </span>
+              </button>
+            </>
+          )}
 
           {onClearHistory && (
             <>

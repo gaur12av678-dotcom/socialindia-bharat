@@ -1210,24 +1210,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                           </span>
                         </button>
 
-                        <button
-                          onClick={() => {
-                            setProfileDropdownOpen(false);
-                            navigate('settings', 'app_download');
-                          }}
-                          className="w-full px-3 py-2 rounded-xl hover:bg-emerald-50/80 dark:hover:bg-emerald-950/30 flex items-center gap-3 transition-colors duration-150 cursor-pointer group"
-                        >
-                          <div className="w-5 h-5 flex items-center justify-center shrink-0 text-emerald-600 dark:text-emerald-400">
-                            <Smartphone className="w-4 h-4" />
-                          </div>
-                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 group-hover:text-slate-900 dark:group-hover:text-white transition-colors flex-1 text-left flex items-center justify-between">
-                            <span>{isHindi ? 'ऐप डाउनलोड करें (APK)' : 'Download App (APK)'}</span>
-                            <span className="px-1.5 py-0.2 rounded-md bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-[9px] font-black uppercase">
-                              APK
-                            </span>
-                          </span>
-                        </button>
-
                         {currentUserProfile?.role === 'admin' && (
                           <button
                             onClick={() => {
@@ -1364,8 +1346,6 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           const isPlaylistsActive = route.path === 'playlists' || route.path === 'playlist';
           const isSavedActive = route.path === 'saved';
           const isDownloadsActive = route.path === 'downloads';
-          const isGetAppActive =
-            route.path === 'settings' && (route.param === 'app_download' || route.param === 'download');
           const isAdminActive = route.path === 'admin';
 
           const navItemClass = (active: boolean) =>
@@ -1730,24 +1710,9 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
 
                     <div className="h-px bg-slate-200/75 dark:bg-white/[0.07] mx-1" />
 
-                    {/* App & Admin */}
-                    <div className="space-y-0.5">
-                      <button
-                        type="button"
-                        onClick={() => navigate('settings', 'app_download')}
-                        aria-current={isGetAppActive ? 'page' : undefined}
-                        className={navItemClass(isGetAppActive)}
-                      >
-                        <span className="flex items-center gap-3 min-w-0">
-                          <Smartphone className={navIconClass(isGetAppActive)} strokeWidth={isGetAppActive ? 2.2 : 1.8} />
-                          <span className="truncate">{isHindi ? 'मोबाइल ऐप' : 'Get app'}</span>
-                        </span>
-                        <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 shrink-0">
-                          Android
-                        </span>
-                      </button>
-
-                      {currentUserProfile?.role === 'admin' && (
+                    {/* Admin */}
+                    {currentUserProfile?.role === 'admin' && (
+                      <div className="space-y-0.5">
                         <button
                           type="button"
                           onClick={() => navigate('admin')}
@@ -1761,8 +1726,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
                           <ShieldCheck className="w-[18px] h-[18px] shrink-0" strokeWidth={1.9} />
                           <span className="truncate">{t('nav_admin', 'Admin Hub')}</span>
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Quiet Footer Links */}

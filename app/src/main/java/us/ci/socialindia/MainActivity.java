@@ -54,6 +54,11 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import androidx.webkit.ServiceWorkerControllerCompat;
 import androidx.webkit.ServiceWorkerWebSettingsCompat;
@@ -103,6 +108,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String PREFS_NAME = "socialindia_prefs";
     private static final String PREF_ASKED_NOTIF_PERM = "asked_notification_permission";
 
+    private View rootContainer;
     private WebView webView;
     private SwipeRefreshLayout swipeRefreshLayout;
     private ProgressBar progressBar;
@@ -239,9 +245,26 @@ public class MainActivity extends AppCompatActivity {
     @SuppressLint("SetJavaScriptEnabled")
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_main);
 
         // Bind Views
+        rootContainer = findViewById(R.id.rootContainer);
+        if (rootContainer != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(rootContainer, (view, windowInsets) -> {
+                if (isLandscapeFullscreenLocked) {
+                    view.setPadding(0, 0, 0, 0);
+                    return WindowInsetsCompat.CONSUMED;
+                }
+                Insets insets = windowInsets.getInsets(
+                        WindowInsetsCompat.Type.systemBars()
+                                | WindowInsetsCompat.Type.displayCutout()
+                                | WindowInsetsCompat.Type.ime()
+                );
+                view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+                return WindowInsetsCompat.CONSUMED;
+            });
+        }
         webView = findViewById(R.id.webView);
         swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout);
         progressBar = findViewById(R.id.progressBar);
@@ -325,7 +348,7 @@ public class MainActivity extends AppCompatActivity {
         webSettings.setJavaScriptEnabled(true);
         webSettings.setDomStorageEnabled(true);
         webSettings.setDatabaseEnabled(true);
-        webSettings.setAllowFileAccess(true);
+        webSettings.setAllowFileAccess(false);
         webSettings.setAllowContentAccess(true);
 
         // Viewport & Scaling
@@ -349,15 +372,15 @@ public class MainActivity extends AppCompatActivity {
                 swSettings.setAllowContentAccess(true);
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_FILE_ACCESS)) {
-                swSettings.setAllowFileAccess(true);
+                swSettings.setAllowFileAccess(false);
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_CACHE_MODE)) {
                 swSettings.setCacheMode(WebSettings.LOAD_DEFAULT);
             }
         }
 
-        // Mixed Content
-        webSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        // Mixed Content (strict HTTPS-only for Play Store security compliance)
+        webSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
         // User Agent (dynamically includes real APK versionName & versionCode)
         String originalUA = webSettings.getUserAgentString();
@@ -378,13 +401,21 @@ public class MainActivity extends AppCompatActivity {
         // Expose native Google Sign-In & Custom Tab OAuth bridge to WebView JS
         webView.addJavascriptInterface(new AndroidAuthBridge(), "SocialIndiaAndroid");
 
-        // Open external downloads safely in the system browser (no in-app APK sideloading for Play Store compliance)
+        // Open external downloads safely (never launch direct .apk sideloads from Play Store builds)
         webView.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
-            if (url != null) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (Exception ignored) {}
+            if (url == null || url.trim().isEmpty()) return;
+            String lowerUrl = url.trim().toLowerCase(Locale.ROOT);
+            String lowerMime = mimetype != null ? mimetype.toLowerCase(Locale.ROOT) : "";
+            if (lowerUrl.contains(".apk") || "application/vnd.android.package-archive".equals(lowerMime)) {
+                openPlayStoreListing();
+                return;
             }
+            Uri uri = Uri.parse(url.trim());
+            String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
+            if (!"https".equals(scheme) && !"http".equals(scheme)) return;
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, uri));
+            } catch (Exception ignored) {}
         });
 
         // Set WebViewClient
@@ -558,11 +589,14 @@ public class MainActivity extends AppCompatActivity {
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
 
         Window window = getWindow();
-        window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_FULLSCREEN |
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
+        if (controller != null) {
+            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsetsCompat.Type.systemBars());
+        }
+        if (rootContainer != null) {
+            ViewCompat.requestApplyInsets(rootContainer);
+        }
     }
 
     private void exitImmersiveLandscape() {
@@ -574,8 +608,13 @@ public class MainActivity extends AppCompatActivity {
         );
 
         Window window = getWindow();
-        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
+        if (controller != null) {
+            controller.show(WindowInsetsCompat.Type.systemBars());
+        }
+        if (rootContainer != null) {
+            ViewCompat.requestApplyInsets(rootContainer);
+        }
     }
 
     private void showCustomView(View view, WebChromeClient.CustomViewCallback callback) {
@@ -612,6 +651,26 @@ public class MainActivity extends AppCompatActivity {
 
         // Restore previous orientation & System UI
         exitImmersiveLandscape();
+    }
+
+    private void openPlayStoreListing() {
+        runOnUiThread(() -> {
+            try {
+                Intent playIntent = new Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("market://details?id=" + getPackageName())
+                );
+                startActivity(playIntent);
+            } catch (Exception e) {
+                try {
+                    Intent webIntent = new Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://play.google.com/store/apps/details?id=" + getPackageName())
+                    );
+                    startActivity(webIntent);
+                } catch (Exception ignored) {}
+            }
+        });
     }
 
     // ==========================================
@@ -657,23 +716,7 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void downloadAndInstallUpdate(String apkUrl, String versionName) {
             // Direct users to Google Play Store instead of sideloading APKs
-            runOnUiThread(() -> {
-                try {
-                    Intent playIntent = new Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("market://details?id=" + getPackageName())
-                    );
-                    startActivity(playIntent);
-                } catch (Exception e) {
-                    try {
-                        Intent webIntent = new Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://play.google.com/store/apps/details?id=" + getPackageName())
-                        );
-                        startActivity(webIntent);
-                    } catch (Exception ignored) {}
-                }
-            });
+            openPlayStoreListing();
         }
 
         @JavascriptInterface

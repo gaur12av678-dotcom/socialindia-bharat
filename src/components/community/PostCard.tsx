@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { CommunityPost, PostComment, ReportCategory } from '../../types';
 import { postService } from '../../services/postService';
 import { reportService } from '../../services/reportService';
+import { blockService } from '../../services/blockService';
 import { subscriptionService } from '../../services/subscriptionService';
 import { useApp } from '../../context/AppContext';
 import { useRouter } from '../../hooks/useRouter';
@@ -32,7 +33,8 @@ import {
   X,
   Loader2,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  UserX
 } from 'lucide-react';
 
 const authorProfileRefreshes = new Map<string, ReturnType<typeof userService.getUserProfile>>();
@@ -745,6 +747,38 @@ export const PostCard: React.FC<PostCardProps> = ({ post, onPostDeleted, showFol
                 {!isAuthor && (
                   <>
                     <div className="my-1 border-t border-slate-100 dark:border-white/[0.07]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        if (!currentUser) {
+                          addToast(
+                            isHindi ? 'ब्लॉक करने के लिए कृपया साइन इन करें।' : 'Please sign in to block users.',
+                            'info'
+                          );
+                          navigate('signin');
+                          return;
+                        }
+                        if (!post.authorId) return;
+                        blockService.blockUser(currentUser.uid, {
+                          uid: post.authorId,
+                          displayName: post.authorDisplayName,
+                          username: post.authorUsername,
+                          photoURL: post.authorPhotoURL,
+                        });
+                        addToast(
+                          isHindi
+                            ? `@${post.authorUsername || 'user'} को ब्लॉक किया गया।`
+                            : `Blocked @${post.authorUsername || 'user'}.`,
+                          'info'
+                        );
+                      }}
+                      className="w-full min-h-[42px] px-3.5 py-2.5 text-[13px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.06] flex items-center gap-2.5 text-left cursor-pointer transition-colors"
+                    >
+                      <UserX className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                      <span>{isHindi ? 'यूज़र ब्लॉक करें' : 'Block user'}</span>
+                    </button>
                     <button
                       type="button"
                       role="menuitem"

@@ -20,6 +20,7 @@ import {
 import { Comment, User, Video } from '../types';
 import { UserAvatar } from './UserAvatar';
 import { formatTimeAgo } from '../utils/videoUtils';
+import { blockService } from '../services/blockService';
 
 const formatCompactCount = (count?: number): string => {
   const safe = Number(count || 0);
@@ -134,9 +135,23 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
   const bottomInputRef = useRef<HTMLInputElement | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
+  const [blockedUsersVersion, setBlockedUsersVersion] = useState(0);
+
+  useEffect(() => {
+    return blockService.subscribeBlockedUsers(() => setBlockedUsersVersion((v) => v + 1));
+  }, []);
+
+  const blockedUserIds = useMemo(
+    () => blockService.getBlockedIds(currentUserUid),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [currentUserUid, blockedUsersVersion]
+  );
+
   // Sort comments cleanly for Top vs Newest while keeping pinned comments on top
   const sortedTopLevelComments = useMemo(() => {
-    const list = comments.filter((c) => !c.parentCommentId);
+    const list = comments.filter(
+      (c) => !c.parentCommentId && (!c.uid || !blockedUserIds.has(c.uid))
+    );
     return [...list].sort((a, b) => {
       if (Boolean(a.isPinned) !== Boolean(b.isPinned)) {
         return a.isPinned ? -1 : 1;
@@ -149,17 +164,17 @@ export const VideoCommentsPanel: React.FC<VideoCommentsPanelProps> = ({
       const timeB = new Date(b.createdAt).getTime() || 0;
       return timeB - timeA;
     });
-  }, [comments, sortMode]);
+  }, [comments, sortMode, blockedUserIds]);
 
   const repliesByParentId = useMemo(() => {
     const map: Record<string, Comment[]> = {};
     for (const c of comments) {
-      if (!c.parentCommentId) continue;
+      if (!c.parentCommentId || (c.uid && blockedUserIds.has(c.uid))) continue;
       if (!map[c.parentCommentId]) map[c.parentCommentId] = [];
       map[c.parentCommentId].push(c);
     }
     return map;
-  }, [comments]);
+  }, [comments, blockedUserIds]);
 
   const visibleTopLevelComments = sortedTopLevelComments.slice(0, visibleCommentsCount);
   const remainingCount = sortedTopLevelComments.length - visibleTopLevelComments.length;

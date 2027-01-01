@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { useRouter } from '../hooks/useRouter';
 import { chatService, computeNextMessageReactions } from '../services/chatService';
 import { userService } from '../services/userService';
+import { blockService } from '../services/blockService';
 import { ChatMessage, ChatSession, User } from '../types';
 import { 
   Search, 
@@ -3453,6 +3454,41 @@ export const ChatPage: React.FC = () => {
                 onOpenBackground={() => setShowBgModal(true)}
                 onToggleShortcut={() => handleToggleShortcutChat()}
                 onClearHistory={!isGroup ? () => void handleDeleteConversation() : undefined}
+                isBlocked={
+                  !isGroup && !isPocket && selectedUser?.userId
+                    ? blockService.isBlocked(currentUser?.uid, selectedUser.userId)
+                    : false
+                }
+                onToggleBlock={
+                  !isGroup && !isPocket && selectedUser?.userId
+                    ? () => {
+                        if (!currentUser) return;
+                        const targetId = selectedUser.userId;
+                        if (blockService.isBlocked(currentUser.uid, targetId)) {
+                          blockService.unblockUser(currentUser.uid, targetId);
+                          addToast(
+                            isHindi
+                              ? `@${selectedUser.username || 'user'} को अनब्लॉक किया गया।`
+                              : `Unblocked @${selectedUser.username || 'user'}.`,
+                            'success'
+                          );
+                        } else {
+                          blockService.blockUser(currentUser.uid, {
+                            uid: targetId,
+                            displayName: selectedUser.displayName,
+                            username: selectedUser.username,
+                            photoURL: selectedUser.photoURL,
+                          });
+                          addToast(
+                            isHindi
+                              ? `@${selectedUser.username || 'user'} को ब्लॉक किया गया।`
+                              : `Blocked @${selectedUser.username || 'user'}.`,
+                            'info'
+                          );
+                        }
+                      }
+                    : undefined
+                }
                 autoSavePhotos={autoSavePhotos}
                 onToggleAutoSavePhotos={() => {
                   const next = !autoSavePhotos;

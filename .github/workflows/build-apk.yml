@@ -1,20 +1,14 @@
 name: Build SocialIndia APK
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'app/**'
-      - 'build.gradle'
-      - 'settings.gradle'
-      - 'gradle/**'
-      - 'public/app-version.json'
-      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
     inputs:
+      version_code:
+        description: 'Optional custom versionCode (defaults to app/build.gradle value)'
+        required: false
+        type: string
       version_name:
-        description: 'Optional custom versionName (e.g. 2.5.0). Leave empty for auto 2.<run_number>.0'
+        description: 'Optional custom versionName (defaults to app/build.gradle value)'
         required: false
         type: string
       min_supported_version_code:
@@ -106,16 +100,15 @@ jobs:
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
 
-      - name: Compute Dynamic APK Version
+      - name: Resolve Manual APK Version
         id: app_version
         run: |
-          VERSION_CODE=$((10 + GITHUB_RUN_NUMBER))
+          GRADLE_CODE=$(grep -oE 'androidVersionCode[^"]*"([0-9]+)"' app/build.gradle | grep -oE '[0-9]+' | tail -n 1 || echo "11")
+          GRADLE_NAME=$(grep -oE 'androidVersionName[^"]*"([^"]+)"' app/build.gradle | tail -n 1 | sed -E 's/.*"([^"]+)"$/\1/' || echo "2.1.0")
+          INPUT_CODE="${{ github.event.inputs.version_code }}"
           INPUT_NAME="${{ github.event.inputs.version_name }}"
-          if [ -n "$INPUT_NAME" ]; then
-            VERSION_NAME="$INPUT_NAME"
-          else
-            VERSION_NAME="2.${GITHUB_RUN_NUMBER}.0"
-          fi
+          VERSION_CODE="${INPUT_CODE:-$GRADLE_CODE}"
+          VERSION_NAME="${INPUT_NAME:-$GRADLE_NAME}"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "Building SocialIndia APK v${VERSION_NAME} (versionCode=${VERSION_CODE})"

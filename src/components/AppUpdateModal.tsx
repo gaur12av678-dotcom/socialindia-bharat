@@ -16,6 +16,7 @@ import {
   CHECK_APP_UPDATE_EVENT,
   NATIVE_MANIFEST_UPDATED_EVENT,
   OPEN_AND_START_APP_UPDATE_EVENT,
+  PLAY_STORE_URL,
   NativeUpdateProgress,
   dismissUpdatePrompt,
   fetchLatestApkReleaseInfo,
@@ -376,18 +377,24 @@ export const AppUpdateModal: React.FC = () => {
             <p className="font-medium">
               {progressState.error ||
                 (isHindi
-                  ? 'इन-ऐप डाउनलोड पूरा नहीं हो सका।'
-                  : 'Could not download update inside the app.')}
+                  ? 'इन-ऐप अपडेट पूरा नहीं हो सका।'
+                  : 'Could not open update right now.')}
             </p>
             <a
-              href={releaseInfo.apkUrl}
+              href={installedInfo.isAndroidApk ? PLAY_STORE_URL : releaseInfo.apkUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 font-semibold text-[#065fd4] dark:text-[#3ea6ff] hover:underline"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>
-                {isHindi ? 'ब्राउज़र से सीधा APK डाउनलोड करें' : 'Download APK directly in browser'}
+                {installedInfo.isAndroidApk
+                  ? isHindi
+                    ? 'Google Play Store पर अपडेट करें'
+                    : 'Update on Google Play Store'
+                  : isHindi
+                    ? 'ब्राउज़र से सीधा APK डाउनलोड करें'
+                    : 'Download APK directly in browser'}
               </span>
             </a>
           </div>

@@ -105,9 +105,9 @@ const sharedFooterHtml = `
         </div>
       </div>
       <div>
-        <strong style="display:block;margin-bottom:8px;color:#0f172a;">Products &amp; Growth</strong>
+        <strong style="display:block;margin-bottom:8px;color:#0f172a;">Library</strong>
         <div style="display:flex;flex-direction:column;gap:6px;">
-          <a href="/downloads" style="color:#2563eb;text-decoration:none;">Download App (APK &amp; PWA)</a>
+          <a href="/downloads" style="color:#2563eb;text-decoration:none;">Offline Downloads</a>
         </div>
       </div>
       <div>
@@ -126,6 +126,7 @@ const sharedFooterHtml = `
           <a href="/privacy" style="color:#2563eb;text-decoration:none;">Privacy Policy</a>
           <a href="/terms" style="color:#2563eb;text-decoration:none;">Terms of Service</a>
           <a href="/guidelines" style="color:#2563eb;text-decoration:none;">Community Guidelines</a>
+          <a href="/delete-account" style="color:#2563eb;text-decoration:none;">Delete Account</a>
         </div>
       </div>
     </div>
@@ -178,7 +179,7 @@ const pages = [
         <li>Watch long-form videos and explore vertical <a href="/clips">SocialIndia Clips</a> in high definition.</li>
         <li>Share photos, updates, and polls in the <a href="/explore">Community Feed</a>.</li>
         <li>Build your channel and track earnings in <a href="/studio">Creator Studio</a>.</li>
-        <li>Install the official Android APK or Progressive Web App from the <a href="/downloads">Downloads</a> page.</li>
+        <li>Save videos to watch offline anytime in <a href="/downloads">Downloads</a>.</li>
       </ul>
       <h2>Founder &amp; Contact</h2>
       <p>Gaurav Saini, Founder – SocialIndia.</p>
@@ -247,7 +248,7 @@ const pages = [
         <li><strong>Built-In Sounds &amp; Creator Studio:</strong> Upload vertical Clips with background tracks via <a href="/studio">Creator Studio</a> and grow your audience organically.</li>
         <li><strong>Reward Points &amp; Milestones:</strong> Active creators and viewers earn engagement points and can unlock monetization as their channel grows.</li>
       </ul>
-      <p>Want to watch full-length uploads? Visit <a href="/trending">Trending Videos</a> or download the mobile app from <a href="/downloads">Downloads</a>.</p>
+      <p>Want to watch full-length uploads? Visit <a href="/trending">Trending Videos</a> or view saved videos in <a href="/downloads">Downloads</a>.</p>
     `
   },
   {
@@ -352,30 +353,22 @@ const pages = [
   },
   {
     path: 'downloads',
-    title: 'Download SocialIndia App – Android APK & PWA',
-    description: 'Download the SocialIndia Android app (APK) or install the fast PWA to watch videos, explore Clips, and chat on mobile.',
+    title: 'Offline Downloads – SocialIndia',
+    description: 'Access your saved videos and Clips offline anytime in the SocialIndia Downloads library.',
     schema: {
-      '@type': 'SoftwareApplication',
-      'name': 'SocialIndia Mobile App',
-      'operatingSystem': 'Android, Web',
-      'applicationCategory': 'SocialNetworkingApplication',
-      'url': `${SITE_URL}/downloads`,
-      'offers': {
-        '@type': 'Offer',
-        'price': '0',
-        'priceCurrency': 'INR'
-      }
+      '@type': 'WebPage',
+      'name': 'SocialIndia Offline Downloads',
+      'url': `${SITE_URL}/downloads`
     },
-    heading: 'Download SocialIndia Mobile App (Android APK & PWA)',
+    heading: 'Offline Downloads Library',
     content: `
-      <p>Take SocialIndia everywhere on your smartphone or desktop. Install the lightweight Progressive Web App (PWA) directly from your browser or access your personal offline Downloads library to watch saved videos and Clips anytime, even without an active internet connection.</p>
-      <h2>Mobile App &amp; Offline Library Features</h2>
+      <p>Access your personal offline Downloads library to watch saved videos and Clips anytime, even without an active internet connection.</p>
+      <h2>Offline Library Features</h2>
       <ul>
-        <li><strong>Offline Video &amp; Clips Vault:</strong> Save videos locally on your device so you can watch them smoothly in the full video and Clips player while traveling or on low connectivity.</li>
-        <li><strong>Fast Native-Like Experience:</strong> Instant launch from your home screen with push-ready notifications, dark/light themes, and Hindi &amp; English interface support.</li>
-        <li><strong>Create &amp; Chat on the Go:</strong> Upload Clips, post in the <a href="/explore">Community Feed</a>, and message creators or friends directly from mobile.</li>
+        <li><strong>Offline Video &amp; Clips Vault:</strong> Save videos locally on your device so you can watch them smoothly while traveling or on low connectivity.</li>
+        <li><strong>Create &amp; Connect:</strong> Upload Clips, post in the <a href="/explore">Community Feed</a>, and message creators or friends directly.</li>
       </ul>
-      <p>Need help installing or managing offline downloads? Visit our <a href="/help">Help Center</a>, read our <a href="/faq">FAQ</a>, or explore <a href="/trending">Trending Videos</a>.</p>
+      <p>Need help managing offline downloads? Visit our <a href="/help">Help Center</a>, read our <a href="/faq">FAQ</a>, or explore <a href="/trending">Trending Videos</a>.</p>
     `
   },
   {
@@ -509,6 +502,36 @@ const pages = [
         <li><strong>Captions &amp; Sound Library:</strong> Enhance accessibility and creativity with subtitles and curated background audio tracks.</li>
       </ul>
       <p>Need tips on getting started? Read our <a href="/faq">FAQ</a> or browse the <a href="/help">Help Center</a>.</p>
+    `
+  },
+  {
+    path: 'delete-account',
+    title: 'Delete Account & Data – SocialIndia',
+    description: 'Learn how to permanently delete your SocialIndia account and associated data directly in the app or via email request.',
+    schema: {
+      '@type': 'WebPage',
+      'name': 'Delete Account & Data – SocialIndia',
+      'url': `${SITE_URL}/delete-account`,
+      'description': 'Instructions to permanently delete your SocialIndia account and personal data.'
+    },
+    heading: 'Delete Your SocialIndia Account & Data',
+    content: `
+      <p>You can permanently delete your SocialIndia account and associated personal data at any time. Account deletion is immediate when initiated inside the app and irreversible.</p>
+      <h2>Option 1: Delete Directly Inside SocialIndia</h2>
+      <ol>
+        <li>Sign in to your SocialIndia account on the Android app or website.</li>
+        <li>Open <strong>Settings</strong> &rarr; <strong>Delete Account</strong>.</li>
+        <li>Confirm your request and follow the verification prompt to permanently remove your profile, posts, videos, Clips, comments, and saved preferences.</li>
+      </ol>
+      <h2>Option 2: Request Deletion Without Signing In</h2>
+      <p>If you cannot access your account, email <a href="mailto:socialindia.ib@gmail.com?subject=SocialIndia%20Account%20Deletion%20Request">socialindia.ib@gmail.com</a> from your registered email address with your channel handle (<code>@username</code>) and the subject <em>SocialIndia Account Deletion Request</em>. We process verified requests promptly.</p>
+      <h2>What Data Is Deleted</h2>
+      <ul>
+        <li>Account credentials, profile details, avatar, banner, and channel settings.</li>
+        <li>Uploaded videos, Clips, community posts, comments, likes, and follows.</li>
+        <li>Limited records required for legal compliance, fraud prevention, or active grievance disputes may be retained briefly as described in our <a href="/privacy">Privacy Policy</a>.</li>
+      </ul>
+      <p>For questions, visit <a href="/contact">Contact Us</a> or <a href="/grievance">Grievance Redressal</a>.</p>
     `
   }
 ];

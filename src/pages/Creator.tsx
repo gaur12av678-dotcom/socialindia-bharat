@@ -6,6 +6,7 @@ import { videoService } from '../services/videoService';
 import { subscriptionService } from '../services/subscriptionService';
 import { playlistService } from '../services/playlistService';
 import { reportService } from '../services/reportService';
+import { blockService } from '../services/blockService';
 import { postService } from '../services/postService';
 import { User, Video, Playlist, ReportCategory, CommunityPost } from '../types';
 import { VideoGrid } from '../components/VideoGrid';
@@ -285,6 +286,11 @@ export const CreatorProfile: React.FC = () => {
   const [reportReason, setReportReason] = useState<ReportCategory>('harassment');
   const [reportDetails, setReportDetails] = useState('');
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
+  const [blockedUsersVersion, setBlockedUsersVersion] = useState(0);
+
+  useEffect(() => {
+    return blockService.subscribeBlockedUsers(() => setBlockedUsersVersion((v) => v + 1));
+  }, []);
 
   // Channel Country State & Synchronization
   const [isEditingCountry, setIsEditingCountry] = useState(false);
@@ -1031,6 +1037,56 @@ export const CreatorProfile: React.FC = () => {
     }
   };
 
+  const isCreatorBlocked = useMemo(
+    () => Boolean(creator?.uid && blockService.isBlocked(currentUser?.uid, creator.uid)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [currentUser?.uid, creator?.uid, blockedUsersVersion]
+  );
+
+  const handleToggleBlockCreator = () => {
+    if (!currentUser) {
+      addToast(isHindi ? 'ब्लॉक करने के लिए कृपया साइन इन करें।' : 'Please sign in to block users.', 'info');
+      navigate('signin');
+      return;
+    }
+    if (!creator?.uid || creator.uid === currentUser.uid) return;
+    if (isCreatorBlocked) {
+      blockService.unblockUser(currentUser.uid, creator.uid);
+      addToast(
+        isHindi ? `@${creator.username} को अनब्लॉक किया गया।` : `Unblocked @${creator.username}.`,
+        'success'
+      );
+    } else {
+      blockService.blockUser(currentUser.uid, {
+        uid: creator.uid,
+        displayName: creator.displayName,
+        username: creator.username,
+        photoURL: creator.photoURL,
+      });
+      if (subscribed) {
+        subscriptionService
+          .toggleSubscription(
+            currentUser.uid,
+            creator.uid,
+            {
+              username: creator.username,
+              displayName: creator.displayName,
+              photoURL: creator.photoURL,
+            },
+            false
+          )
+          .catch(() => {});
+        setSubscribed(false);
+      }
+      addToast(
+        isHindi
+          ? `@${creator.username} को ब्लॉक कर दिया गया है। अब उनका कंटेंट आपके फ़ीड में नहीं दिखेगा।`
+          : `Blocked @${creator.username}. Their content is now hidden from your feed.`,
+        'info'
+      );
+    }
+  };
+
   const normalizedWebsite = creator.socialLinks?.website?.trim()
     ? /^https?:\/\//i.test(creator.socialLinks.website.trim())
       ? creator.socialLinks.website.trim()
@@ -1302,6 +1358,28 @@ export const CreatorProfile: React.FC = () => {
 
                   <button
                     type="button"
+                    onClick={handleToggleBlockCreator}
+                    className={`p-2 rounded-full sm:rounded-lg transition-colors cursor-pointer border ${
+                      isCreatorBlocked
+                        ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/60'
+                        : 'bg-white dark:bg-[#141414] hover:bg-rose-50 dark:hover:bg-rose-950/30 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 border-slate-200 dark:border-white/[0.1]'
+                    }`}
+                    title={
+                      isCreatorBlocked
+                        ? isHindi ? 'यूज़र अनब्लॉक करें' : 'Unblock user'
+                        : isHindi ? 'यूज़र ब्लॉक करें' : 'Block user'
+                    }
+                    aria-label={
+                      isCreatorBlocked
+                        ? isHindi ? 'यूज़र अनब्लॉक करें' : 'Unblock user'
+                        : isHindi ? 'यूज़र ब्लॉक करें' : 'Block user'
+                    }
+                  >
+                    <UserX className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setReportModalOpen(true)}
                     className="p-2 bg-white dark:bg-[#141414] hover:bg-rose-50 dark:hover:bg-rose-950/30 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-full sm:rounded-lg transition-colors cursor-pointer border border-slate-200 dark:border-white/[0.1]"
                     title={isHindi ? 'चैनल रिपोर्ट करें' : 'Report channel'}
@@ -1313,6 +1391,26 @@ export const CreatorProfile: React.FC = () => {
               )}
             </div>
           </div>
+
+          {!isOwner && isCreatorBlocked && (
+            <div className="mt-4 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs font-medium text-rose-800 dark:text-rose-200">
+                <UserX className="w-4 h-4 shrink-0" />
+                <span>
+                  {isHindi
+                    ? `आपने @${creator.username} को ब्लॉक किया हुआ है। इनके वीडियो और पोस्ट आपके फ़ीड से छिपाए गए हैं।`
+                    : `You blocked @${creator.username}. Their videos and posts are hidden from your feed.`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleBlockCreator}
+                className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#18181c] border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/40 cursor-pointer transition-colors"
+              >
+                {isHindi ? 'अनब्लॉक करें' : 'Unblock'}
+              </button>
+            </div>
+          )}
         </div>
       </header>
 

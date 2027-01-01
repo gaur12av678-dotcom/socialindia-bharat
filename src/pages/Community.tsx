@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { CommunityPost } from '../types';
 import { postService } from '../services/postService';
+import { blockService } from '../services/blockService';
+import { useApp } from '../context/AppContext';
 import { PostCard } from '../components/community/PostCard';
 import { CreatePostBox } from '../components/community/CreatePostBox';
 import { useTranslation } from '../i18n';
@@ -22,6 +24,7 @@ const FILTER_OPTIONS: Array<{
 
 export const CommunityPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { isHindi } = useTranslation();
+  const { currentUser } = useApp();
   const initialCached = React.useMemo(
     () => postService.getCachedPostsPage({ pageSize: PAGE_SIZE, postType: 'all' }),
     []
@@ -33,6 +36,18 @@ export const CommunityPage: React.FC<{ embedded?: boolean }> = ({ embedded = fal
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(hasInitialCloudPosts ? initialCached.hasMore : false);
   const [filterType, setFilterType] = useState<'all' | 'video' | 'image' | 'poll'>('all');
+  const [blockedUsersVersion, setBlockedUsersVersion] = useState(0);
+
+  useEffect(() => {
+    return blockService.subscribeBlockedUsers(() => setBlockedUsersVersion((v) => v + 1));
+  }, []);
+
+  const visiblePosts = React.useMemo(() => {
+    const blocked = blockService.getBlockedIds(currentUser?.uid);
+    if (blocked.size === 0) return posts;
+    return posts.filter((p) => !p.authorId || !blocked.has(p.authorId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [posts, currentUser?.uid, blockedUsersVersion]);
 
   const cursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
   const localOffsetRef = useRef<number>(hasInitialCloudPosts ? initialCached.nextLocalOffset : 0);
@@ -284,7 +299,7 @@ export const CommunityPage: React.FC<{ embedded?: boolean }> = ({ embedded = fal
             </div>
           ))}
         </div>
-      ) : posts.length === 0 ? (
+      ) : visiblePosts.length === 0 ? (
         <div className="py-16 text-center text-slate-400 space-y-3 bg-white dark:bg-[#121215] rounded-xl border border-slate-200 dark:border-slate-800 px-4">
           <MessageSquare className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
           <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
@@ -296,7 +311,7 @@ export const CommunityPage: React.FC<{ embedded?: boolean }> = ({ embedded = fal
         </div>
       ) : (
         <div className="space-y-4">
-          {posts.map((post) => (
+          {visiblePosts.map((post) => (
             <PostCard
               key={post.postId}
               post={post}
